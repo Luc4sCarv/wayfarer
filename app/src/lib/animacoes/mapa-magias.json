@@ -1,0 +1,1013 @@
+[
+  {
+    "id": "abencoar-alimentos",
+    "forma": "toque",
+    "elemento": "luz"
+  },
+  {
+    "id": "acalmar-animal",
+    "forma": "mental",
+    "elemento": "cura"
+  },
+  {
+    "id": "adaga-mental",
+    "forma": "mental",
+    "elemento": "essencia"
+  },
+  {
+    "id": "alarme",
+    "forma": "area-chao",
+    "elemento": "essencia"
+  },
+  {
+    "id": "aliado-animal",
+    "forma": "mental",
+    "elemento": "cura"
+  },
+  {
+    "id": "alterar-destino",
+    "forma": "mental",
+    "elemento": "essencia"
+  },
+  {
+    "id": "alterar-memoria",
+    "forma": "mental",
+    "elemento": "essencia"
+  },
+  {
+    "id": "alterar-tamanho",
+    "forma": "aura",
+    "elemento": "essencia"
+  },
+  {
+    "id": "amarras-etereas",
+    "forma": "toque",
+    "elemento": "essencia"
+  },
+  {
+    "id": "amedrontar",
+    "forma": "mental",
+    "elemento": "trevas"
+  },
+  {
+    "id": "ancora-dimensional",
+    "forma": "toque",
+    "elemento": "essencia"
+  },
+  {
+    "id": "animar-objetos",
+    "forma": "toque",
+    "elemento": "essencia"
+  },
+  {
+    "id": "anular-a-luz",
+    "forma": "explosao",
+    "elemento": "trevas"
+  },
+  {
+    "id": "aparencia-perfeita",
+    "forma": "aura",
+    "elemento": "essencia"
+  },
+  {
+    "id": "aprisionamento",
+    "forma": "toque",
+    "elemento": "essencia"
+  },
+  {
+    "id": "area-escorregadia",
+    "forma": "area-chao",
+    "elemento": "acido"
+  },
+  {
+    "id": "arma-espiritual",
+    "forma": "aura",
+    "elemento": "luz"
+  },
+  {
+    "id": "arma-magica",
+    "forma": "aura",
+    "elemento": "essencia"
+  },
+  {
+    "id": "armadura-arcana",
+    "forma": "aura",
+    "elemento": "essencia"
+  },
+  {
+    "id": "armamento-da-natureza",
+    "forma": "aura",
+    "elemento": "cura"
+  },
+  {
+    "id": "assassino-fantasmagorico",
+    "forma": "mental",
+    "elemento": "trevas"
+  },
+  {
+    "id": "augurio",
+    "forma": "mental",
+    "elemento": "luz"
+  },
+  {
+    "id": "aura-divina",
+    "forma": "aura",
+    "elemento": "luz"
+  },
+  {
+    "id": "aviso",
+    "forma": "mental",
+    "elemento": "essencia"
+  },
+  {
+    "id": "banimento",
+    "forma": "coluna",
+    "elemento": "essencia"
+  },
+  {
+    "id": "barragem-elemental-de-vectorius",
+    "forma": "setas",
+    "elemento": "essencia",
+    "especial": "v3/AnimBarragemElemental"
+  },
+  {
+    "id": "bencao",
+    "forma": "aura",
+    "elemento": "luz"
+  },
+  {
+    "id": "bola-de-fogo",
+    "forma": "explosao",
+    "elemento": "fogo",
+    "especial": "v3/AnimBolaDeFogo"
+  },
+  {
+    "id": "buraco-negro",
+    "forma": "explosao",
+    "elemento": "trevas",
+    "especial": "v3/AnimBuracoNegro"
+  },
+  {
+    "id": "caminhos-da-natureza",
+    "forma": "aura",
+    "elemento": "cura"
+  },
+  {
+    "id": "campo-antimagia",
+    "forma": "aura",
+    "elemento": "essencia"
+  },
+  {
+    "id": "campo-de-forca",
+    "forma": "aura",
+    "elemento": "essencia"
+  },
+  {
+    "id": "camuflagem-ilusoria",
+    "forma": "aura",
+    "elemento": "neutro"
+  },
+  {
+    "id": "chuva-de-meteoros",
+    "forma": "area-chao",
+    "elemento": "fogo",
+    "especial": "v3/AnimChuvaDeMeteoros"
+  },
+  {
+    "id": "circulo-da-justica",
+    "forma": "area-chao",
+    "elemento": "luz"
+  },
+  {
+    "id": "circulo-da-restauracao",
+    "forma": "area-chao",
+    "elemento": "cura"
+  },
+  {
+    "id": "colera-de-azgher",
+    "forma": "explosao",
+    "elemento": "luz",
+    "especial": "v3/AnimColeraDeAzgher"
+  },
+  {
+    "id": "coluna-de-chamas",
+    "forma": "coluna",
+    "elemento": "fogo"
+  },
+  {
+    "id": "comando",
+    "forma": "mental",
+    "elemento": "essencia"
+  },
+  {
+    "id": "compreensao",
+    "forma": "mental",
+    "elemento": "essencia"
+  },
+  {
+    "id": "comunhao-com-a-natureza",
+    "forma": "mental",
+    "elemento": "cura"
+  },
+  {
+    "id": "conceder-milagre",
+    "forma": "toque",
+    "elemento": "luz"
+  },
+  {
+    "id": "concentracao-de-combate",
+    "forma": "aura",
+    "elemento": "essencia"
+  },
+  {
+    "id": "condicao",
+    "forma": "mental",
+    "elemento": "luz"
+  },
+  {
+    "id": "conjurar-elemental",
+    "forma": "coluna",
+    "elemento": "fogo"
+  },
+  {
+    "id": "conjurar-monstro",
+    "forma": "coluna",
+    "elemento": "essencia"
+  },
+  {
+    "id": "conjurar-mortos-vivos",
+    "forma": "coluna",
+    "elemento": "trevas"
+  },
+  {
+    "id": "consagrar",
+    "forma": "area-chao",
+    "elemento": "luz"
+  },
+  {
+    "id": "contato-extraplanar",
+    "forma": "mental",
+    "elemento": "trevas"
+  },
+  {
+    "id": "controlar-a-gravidade",
+    "forma": "area-chao",
+    "elemento": "neutro"
+  },
+  {
+    "id": "controlar-agua",
+    "forma": "area-chao",
+    "elemento": "frio"
+  },
+  {
+    "id": "controlar-fogo",
+    "forma": "explosao",
+    "elemento": "fogo"
+  },
+  {
+    "id": "controlar-madeira",
+    "forma": "area-chao",
+    "elemento": "neutro"
+  },
+  {
+    "id": "controlar-o-clima",
+    "forma": "area-chao",
+    "elemento": "eletricidade"
+  },
+  {
+    "id": "controlar-o-tempo",
+    "forma": "aura",
+    "elemento": "essencia"
+  },
+  {
+    "id": "controlar-plantas",
+    "forma": "area-chao",
+    "elemento": "cura"
+  },
+  {
+    "id": "controlar-terra",
+    "forma": "area-chao",
+    "elemento": "neutro"
+  },
+  {
+    "id": "convocacao-instantanea",
+    "forma": "aura",
+    "elemento": "essencia"
+  },
+  {
+    "id": "cranio-voador-de-vladislav",
+    "forma": "raio",
+    "elemento": "trevas"
+  },
+  {
+    "id": "criar-elementos",
+    "forma": "area-chao",
+    "elemento": "essencia"
+  },
+  {
+    "id": "criar-ilusao",
+    "forma": "aura",
+    "elemento": "essencia"
+  },
+  {
+    "id": "cupula-de-repulsao",
+    "forma": "aura",
+    "elemento": "essencia"
+  },
+  {
+    "id": "curar-ferimentos",
+    "forma": "cura",
+    "elemento": "cura",
+    "especial": "v3/AnimCurarFerimentos"
+  },
+  {
+    "id": "deflagracao-de-mana",
+    "forma": "explosao",
+    "elemento": "essencia",
+    "especial": "v3/AnimDeflagracaoDeMana"
+  },
+  {
+    "id": "desejo",
+    "forma": "explosao",
+    "elemento": "essencia"
+  },
+  {
+    "id": "desespero-esmagador",
+    "forma": "cone",
+    "elemento": "trevas"
+  },
+  {
+    "id": "desintegrar",
+    "forma": "raio",
+    "elemento": "essencia",
+    "especial": "v3/AnimDesintegrar"
+  },
+  {
+    "id": "despedacar",
+    "forma": "toque",
+    "elemento": "neutro"
+  },
+  {
+    "id": "despertar-consciencia",
+    "forma": "mental",
+    "elemento": "cura"
+  },
+  {
+    "id": "detectar-ameacas",
+    "forma": "mental",
+    "elemento": "luz"
+  },
+  {
+    "id": "dificultar-deteccao",
+    "forma": "aura",
+    "elemento": "trevas"
+  },
+  {
+    "id": "disfarce-ilusorio",
+    "forma": "aura",
+    "elemento": "neutro"
+  },
+  {
+    "id": "dispersar-as-trevas",
+    "forma": "explosao",
+    "elemento": "luz"
+  },
+  {
+    "id": "dissipar-magia",
+    "forma": "explosao",
+    "elemento": "essencia"
+  },
+  {
+    "id": "duplicata-ilusoria",
+    "forma": "aura",
+    "elemento": "essencia"
+  },
+  {
+    "id": "enfeiticar",
+    "forma": "mental",
+    "elemento": "essencia"
+  },
+  {
+    "id": "engenho-de-mana",
+    "forma": "aura",
+    "elemento": "essencia"
+  },
+  {
+    "id": "enxame-de-pestes",
+    "forma": "area-chao",
+    "elemento": "neutro"
+  },
+  {
+    "id": "enxame-rubro-de-ichabod",
+    "forma": "area-chao",
+    "elemento": "fogo"
+  },
+  {
+    "id": "erupcao-glacial",
+    "forma": "area-chao",
+    "elemento": "frio"
+  },
+  {
+    "id": "escudo-da-fe",
+    "forma": "aura",
+    "elemento": "luz"
+  },
+  {
+    "id": "esculpir-sons",
+    "forma": "aura",
+    "elemento": "neutro"
+  },
+  {
+    "id": "escuridao",
+    "forma": "explosao",
+    "elemento": "trevas"
+  },
+  {
+    "id": "explosao-caleidoscopica",
+    "forma": "explosao",
+    "elemento": "luz"
+  },
+  {
+    "id": "explosao-de-chamas",
+    "forma": "cone",
+    "elemento": "fogo",
+    "especial": "v3/AnimExplosaoDeChamas"
+  },
+  {
+    "id": "ferver-sangue",
+    "forma": "toque",
+    "elemento": "fogo"
+  },
+  {
+    "id": "fisico-divino",
+    "forma": "aura",
+    "elemento": "luz"
+  },
+  {
+    "id": "flecha-acida",
+    "forma": "projetil",
+    "elemento": "acido"
+  },
+  {
+    "id": "forma-eterea",
+    "forma": "aura",
+    "elemento": "essencia"
+  },
+  {
+    "id": "furia-do-panteao",
+    "forma": "area-chao",
+    "elemento": "eletricidade",
+    "especial": "v3/AnimFuriaDoPanteao"
+  },
+  {
+    "id": "globo-da-verdade-de-gwen",
+    "forma": "mental",
+    "elemento": "essencia"
+  },
+  {
+    "id": "globo-de-invulnerabilidade",
+    "forma": "aura",
+    "elemento": "essencia"
+  },
+  {
+    "id": "guardiao-divino",
+    "forma": "coluna",
+    "elemento": "luz"
+  },
+  {
+    "id": "heroismo",
+    "forma": "aura",
+    "elemento": "luz"
+  },
+  {
+    "id": "hipnotismo",
+    "forma": "mental",
+    "elemento": "essencia"
+  },
+  {
+    "id": "ilusao-lacerante",
+    "forma": "area-chao",
+    "elemento": "essencia"
+  },
+  {
+    "id": "imagem-espelhada",
+    "forma": "aura",
+    "elemento": "essencia"
+  },
+  {
+    "id": "imobilizar",
+    "forma": "toque",
+    "elemento": "essencia"
+  },
+  {
+    "id": "infligir-ferimentos",
+    "forma": "toque",
+    "elemento": "trevas"
+  },
+  {
+    "id": "intervencao-divina",
+    "forma": "coluna",
+    "elemento": "luz"
+  },
+  {
+    "id": "invisibilidade",
+    "forma": "aura",
+    "elemento": "neutro"
+  },
+  {
+    "id": "invulnerabilidade",
+    "forma": "aura",
+    "elemento": "luz"
+  },
+  {
+    "id": "lagrimas-de-wynna",
+    "forma": "explosao",
+    "elemento": "essencia"
+  },
+  {
+    "id": "lanca-ignea-de-aleph",
+    "forma": "projetil",
+    "elemento": "fogo",
+    "especial": "v3/AnimLancaIgnea"
+  },
+  {
+    "id": "legiao",
+    "forma": "mental",
+    "elemento": "essencia"
+  },
+  {
+    "id": "lendas-e-historias",
+    "forma": "mental",
+    "elemento": "essencia"
+  },
+  {
+    "id": "leque-cromatico",
+    "forma": "cone",
+    "elemento": "luz"
+  },
+  {
+    "id": "libertacao",
+    "forma": "aura",
+    "elemento": "luz"
+  },
+  {
+    "id": "ligacao-sombria",
+    "forma": "toque",
+    "elemento": "trevas"
+  },
+  {
+    "id": "ligacao-telepatica",
+    "forma": "mental",
+    "elemento": "essencia"
+  },
+  {
+    "id": "localizacao",
+    "forma": "mental",
+    "elemento": "essencia"
+  },
+  {
+    "id": "luz",
+    "forma": "aura",
+    "elemento": "luz"
+  },
+  {
+    "id": "manto-de-sombras",
+    "forma": "aura",
+    "elemento": "trevas"
+  },
+  {
+    "id": "manto-do-cruzado",
+    "forma": "aura",
+    "elemento": "luz"
+  },
+  {
+    "id": "mao-poderosa-de-talude",
+    "forma": "toque",
+    "elemento": "essencia"
+  },
+  {
+    "id": "mapear",
+    "forma": "area-chao",
+    "elemento": "fogo"
+  },
+  {
+    "id": "marca-da-obediencia",
+    "forma": "toque",
+    "elemento": "trevas"
+  },
+  {
+    "id": "marionete",
+    "forma": "mental",
+    "elemento": "trevas"
+  },
+  {
+    "id": "mata-dragao",
+    "forma": "cone",
+    "elemento": "essencia",
+    "especial": "v3/AnimMataDragao"
+  },
+  {
+    "id": "mente-divina",
+    "forma": "aura",
+    "elemento": "luz"
+  },
+  {
+    "id": "metamorfose",
+    "forma": "aura",
+    "elemento": "essencia"
+  },
+  {
+    "id": "miasma-mefitico",
+    "forma": "explosao",
+    "elemento": "acido"
+  },
+  {
+    "id": "miragem",
+    "forma": "area-chao",
+    "elemento": "essencia"
+  },
+  {
+    "id": "missao-divina",
+    "forma": "mental",
+    "elemento": "luz"
+  },
+  {
+    "id": "montaria-arcana",
+    "forma": "coluna",
+    "elemento": "essencia"
+  },
+  {
+    "id": "muralha-de-ossos",
+    "forma": "area-chao",
+    "elemento": "neutro"
+  },
+  {
+    "id": "muralha-elemental",
+    "forma": "area-chao",
+    "elemento": "essencia"
+  },
+  {
+    "id": "nevoa",
+    "forma": "area-chao",
+    "elemento": "neutro"
+  },
+  {
+    "id": "oracao",
+    "forma": "aura",
+    "elemento": "luz"
+  },
+  {
+    "id": "orientacao",
+    "forma": "mental",
+    "elemento": "luz"
+  },
+  {
+    "id": "palavra-primordial",
+    "forma": "mental",
+    "elemento": "essencia"
+  },
+  {
+    "id": "pele-de-pedra",
+    "forma": "aura",
+    "elemento": "neutro"
+  },
+  {
+    "id": "perdicao",
+    "forma": "aura",
+    "elemento": "trevas"
+  },
+  {
+    "id": "poeira-da-podridao",
+    "forma": "area-chao",
+    "elemento": "trevas"
+  },
+  {
+    "id": "possessao",
+    "forma": "mental",
+    "elemento": "trevas"
+  },
+  {
+    "id": "potencia-divina",
+    "forma": "aura",
+    "elemento": "luz"
+  },
+  {
+    "id": "premonicao",
+    "forma": "mental",
+    "elemento": "luz"
+  },
+  {
+    "id": "primor-atletico",
+    "forma": "aura",
+    "elemento": "neutro"
+  },
+  {
+    "id": "profanar",
+    "forma": "area-chao",
+    "elemento": "trevas"
+  },
+  {
+    "id": "projetar-consciencia",
+    "forma": "mental",
+    "elemento": "essencia"
+  },
+  {
+    "id": "protecao-contra-magia",
+    "forma": "aura",
+    "elemento": "luz"
+  },
+  {
+    "id": "protecao-divina",
+    "forma": "aura",
+    "elemento": "luz"
+  },
+  {
+    "id": "purificacao",
+    "forma": "cura",
+    "elemento": "cura"
+  },
+  {
+    "id": "queda-suave",
+    "forma": "aura",
+    "elemento": "neutro"
+  },
+  {
+    "id": "raio-do-enfraquecimento",
+    "forma": "raio",
+    "elemento": "trevas"
+  },
+  {
+    "id": "raio-polar",
+    "forma": "raio",
+    "elemento": "frio",
+    "especial": "v3/AnimRaioPolar"
+  },
+  {
+    "id": "raio-solar",
+    "forma": "linha",
+    "elemento": "luz",
+    "especial": "v3/AnimRaioSolar"
+  },
+  {
+    "id": "reanimacao-impura",
+    "forma": "coluna",
+    "elemento": "trevas"
+  },
+  {
+    "id": "refugio",
+    "forma": "aura",
+    "elemento": "essencia"
+  },
+  {
+    "id": "relampago",
+    "forma": "linha",
+    "elemento": "eletricidade",
+    "especial": "v3/AnimRelampago"
+  },
+  {
+    "id": "relampago-flamejante-de-reynard",
+    "forma": "explosao",
+    "elemento": "fogo",
+    "especial": "v3/AnimRelampagoFlamejante"
+  },
+  {
+    "id": "requiem",
+    "forma": "mental",
+    "elemento": "trevas"
+  },
+  {
+    "id": "resistencia-a-energia",
+    "forma": "aura",
+    "elemento": "essencia"
+  },
+  {
+    "id": "rogar-maldicao",
+    "forma": "toque",
+    "elemento": "trevas"
+  },
+  {
+    "id": "roubar-a-alma",
+    "forma": "toque",
+    "elemento": "trevas"
+  },
+  {
+    "id": "runa-de-protecao",
+    "forma": "area-chao",
+    "elemento": "essencia"
+  },
+  {
+    "id": "salto-dimensional",
+    "forma": "aura",
+    "elemento": "essencia"
+  },
+  {
+    "id": "santuario",
+    "forma": "aura",
+    "elemento": "luz"
+  },
+  {
+    "id": "segunda-chance",
+    "forma": "cura",
+    "elemento": "luz"
+  },
+  {
+    "id": "selo-de-mana",
+    "forma": "toque",
+    "elemento": "essencia"
+  },
+  {
+    "id": "semiplano",
+    "forma": "coluna",
+    "elemento": "essencia"
+  },
+  {
+    "id": "servo-divino",
+    "forma": "coluna",
+    "elemento": "luz"
+  },
+  {
+    "id": "servo-morto-vivo",
+    "forma": "coluna",
+    "elemento": "trevas"
+  },
+  {
+    "id": "servos-invisiveis",
+    "forma": "coluna",
+    "elemento": "neutro"
+  },
+  {
+    "id": "seta-infalivel-de-talude",
+    "forma": "setas",
+    "elemento": "essencia",
+    "especial": "v3/AnimSetaInfalivel"
+  },
+  {
+    "id": "silencio",
+    "forma": "aura",
+    "elemento": "neutro"
+  },
+  {
+    "id": "soco-de-arsenal",
+    "forma": "projetil",
+    "elemento": "essencia"
+  },
+  {
+    "id": "sombra-assassina",
+    "forma": "toque",
+    "elemento": "trevas"
+  },
+  {
+    "id": "sonho",
+    "forma": "mental",
+    "elemento": "essencia"
+  },
+  {
+    "id": "sono",
+    "forma": "mental",
+    "elemento": "essencia"
+  },
+  {
+    "id": "sopro-da-salvacao",
+    "forma": "cone",
+    "elemento": "luz"
+  },
+  {
+    "id": "sopro-das-uivantes",
+    "forma": "cone",
+    "elemento": "frio"
+  },
+  {
+    "id": "suporte-ambiental",
+    "forma": "aura",
+    "elemento": "cura"
+  },
+  {
+    "id": "sussurros-insanos",
+    "forma": "mental",
+    "elemento": "trevas"
+  },
+  {
+    "id": "talho-invisivel-de-edauros",
+    "forma": "cone",
+    "elemento": "neutro"
+  },
+  {
+    "id": "teia",
+    "forma": "area-chao",
+    "elemento": "neutro"
+  },
+  {
+    "id": "telecinesia",
+    "forma": "toque",
+    "elemento": "essencia"
+  },
+  {
+    "id": "teletransporte",
+    "forma": "aura",
+    "elemento": "essencia"
+  },
+  {
+    "id": "tempestade-divina",
+    "forma": "area-chao",
+    "elemento": "eletricidade"
+  },
+  {
+    "id": "tentaculos-de-trevas",
+    "forma": "explosao",
+    "elemento": "trevas",
+    "especial": "v3/AnimTentaculosDeTrevas"
+  },
+  {
+    "id": "terremoto",
+    "forma": "area-chao",
+    "elemento": "neutro",
+    "especial": "v3/AnimTerremoto"
+  },
+  {
+    "id": "toque-chocante",
+    "forma": "toque",
+    "elemento": "eletricidade",
+    "especial": "v3/AnimToqueChocante"
+  },
+  {
+    "id": "toque-da-morte",
+    "forma": "toque",
+    "elemento": "trevas",
+    "especial": "v3/AnimToqueDaMorte"
+  },
+  {
+    "id": "toque-vampirico",
+    "forma": "toque",
+    "elemento": "trevas"
+  },
+  {
+    "id": "tranca-arcana",
+    "forma": "toque",
+    "elemento": "essencia"
+  },
+  {
+    "id": "tranquilidade",
+    "forma": "mental",
+    "elemento": "cura"
+  },
+  {
+    "id": "transformacao-de-guerra",
+    "forma": "aura",
+    "elemento": "essencia"
+  },
+  {
+    "id": "transmutar-objetos",
+    "forma": "toque",
+    "elemento": "essencia"
+  },
+  {
+    "id": "velocidade",
+    "forma": "aura",
+    "elemento": "neutro"
+  },
+  {
+    "id": "vestimenta-da-fe",
+    "forma": "aura",
+    "elemento": "luz"
+  },
+  {
+    "id": "viagem-arborea",
+    "forma": "coluna",
+    "elemento": "cura"
+  },
+  {
+    "id": "viagem-planar",
+    "forma": "coluna",
+    "elemento": "essencia"
+  },
+  {
+    "id": "videncia",
+    "forma": "mental",
+    "elemento": "essencia"
+  },
+  {
+    "id": "visao-da-verdade",
+    "forma": "mental",
+    "elemento": "luz"
+  },
+  {
+    "id": "visao-mistica",
+    "forma": "mental",
+    "elemento": "essencia"
+  },
+  {
+    "id": "vitalidade-fantasma",
+    "forma": "aura",
+    "elemento": "trevas"
+  },
+  {
+    "id": "voo",
+    "forma": "aura",
+    "elemento": "neutro"
+  },
+  {
+    "id": "voz-divina",
+    "forma": "mental",
+    "elemento": "luz"
+  }
+]

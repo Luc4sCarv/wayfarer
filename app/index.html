@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <title>Wayfarer</title>
+    <script>
+      // aplica tema e cantos antes da primeira pintura (evita piscar); mesma regra de src/lib/preferencias.ts
+      try {
+        var r = document.documentElement;
+        r.setAttribute('data-tema-app', localStorage.getItem('wayfarer-tema-app-v1') === 'claro' ? 'claro' : 'escuro');
+        if (localStorage.getItem('wayfarer-cantos-v1') === 'quadrados') r.setAttribute('data-cantos', 'quadrados');
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

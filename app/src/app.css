@@ -1,0 +1,194 @@
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/lora/400.css';
+@import '@fontsource/lora/500.css';
+@import '@fontsource/jetbrains-mono/400.css';
+@import '@fontsource/jetbrains-mono/700.css';
+
+:root {
+  --bg: #0e0e0e;
+  --janela: #111; /* fundo da janela, barra de título e lateral */
+  --painel: #1a1a1a;
+  --painel-2: #151515;
+  --campo: #121212; /* campos de texto */
+  --superf: #181818; /* botões secundários e barras */
+  --superf-2: #1f1f1f;
+  --menu: #222; /* menus, popovers e tooltips */
+  --menu-hover: #2e2e2e;
+  --hover: #2a2a2a;
+  --sel: #232826; /* item ativo/selecionado */
+  --chip: #2b2b2b;
+  --borda: #2a2a2a;
+  --borda-forte: #3a3a3a;
+  --texto: #ececec;
+  --texto-2: #c9c9c9;
+  --texto-forte: #fff;
+  --muted: #8d8d8d;
+  --sage: #a9cdb0;
+  --sage-escuro: #1d2a21;
+  --sobre-sage: #12201a; /* texto sobre fundo sage */
+  --btn-forte: #e8e8e8;
+  --btn-forte-hover: #fff;
+  --btn-forte-txt: #111;
+  --perigo-bg: #c96a6a;
+  --sobre-perigo: #1a0d0d;
+  --erro: #e08a8a;
+  --aviso: #e0b86a;
+  --ok: #8fd09b;
+  --ruim: #ec7a7a;
+  --knob: #ddd;
+  --alca: rgba(255, 255, 255, 0.55);
+  --mapa: #14140f;
+  --grade-linha: rgba(255, 255, 255, 0.06);
+  --arte-a: #2b2b2b;
+  --arte-b: #151515;
+  --raio: 8px; /* raio padrão de itens de menu, barras flutuantes e botões */
+  --raio-xs: 4px;
+  --raio-p: 6px;
+  --raio-m: 10px;
+  --raio-g: 14px;
+  --raio-pilula: 999px;
+  --raio-circ: 50%;
+  --serif: 'Lora', Georgia, serif;
+  --sans: 'Inter', system-ui, sans-serif;
+  /* elevação: no escuro vale a cor/borda, sem sombra (o claro define as suas) */
+  --elev-1: none;
+  --elev-2: none;
+  --elev-3: none;
+  /* papéis compartilhados com o claro (escuro) */
+  --primary: var(--sage);
+  --on-primary: var(--sobre-sage);
+  --surface: var(--painel);
+  --background: var(--janela);
+  --on-surface: var(--texto);
+  --on-background: var(--texto);
+  --error: var(--erro);
+  --on-error: var(--sobre-perigo);
+  color-scheme: dark;
+}
+/* Tema claro: sistema de cores do Material Design 2 (m2.material.io/design/color/the-color-system.html).
+   Papéis (primary, secondary, background, surface, error + pares on-*) -> tokens do app. Hex e contrastes em docs/design/tema-claro-material.md.
+   Elevação por sombra (--elev-*), estados como sobreposição da cor "on" (hover 4%, selecionado 12%, foco 12%, desabilitado 38%). */
+:root[data-tema-app='claro'] {
+  /* papéis */
+  --primary: #2e6b46;
+  --primary-variant: #1d4a2f;
+  --on-primary: #ffffff;
+  --secondary: #3f6a5f;
+  --secondary-variant: #2a4a42;
+  --on-secondary: #ffffff;
+  --background: #fafafa;
+  --on-background: #212121;
+  --surface: #ffffff;
+  --on-surface: #212121;
+  --error: #b00020;
+  --on-error: #ffffff;
+  --texto-medio: #424242; /* on-surface ~74% */
+  --texto-suave: #5f5f5f; /* on-surface ~60%: texto secundário (AA) */
+  /* sobreposições de estado (cor "on" sobre a superfície) */
+  --st-hover: color-mix(in srgb, var(--on-surface) 4%, transparent);
+  --st-foco: color-mix(in srgb, var(--primary) 12%, transparent);
+  --st-sel: color-mix(in srgb, var(--primary) 12%, transparent);
+  --st-press: color-mix(in srgb, var(--on-surface) 12%, transparent);
+  --st-desab: 0.38;
+  /* elevação por sombra (M2: umbra/penumbra/ambiente) */
+  --elev-1: 0 1px 3px rgba(0, 0, 0, 0.2), 0 1px 1px rgba(0, 0, 0, 0.14), 0 2px 1px -1px rgba(0, 0, 0, 0.12);
+  --elev-2: 0 3px 5px -1px rgba(0, 0, 0, 0.2), 0 6px 10px rgba(0, 0, 0, 0.14), 0 1px 18px rgba(0, 0, 0, 0.12);
+  --elev-3: 0 11px 15px -7px rgba(0, 0, 0, 0.2), 0 24px 38px 3px rgba(0, 0, 0, 0.14), 0 9px 46px 8px rgba(0, 0, 0, 0.12);
+  /* tokens do app derivados dos papéis */
+  --bg: var(--background);
+  --janela: var(--background);
+  --painel: var(--surface);
+  --painel-2: var(--surface);
+  --campo: var(--surface);
+  --superf: #f5f5f5;
+  --superf-2: #eeeeee;
+  --menu: var(--surface);
+  --menu-hover: #f0f0f0;
+  --hover: #ededed; /* on-surface 8% sobre surface */
+  --sel: #e3eee7; /* primary 12% sobre surface */
+  --chip: #e8e8e8;
+  --borda: #e0e0e0; /* divisor: on-surface 12% */
+  --borda-forte: #8a8a8a; /* contorno de campo (3:1) */
+  --texto: var(--on-surface);
+  --texto-2: var(--texto-medio);
+  --texto-forte: #000;
+  --muted: var(--texto-suave);
+  --sage: var(--primary);
+  --sage-escuro: #e3eee7;
+  --sobre-sage: var(--on-primary);
+  --btn-forte: var(--primary);
+  --btn-forte-hover: var(--primary-variant);
+  --btn-forte-txt: var(--on-primary);
+  --perigo-bg: var(--error);
+  --sobre-perigo: var(--on-error);
+  --erro: var(--error);
+  --aviso: #8a5a00;
+  --ok: #1b6e35;
+  --ruim: var(--error);
+  --knob: #fff;
+  --alca: rgba(0, 0, 0, 0.45);
+  --mapa: #e9e9e4;
+  --grade-linha: rgba(0, 0, 0, 0.09);
+  --arte-a: #dcdcdc;
+  --arte-b: #f4f4f4;
+  color-scheme: light;
+}
+/* Cantos quadrados: todos os raios do app valem 0. */
+:root[data-cantos='quadrados'] {
+  --raio: 0;
+  --raio-xs: 0;
+  --raio-p: 0;
+  --raio-m: 0;
+  --raio-g: 0;
+  --raio-pilula: 0;
+  --raio-circ: 0;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--janela); color: var(--texto); font-family: var(--sans); font-size: 14px; }
+#app { height: 100%; }
+button { font-family: inherit; }
+
+/* botões do app */
+button {
+  transition: background-color 0.15s ease, border-color 0.15s ease, filter 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+button:active:not(:disabled) { transform: scale(0.97); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; transition-delay: 0s !important; }
+}
+
+/* Configurações da mesa (lib/configMesa.ts): cada uma vira um atributo em <html>; ausente = comportamento normal. */
+:root[data-animacoes='off'] *, :root[data-animacoes='off'] *::before, :root[data-animacoes='off'] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+:root[data-sombras='off'] *, :root[data-sombras='off'] *::before, :root[data-sombras='off'] *::after {
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+/* barras de rolagem de alto contraste: grossas, polegar na cor do texto sobre fundo da janela */
+:root[data-rolagem='contraste'] * { scrollbar-width: auto; scrollbar-color: var(--texto) var(--janela); }
+
+/* Tema claro (Material): foco visível em primary e desabilitado a 38%. */
+:root[data-tema-app='claro'] :focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+:root[data-tema-app='claro'] button:disabled { opacity: var(--st-desab); }
+
+/* Listas (select) no estilo do app: botão e menu aberto desenhados pelo app onde o navegador permite (WebView2/Chromium 135+;
+   sem suporte, fica a lista nativa). Tudo em :where() para o estilo de cada tela continuar mandando no botão. */
+@supports (appearance: base-select) {
+  select:not([multiple]):not([size]), select:not([multiple]):not([size])::picker(select) { appearance: base-select; }
+  :where(select:not([multiple]):not([size])) { display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; min-height: 0; max-width: 100%; padding: 5px 8px; border: 1px solid var(--borda); border-radius: var(--raio-p); background: var(--campo); color: var(--texto); line-height: 1.3; white-space: nowrap; overflow: clip; cursor: pointer; }
+  select::picker-icon { margin-left: auto; font-size: 0.65em; color: var(--muted); }
+  ::picker(select) { box-sizing: border-box; padding: 4px; border: 1px solid var(--borda-forte); border-radius: var(--raio); background: var(--menu); color: var(--texto); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35); max-height: min(340px, 60vh); overflow-y: auto; }
+  :where(select) option { display: flex; align-items: center; min-height: 0; padding: 6px 10px; border-radius: var(--raio-p); background: none; color: inherit; font-weight: 400; white-space: nowrap; cursor: pointer; }
+  :where(select) option::checkmark { display: none; }
+  :where(select) option[hidden] { display: none; }
+  :where(select) option:hover, :where(select) option:focus-visible { background: var(--menu-hover); }
+  :where(select) option:checked { background: var(--sel); color: var(--sage); }
+  :where(select) option:disabled { opacity: 0.45; cursor: default; }
+  :where(select) optgroup { font-size: 0.9em; color: var(--muted); }
+}

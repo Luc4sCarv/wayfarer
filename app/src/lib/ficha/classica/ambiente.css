@@ -1,0 +1,10 @@
+/* Ambiente de página do Roll20 que a ficha original assume (vem do CSS do site, base.css, que não copiamos).
+   Valores medidos na página original (Edge, 1400 px). Vem ANTES do charsheet.css, que continua mandando. */
+:host { all: initial; display: block; color: #333; font: 13px/1.42857143 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+input, button { vertical-align: middle; }
+input { background-color: #f5f5f5; }
+input, select, textarea { color: #555; padding: 4px; }
+input[type="checkbox"] { cursor: pointer; }
+button { color: #333; font-size: 14px; line-height: 14px; touch-action: manipulation; background-repeat: repeat-x; white-space: nowrap; appearance: button; }
+label { color: #b3b3b3; font-size: 12px; line-height: 18px; text-align: left; max-width: 100%; }
+.btn { padding: 4px 10px; text-align: center; }

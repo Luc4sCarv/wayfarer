@@ -1,0 +1,32 @@
+/* estilos compartilhados pelos painéis do mapa (Grade, Canvas, Escala, Página, Cor).
+   Só em <div>: o cartão de PM da ficha é uma <section class="ponto pm"> e não pode herdar isto. */
+:where(div).pm .rot { font-size: 12px; font-weight: 600; color: var(--texto-2); }
+:where(div).pm .sub { font-size: 11px; color: var(--muted); }
+:where(div).pm .sec { display: flex; flex-direction: column; gap: 6px; }
+:where(div).pm .sec + .sec { padding-top: 10px; border-top: 1px solid var(--borda); }
+:where(div).pm .linha { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+:where(div).pm .duas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+:where(div).pm .duas label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--texto-2); min-width: 0; }
+:where(div).pm select, :where(div).pm input[type='text'] { height: 34px; padding: 0 8px; border: 1px solid var(--borda-forte); border-radius: var(--raio); background: var(--campo); color: var(--texto); font-size: 13px; min-width: 0; }
+:where(div).pm select:focus-visible, :where(div).pm input[type='text']:focus-visible { outline: 1px solid var(--sage); }
+:where(div).pm .chave { width: 38px; height: 22px; border: 0; border-radius: var(--raio-pilula); background: var(--borda-forte); padding: 2px; cursor: pointer; display: flex; flex: none; }
+:where(div).pm .chave span { width: 18px; height: 18px; border-radius: var(--raio-circ); background: var(--knob); transition: transform 0.15s ease; }
+:where(div).pm .chave.ligada { background: var(--sage); }
+:where(div).pm .chave.ligada span { transform: translateX(16px); background: var(--sobre-sage); }
+:where(div).pm .seg { display: flex; gap: 6px; }
+:where(div).pm .seg button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px; border: 1px solid var(--borda-forte); border-radius: var(--raio); background: var(--superf-2); color: var(--texto-2); font-size: 11.5px; cursor: pointer; }
+:where(div).pm .seg button:hover { background: var(--hover); }
+:where(div).pm .seg button.ativo { background: var(--sage-escuro); color: var(--sage); border-color: var(--sage); }
+:where(div).pm .cores { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+:where(div).pm .cores .cor { width: 24px; height: 24px; border-radius: var(--raio-p); border: 2px solid transparent; outline: 1px solid var(--borda-forte); cursor: pointer; padding: 0; }
+:where(div).pm .cores .cor.sel { border-color: var(--texto-forte); outline-color: var(--texto-forte); }
+:where(div).pm .cores input[type='color'] { width: 30px; height: 26px; padding: 0; border: 1px solid var(--borda-forte); border-radius: var(--raio-xs); background: none; cursor: pointer; }
+:where(div).pm .botao { height: 32px; padding: 0 12px; border: 1px solid var(--borda-forte); border-radius: var(--raio); background: var(--superf-2); color: var(--texto); font-size: 12.5px; cursor: pointer; }
+:where(div).pm .botao:hover:not(:disabled) { background: var(--hover); }
+:where(div).pm .botao:disabled { opacity: 0.5; cursor: not-allowed; }
+:where(div).pm .botao.perigo { color: var(--erro); }
+:where(div).pm .mult { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+:where(div).pm .mult > :first-child, :where(div).pm .mult > :nth-child(3), :where(div).pm .mult > :nth-child(5) { min-width: 0; flex: 1; }
+
+:where(div).pm { display: flex; flex-direction: column; gap: 12px; }
+:where(div).pm .linha input[type='range'] { flex: 1; accent-color: var(--sage); min-width: 0; }

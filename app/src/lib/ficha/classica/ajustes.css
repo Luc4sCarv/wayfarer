@@ -1,0 +1,15 @@
+/* Único CSS nosso na Ficha clássica, e só o que o Shadow DOM e a falta do site do Roll20 exigem. O desenho da ficha é o do charsheet.css (original). */
+
+/* campos calculados pelo app (somente exibição): selects e caixas não aceitam clique (os campos de texto são readonly) */
+select.classica-ro, input[type="checkbox"].classica-ro { pointer-events: none; }
+
+/* comportamento que no Roll20 vem do CSS do site (base.css), não copiado: itens das listas e o "Modify" */
+.repitem { position: relative; }
+.classica-rep:not(.modificando) .itemcontrol { display: none; }
+.classica-rep .itemcontrol { position: absolute; top: 0; right: 0; z-index: 99; }
+.charsheet .sheet-main .repcontrol_edit { float: right; }
+
+/* SUBSTITUTOS das fontes Pictos do Roll20 (sem licença para copiar): só trocam o glifo, não o desenho. Remover se o usuário liberar as fontes. */
+.charsheet .sheet-main .repcontrol>.btn.repcontrol_add::before { content: '+'; font-family: 'Segoe UI Symbol', 'Segoe UI', sans-serif !important; }
+.charsheet .sheet-main .repcontrol>.btn.repcontrol_edit::before { content: '\270E\FE0E'; font-family: 'Segoe UI Symbol', 'Segoe UI', sans-serif !important; }
+.charsheet .sheet-main .sheet-fake-checkbox input[type="checkbox"]:checked~.sheet-fake-checkbox-status::before { content: '✔'; font-family: 'Segoe UI Symbol', 'Segoe UI', sans-serif; font-size: 11px; }
