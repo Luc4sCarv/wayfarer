@@ -1,3 +1,5 @@
+import { lerMolduraPropria, type MolduraPropriaTexto } from './molduraPropria';
+
 // Molduras de token: os ids que valem (na ficha, no token e na rede). Os desenhos ficam em lib/mesa/moldurasSvg.ts.
 export const MOLDURAS = [
   { id: 'ouro', nome: 'Ouro' },
@@ -9,8 +11,11 @@ export const MOLDURAS = [
   { id: 'folhas', nome: 'Folhas' },
   { id: 'pedra', nome: 'Pedra' },
 ] as const;
-export type MolduraId = (typeof MOLDURAS)[number]['id'];
-export const ehMoldura = (v: unknown): v is MolduraId => MOLDURAS.some((m) => m.id === v);
+export type MolduraPronta = (typeof MOLDURAS)[number]['id'];
+/** uma das prontas, ou uma feita pela pessoa (o texto "p1:..." inteiro) */
+export type MolduraId = MolduraPronta | MolduraPropriaTexto;
+export const ehPronta = (v: unknown): v is MolduraPronta => MOLDURAS.some((m) => m.id === v);
+export const ehMoldura = (v: unknown): v is MolduraId => ehPronta(v) || lerMolduraPropria(v) !== null;
 
 /** Tamanho máximo do resumo público da história (o que os outros jogadores leem). */
 export const MAX_HISTORIA_RESUMO = 2000;

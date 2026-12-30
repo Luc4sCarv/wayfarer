@@ -2,7 +2,7 @@
   import { avisar, confirmar } from './lib/ui/confirmar';
   import { onMount, untrack } from 'svelte';
   import logoUrl from './assets/logo.png';
-  import { LayoutGrid, Map, IdCard, FlaskConical, CircleDashed, Anvil, Settings } from 'lucide-svelte';
+  import { LayoutGrid, Map, IdCard, FlaskConical, CircleDashed, Anvil, PanelLeftClose, PanelLeftOpen, Settings } from 'lucide-svelte';
   import { listen } from '@tauri-apps/api/event';
   import TitleBar from './lib/inicio/TitleBar.svelte';
   import Fichas from './lib/inicio/Fichas.svelte';
@@ -53,6 +53,8 @@
   });
 
   let tela = $state<Tela>('inicio');
+  /** a tela nova entra pelo lado do menu em que ela está: 1 = vem de baixo, -1 = de cima */
+  let sentido = $state(1);
   let fichaId: string | null = $state(null);
   let frase = $state(proximaFrase(null));
   let mesaId: string | null = $state(null);
@@ -134,6 +136,8 @@
     if (destino !== tela && !(await podeSair())) return;
     const e = irPara({ tela, fichaId, frase }, destino);
     if (e.tela !== 'mesa' && e.tela !== 'mesa-jogador') mesaId = null;
+    const ordem = (t: Tela) => (t === 'config' ? 99 : itens.findIndex((i) => i.id === t));
+    if (e.tela !== tela) sentido = ordem(e.tela) < ordem(tela) ? -1 : 1;
     tela = e.tela;
     frase = e.frase;
   }
@@ -391,7 +395,7 @@
     {/key}
   {:else}
   <div class="shell">
-    <aside class="lateral" class:recolhida={lateral.recolhida} class:anima={!arrastando || animando} style="width:{larguraEfetiva(lateral)}px">
+    <aside class="lateral" data-abas class:recolhida={lateral.recolhida} class:anima={!arrastando || animando} style="width:{larguraEfetiva(lateral)}px">
       <div class="marca">
         <img class="logo" src={logoUrl} alt="" width="36" height="36" />
         <span class="marca-txt">
@@ -401,13 +405,16 @@
       </div>
       <nav>
         {#each itens as it (it.id)}
-          <button class="nav" class:ativo={tela === it.id || (it.id === 'fichas' && (tela === 'ficha' || tela === 'assistente'))} title={lateral.recolhida ? it.rotulo : undefined} onclick={() => navegar(it.id)}>
+          <button class="nav" class:ativo={tela === it.id || (it.id === 'fichas' && (tela === 'ficha' || tela === 'assistente'))} aria-current={tela === it.id || (it.id === 'fichas' && (tela === 'ficha' || tela === 'assistente')) ? 'page' : undefined} title={lateral.recolhida ? it.rotulo : undefined} onclick={() => navegar(it.id)}>
             <it.icone size={16} /> <span class="rot">{it.rotulo}</span>
           </button>
         {/each}
       </nav>
       <div class="fim">
-        <button class="nav cfg" class:ativo={tela === 'config'} title={lateral.recolhida ? 'Configurações' : undefined} onclick={() => navegar('config')}><Settings size={16} /> <span class="rot">Configurações</span></button>
+        <button class="nav cfg" class:ativo={tela === 'config'} aria-current={tela === 'config' ? 'page' : undefined} title={lateral.recolhida ? 'Configurações' : undefined} onclick={() => navegar('config')}><Settings size={16} /> <span class="rot">Configurações</span></button>
+        <button class="nav expandir" aria-expanded={!lateral.recolhida} aria-label={lateral.recolhida ? 'Expandir o menu' : 'Diminuir o menu'} title={lateral.recolhida ? 'Expandir o menu' : 'Diminuir o menu'} onclick={alternar}>
+          {#if lateral.recolhida}<PanelLeftOpen size={16} />{:else}<PanelLeftClose size={16} />{/if}
+        </button>
       </div>
       <div class="alca" class:ativa={arrastando} role="separator" aria-orientation="vertical" aria-label="Redimensionar barra lateral" onpointerdown={iniciarArraste} ondblclick={alternar}></div>
     </aside>
@@ -415,7 +422,7 @@
     <main class="painel">
       <div class="conteudo" class:sem-pad={tela === 'ficha' || tela === 'diario'}>
         {#key tela}
-          <div class="pagina" class:cheia={tela === 'diario'}>
+          <div class="pagina" class:cheia={tela === 'diario'} style:--de={`${sentido * 10}px`}>
             {#if tela === 'inicio'}
               <Inicio {campanhas} {fichas} sistema={sistema.nome} {nome} {erroSalvar} {urlArte} onabrir={abrir} onmudar={persistir} onentrar={() => abrirEntrar()} {campanhasJogo} onoffline={abrirOffline} onreconectar={reconectar} onsair={sairDaCampanha} />
             {:else if tela === 'fichas'}
@@ -452,7 +459,7 @@
             {:else if tela === 'tokens'}
               <Tokens {fichas} onmudar={gravarFicha} />
             {:else if tela === 'config'}
-              <Configuracoes {perfil} {urlArte} onperfil={mudarPerfil} onlivros={(ids) => (livrosPadrao = ids)} />
+              <Configuracoes {perfil} {urlArte} menuPequeno={lateral.recolhida} onmenu={(pequeno) => { if (pequeno !== lateral.recolhida) alternar(); }} onperfil={mudarPerfil} onlivros={(ids) => (livrosPadrao = ids)} />
             {:else if tela === 'mesa'}
               <Mesa campanha={mesa} onvoltar={sairDaMesa} />
             {:else if tela === 'mapas'}
@@ -489,6 +496,8 @@
   .nav.ativo { background: var(--sel); color: var(--sage); }
   .fim { margin-top: auto; border-top: 1px solid var(--borda); padding-top: 12px; display: flex; gap: 4px; }
   .cfg { flex: 1; min-width: 0; }
+  .expandir { width: 36px; }
+  .recolhida .expandir { width: 100%; }
   .recolhida .fim { flex-direction: column; }
   .recolhida .cfg { width: 100%; }
 
@@ -512,6 +521,6 @@
   .abrindo { color: var(--muted); font-size: 13px; }
   .pagina { animation: entrar 0.22s ease-out; }
   .pagina.cheia { height: 100%; }
-  @keyframes entrar { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @keyframes entrar { from { opacity: 0; transform: translateY(var(--de, 8px)); } to { opacity: 1; transform: none; } }
   .ficha-area { min-height: 100%; padding-top: 8px; }
 </style>

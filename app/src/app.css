@@ -156,6 +156,16 @@ button {
 }
 button:active:not(:disabled) { transform: scale(0.97); }
 
+/* Abrir coisas: janelas crescem de leve, menus descem, o que se desdobra aparece. Só enquanto dura (sem `forwards`), para não
+   prender quem tem posição fixa. As abas ficam em lib/animaAbas.ts. */
+@keyframes wf-janela { from { opacity: 0; scale: 0.965; translate: 0 8px; } }
+@keyframes wf-menu { from { opacity: 0; translate: 0 -5px; } }
+@keyframes wf-luz { from { opacity: 0; } }
+:where([role='dialog'], [role='alertdialog']) { animation: wf-janela 0.18s cubic-bezier(0.25, 0.1, 0.2, 1); }
+:where([role='menu']) { animation: wf-menu 0.13s ease-out; }
+:where(details[open] > :not(summary)) { animation: wf-menu 0.16s ease-out; }
+:where([role='presentation']:has(> [role='dialog'], > [role='alertdialog'])) { animation: wf-luz 0.15s ease-out; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; transition-delay: 0s !important; }
 }
@@ -196,3 +206,8 @@ button:active:not(:disabled) { transform: scale(0.97); }
 /* de que livro veio a entrada (só aparece com mais de um livro valendo: livros/mostrar.ts) */
 .sigla-livro { display: inline-block; margin-left: 6px; padding: 0 5px; border: 1px solid currentColor; border-radius: var(--raio-xs); font-family: var(--sans); font-size: 10px; font-weight: 600; font-style: normal; line-height: 15px; letter-spacing: 0.03em; vertical-align: 1px; white-space: nowrap; opacity: 0.75; }
 :where(select.filtro-livro) { font-size: 12px; }
+
+/* Barra que vai de um lado ao outro do zero (giro, ângulo, curva, matiz...): um traço marca o meio. */
+input[type='range'][min^='-'] {
+  background: linear-gradient(var(--texto-2), var(--texto-2)) center / 2px 100% no-repeat !important;
+}

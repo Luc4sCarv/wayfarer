@@ -232,6 +232,13 @@ fn filtrar_ataque(v: &Value) -> Option<Value> {
   if let Some(x) = inteiro(r, "extra", -MAX_DANO, MAX_DANO) {
     a["rolagem"]["extra"] = json!(x);
   }
+  // os dados extras de outro tipo (null = sem tipo): a conta de quem levou precisa deles, até de atacante oculto
+  if let Some(p) = r.get("parte").and_then(Value::as_object) {
+    let tipo = p.get("tipo").and_then(Value::as_str);
+    if let (Some(n), true) = (inteiro(p, "valor", 1, MAX_DANO), tipo.is_none_or(|t| TIPOS_DANO.contains(&t))) {
+      a["rolagem"]["parte"] = json!({ "valor": n, "tipo": tipo });
+    }
+  }
   Some(a)
 }
 

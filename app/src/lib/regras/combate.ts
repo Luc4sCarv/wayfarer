@@ -30,6 +30,12 @@ export interface RolagemCombate {
   detalhe: string;
   /** quanto do dano veio do extra, que não multiplica (ausente = 0) */
   extra?: number;
+  /** a parte do extra com tipo próprio (null = sem tipo): defesas de tipo contam à parte; também não multiplica */
+  parte?: ParteTipada;
+}
+export interface ParteTipada {
+  valor: number;
+  tipo: TipoDano | null;
 }
 
 /** ~linha 53397: "Você faz um acerto crítico quando acerta um ataque rolando um valor igual ou maior que a margem". */
@@ -70,6 +76,8 @@ export interface ContaDano {
   imuneCritico: boolean;
   tipo: TipoDano | null;
   imune: boolean;
+  /** só uma parte do dano foi barrada por imunidade: os tipos e quanto eles tiraram */
+  imuneA?: { tipos: TipoDano[]; valor: number };
   /** +50% da vulnerabilidade */
   vulnerabilidade: number;
   /** quanto a RD descontou */
@@ -89,8 +97,36 @@ export function aplicarDefesas(dano: number, tipo: TipoDano | null, qualidades: 
   return { imune: false, vulnerabilidade, rd, final: base + vulnerabilidade - rd };
 }
 
+/**
+ * Dano de dois tipos no mesmo golpe (1d8 de corte + 2d6 de fogo): imunidade, vulnerabilidade e RD de um tipo só valem para
+ * aquela parte; a RD que vale para as duas desconta uma vez só (como nas magias de dois tipos).
+ */
+export function aplicarDefesasEmDuas(a: ParteTipada, b: ParteTipada, qualidades: readonly string[], d: Defesas): Pick<ContaDano, 'imune' | 'imuneA' | 'vulnerabilidade' | 'rd' | 'final'> {
+  const rds = (tipo: TipoDano | null) => d.rd.filter((r) => rdSeAplica(r, tipo, qualidades));
+  const comum = somarRd(d.rd.filter((r) => rdSeAplica(r, a.tipo, qualidades) && rdSeAplica(r, b.tipo, qualidades)));
+  const tipos: TipoDano[] = [];
+  let barrado = 0, passa = 0, vulnerabilidade = 0, soDeUma = 0, resta = 0;
+  for (const p of [a, b]) {
+    const base = Math.max(0, Math.trunc(p.valor));
+    if (!base) continue;
+    if (p.tipo && d.imunidades.includes(p.tipo)) {
+      if (!tipos.includes(p.tipo)) tipos.push(p.tipo);
+      barrado += base;
+      continue;
+    }
+    passa += base;
+    const v = p.tipo && d.vulnerabilidades.includes(p.tipo) ? Math.floor(base / 2) : 0;
+    vulnerabilidade += v;
+    const corte = Math.min(base + v, Math.max(0, somarRd(rds(p.tipo)) - comum));
+    soDeUma += corte;
+    resta += base + v - corte;
+  }
+  const geral = Math.min(resta, comum);
+  return { imune: barrado > 0 && passa === 0, ...(barrado && passa ? { imuneA: { tipos, valor: barrado } } : {}), vulnerabilidade, rd: soDeUma + geral, final: resta - geral };
+}
+
 export interface PedidoConta {
-  rolagem: Pick<RolagemCombate, 'ameaca' | 'danoNormal' | 'danoCritico'>;
+  rolagem: Pick<RolagemCombate, 'ameaca' | 'danoNormal' | 'danoCritico' | 'parte'>;
   acerto: boolean;
   tipos: readonly TipoDano[];
   qualidades: readonly string[];
@@ -107,7 +143,10 @@ export function calcularDano(p: PedidoConta): ContaDano {
   const rolado = Math.max(0, (critico ? p.rolagem.danoCritico : p.rolagem.danoNormal) ?? 0);
   let melhor: ContaDano | null = null;
   for (const tipo of p.tipos.length ? p.tipos : [null]) {
-    const r = aplicarDefesas(rolado, tipo, p.qualidades, p.defesas);
+    const parte = p.rolagem.parte;
+    // um redutor fixo pode ter comido até a parte de tipo próprio
+    const dela = parte && parte.tipo !== tipo ? Math.min(rolado, Math.max(0, parte.valor)) : 0;
+    const r = dela ? aplicarDefesasEmDuas({ valor: rolado - dela, tipo }, { valor: dela, tipo: parte!.tipo }, p.qualidades, p.defesas) : aplicarDefesas(rolado, tipo, p.qualidades, p.defesas);
     if (!melhor || r.final > melhor.final) melhor = { rolado, critico, imuneCritico: seria && !critico, tipo, ...r };
   }
   return melhor!;

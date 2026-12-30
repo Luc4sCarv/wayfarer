@@ -54,7 +54,15 @@ export interface NoDiario {
   forma?: Forma;
   /** cartão ou forma que é (ou aponta para) uma entrada do mundo; o texto do cartão de entrada guarda o nome dela */
   entrada?: string;
+  /** cartão que mostra um mapa, um texto, uma língua... do mundo; o texto guarda o nome, para uma versão antiga */
+  coisa?: CoisaNoQuadro;
 }
+export interface CoisaNoQuadro {
+  tipo: 'mapa' | 'fluxo' | 'texto' | 'documento' | 'lingua' | 'visao';
+  id: string;
+}
+const COISAS: readonly string[] = ['mapa', 'fluxo', 'texto', 'documento', 'lingua', 'visao'] satisfies CoisaNoQuadro['tipo'][];
+const coisaValida = (v: any): CoisaNoQuadro | undefined => (v && COISAS.includes(v.tipo) && typeof v.id === 'string' && v.id ? { tipo: v.tipo, id: v.id.slice(0, 64) } : undefined);
 /** lado de um cartão: cima, direita, baixo, esquerda */
 export type Lado = 't' | 'r' | 'b' | 'l';
 const ladoValido = (v: unknown): Lado | undefined => (v === 't' || v === 'r' || v === 'b' || v === 'l' ? v : undefined);
@@ -252,7 +260,7 @@ export function categorizar(q: Quadro, ids: ReadonlySet<string>, cat: Categoria 
 
 // ---------- busca ----------
 /** Sem maiúsculas nem acentos: "valqui" acha "Valquíria". */
-export const paraBusca = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
+export const paraBusca = (s: string) => s.normalize('NFD').replace(/[\p{Diacritic}\uFE00-\uFE0F]/gu, '').toLowerCase().trim();
 /** As caixas cujo texto ou legenda tem o termo, na ordem de leitura (de cima para baixo). */
 export function buscarNos(nos: readonly NoDiario[], termo: string): NoDiario[] {
   const t = paraBusca(termo);
@@ -318,7 +326,8 @@ export function lerDiarios(bruto: string | null | undefined): Diario[] {
       const ref = n.tipo === 'texto' && typeof n.ref === 'string' && n.ref ? n.ref.slice(0, 64) : undefined;
       const forma = n.tipo === 'texto' ? formaValida(n.forma) : undefined;
       const entrada = n.tipo === 'texto' && typeof n.entrada === 'string' && n.entrada ? n.entrada.slice(0, 64) : undefined;
-      return [{ id: n.id, tipo: n.tipo, x: finito(n.x, 0), y: finito(n.y, 0), ...tamanho(finito(n.w, 200), finito(n.h, 80), maximoDe(n)), texto: texto(n.texto), ...(img ? { img } : {}), ...(cat ? { cat } : {}), ...(ref ? { ref } : {}), ...(forma ? { forma } : {}), ...(entrada ? { entrada } : {}) }];
+      const coisa = n.tipo === 'texto' && !entrada && !ref ? coisaValida(n.coisa) : undefined;
+      return [{ id: n.id, tipo: n.tipo, x: finito(n.x, 0), y: finito(n.y, 0), ...tamanho(finito(n.w, 200), finito(n.h, 80), maximoDe(n)), texto: texto(n.texto), ...(img ? { img } : {}), ...(cat ? { cat } : {}), ...(ref ? { ref } : {}), ...(forma ? { forma } : {}), ...(entrada ? { entrada } : {}), ...(coisa ? { coisa } : {}) }];
     });
     const ids = new Set(nos.map((n) => n.id));
     const ligacoes: Ligacao[] = (Array.isArray(d.ligacoes) ? d.ligacoes : []).flatMap((l: any): Ligacao[] =>

@@ -1,5 +1,8 @@
 <script lang="ts">
   import { MOLDURAS, ehMolduraToken, SEM_MOLDURA } from '../regras/molduras';
+  import EditorMoldura from '../tokens/EditorMoldura.svelte';
+  import { suasMolduras } from '../tokens/molduras.svelte';
+  import { inicialDe } from '../fichaUi';
   // Aba "Token" do painel lateral: as ações do token clicado que pedem mais espaço (condições, PV e PM, rolar, luz e visão, notas).
   // O submenu em volta do token (MenuToken) abre esta aba já na seção certa. Quem não pode editar o token (jogador, em tokens que
   // não são dele) só lê. Sem estilo: controles padrão, como o resto do painel.
@@ -40,6 +43,7 @@
   } = $props();
 
   let raiz: HTMLElement | undefined = $state();
+  let criandoMoldura = $state(false);
   let tipoNovaLuz = $state<TipoFonte>('tocha');
   let racaEscolhida = $state('');
 
@@ -205,7 +209,10 @@
               <option value="">Sem moldura</option>
             {/if}
             {#each MOLDURAS as m (m.id)}<option value={m.id}>{m.nome}</option>{/each}
+            {#each suasMolduras() as g (g.id)}<option value={g.texto}>{g.nome}</option>{/each}
+            {#if token.moldura?.startsWith('p1:') && !suasMolduras().some((g) => g.texto === token.moldura)}<option value={token.moldura}>A deste token</option>{/if}
           </select>
+          <button class="peq" disabled={!editavel} onclick={() => (criandoMoldura = true)}>Criar moldura</button>
         </div>
       </section>
 
@@ -216,6 +223,7 @@
     {/if}
   {/if}
 </div>
+{#if criandoMoldura && token}<EditorMoldura inicial={token.moldura} letra={inicialDe(token.nome)} onsalvar={(moldura) => onmudar({ moldura })} onfechar={() => (criandoMoldura = false)} />{/if}
 
 <style>
   .token-painel { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; font-size: 12.5px; color: var(--texto); overflow-y: auto; }

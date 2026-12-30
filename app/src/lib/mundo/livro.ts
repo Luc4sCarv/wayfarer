@@ -3,12 +3,18 @@
 //   textos/<id>.json   o texto de um capítulo (o id é o do capítulo; o desfazer dele é o do editor)
 // O texto fica fora do histórico do mundo de propósito: desfazer um nome ou uma ordem nunca volta o que foi escrito.
 import { ErroLeitura, VERSAO, agoraIso, deJson, idValido, novoId, objeto } from './modelo';
+import { imagensDaFolha, lerFolha, semPecasDoMestre, trocarImagensDaFolha, type Folha } from './pagina/folha';
+import { lerForma, type FormaTitulo } from './livros/titulo';
 import type { Reconhecedor } from './nomes';
 import { SEGREDO, lerTexto, type Bloco, type Trecho } from './texto';
 
 export interface Capitulo {
   id: string;
   titulo: string;
+  /** a forma do título só deste capítulo (senão, a do livro) */
+  forma?: FormaTitulo;
+  /** num documento de várias páginas, a folha desta (cada capítulo é uma página) */
+  folha?: Folha;
   apagadoEm?: string;
 }
 export interface Livro {
@@ -19,6 +25,10 @@ export interface Livro {
   criadoEm: string;
   editadoEm: string;
   apagadoEm?: string;
+  /** a forma do título de todos os capítulos */
+  titulos?: FormaTitulo;
+  /** documento (carta, cartaz...): a folha da primeira página (a única, quando o capítulo não tem a dele) */
+  folha?: Folha;
 }
 export interface TextoCapitulo {
   versao: number;
@@ -35,6 +45,36 @@ export function novoLivro(titulo: string, agora = agoraIso()): Livro {
 }
 export const capitulosVivos = (l: Livro) => l.capitulos.filter((c) => !c.apagadoEm);
 
+// ---------- páginas de um documento ----------
+export interface Pagina {
+  c: Capitulo;
+  folha: Folha;
+}
+export const paginasDe = (l: Livro): Pagina[] => (l.folha ? capitulosVivos(l).map((c) => ({ c, folha: c.folha ?? l.folha! })) : []);
+/** Depois de mexer nas páginas: cada uma com a sua folha, e a do livro é sempre a da primeira (é a que uma versão antiga abre). */
+export function arrumarPaginas(l: Livro): Livro {
+  if (!l.folha) return l;
+  const com = l.capitulos.map((c) => ({ ...c, folha: c.folha ?? l.folha }));
+  const primeira = com.find((c) => !c.apagadoEm) ?? com[0];
+  return { ...l, folha: primeira?.folha ?? l.folha, capitulos: com.length > 1 ? com : com.map(({ folha: _, ...c }) => c) };
+}
+const paginaSecreta = (f: Folha, texto: string) => !f.pecas.some((p) => !p.mestre) && (soDoMestre(texto) || (!texto.trim() && f.pecas.length > 0));
+/** As páginas como um jogador pode ver: sem peças nem trechos do mestre, e sem a página que é só dele. */
+export const paginasPublicas = (l: Livro, textos: ReadonlyMap<string, TextoCapitulo>) => paginasDe(l).flatMap(({ c, folha }) => {
+  const texto = textos.get(c.id)?.texto ?? '';
+  return paginaSecreta(folha, texto) ? [] : [{ id: c.id, folha: semPecasDoMestre(folha), texto: semMestreNoTexto(texto) }];
+});
+export const imagensDoLivro = (l: Livro): string[] => [l.folha, ...l.capitulos.map((c) => c.folha)].flatMap((f) => (f ? imagensDaFolha(f) : []));
+export function trocarImagensDoLivro(l: Livro, para: (c: string) => string | null): Livro {
+  if (!l.folha) return l;
+  const folha = trocarImagensDaFolha(l.folha, para);
+  const capitulos = l.capitulos.map((c) => {
+    const f = c.folha && trocarImagensDaFolha(c.folha, para);
+    return f === c.folha ? c : { ...c, folha: f };
+  });
+  return folha === l.folha && capitulos.every((c, i) => c === l.capitulos[i]) ? l : { ...l, folha, capitulos };
+}
+
 const falhou = (oQue: string): never => {
   throw new ErroLeitura(oQue);
 };
@@ -44,13 +84,15 @@ export function lerLivro(bruto: string, id: string): Livro {
   const o = deJson(bruto);
   if (!Array.isArray(o.capitulos) || o.capitulos.length > LIMITES_LIVRO.capitulos) falhou('capítulos');
   const vistos = new Set<string>();
+  const documento = o.folha !== undefined;
   const capitulos = (o.capitulos as unknown[]).map((v) => {
     const c = objeto(v, 'capítulo');
     if (!idValido(c.id) || vistos.has(c.id)) falhou('capítulo');
     vistos.add(c.id as string);
-    return { ...c, id: c.id as string, titulo: curto(c.titulo ?? '', LIMITES_LIVRO.titulo, 'título do capítulo') } as Capitulo;
+    return { ...c, id: c.id as string, titulo: curto(c.titulo ?? '', LIMITES_LIVRO.titulo, 'título do capítulo'), ...(c.forma === undefined ? {} : { forma: lerForma(c.forma) }), ...(c.folha === undefined ? {} : { folha: documento ? lerFolha(c.folha) : undefined }) } as Capitulo;
   });
-  return { ...(o as unknown as Livro), versao: typeof o.versao === 'number' ? o.versao : VERSAO, id, titulo: curto(o.titulo, LIMITES_LIVRO.titulo, 'sem título'), capitulos, criadoEm: curto(o.criadoEm ?? '', 40, 'data'), editadoEm: curto(o.editadoEm ?? '', 40, 'data') };
+  const folha = { ...(o.folha === undefined ? {} : { folha: lerFolha(o.folha) }), ...(o.titulos === undefined ? {} : { titulos: lerForma(o.titulos) }) };
+  return { ...(o as unknown as Livro), ...folha, versao: typeof o.versao === 'number' ? o.versao : VERSAO, id, titulo: curto(o.titulo, LIMITES_LIVRO.titulo, 'sem título'), capitulos, criadoEm: curto(o.criadoEm ?? '', 40, 'data'), editadoEm: curto(o.editadoEm ?? '', 40, 'data') };
 }
 
 export function lerCapitulo(bruto: string, id: string): TextoCapitulo {
@@ -65,7 +107,7 @@ export const semMestreNoTexto = (s: string) => s.split('\n').filter((l) => !l.st
 export function soDoMestre(s: string): boolean {
   let algum = false;
   for (const b of lerTexto(s)) {
-    if (!b.c.length) continue;
+    if (!b.c.length && !b.img) continue;
     if (!b.s) return false;
     algum = true;
   }
@@ -73,7 +115,25 @@ export function soDoMestre(s: string): boolean {
 }
 /** O livro e os textos que podem ir para um amigo. */
 export function livroSemSegredos(l: Livro, textos: ReadonlyMap<string, TextoCapitulo>): Livro {
+  // num documento, a folha vai mesmo sem texto (o título é o dele)
+  if (l.folha) {
+    const com = l.capitulos.length > 1 ? arrumarPaginas(l) : l;
+    const vao = new Map(paginasPublicas(com, textos).map((p) => [p.id, p.folha]));
+    const vivos = capitulosVivos(com);
+    // sem nenhuma página pública quem decide é o documentoSecreto
+    const fica = vivos.filter((c) => vao.has(c.id));
+    return arrumarPaginas({ ...com, folha: semPecasDoMestre(com.folha!), capitulos: (fica.length ? fica : vivos.slice(0, 1)).map((c) => (c.folha ? { ...c, folha: semPecasDoMestre(c.folha) } : c)) });
+  }
   return { ...l, capitulos: capitulosVivos(l).filter((c) => !soDoMestre(textos.get(c.id)?.texto ?? '')) };
+}
+
+/** Documento em que tudo é só do mestre: nem o título dele vai para um amigo. */
+export function documentoSecreto(l: Livro, textos: ReadonlyMap<string, TextoCapitulo>): boolean {
+  if (!l.folha) return false;
+  const pags = paginasDe(l).map(({ c, folha }) => ({ folha, texto: textos.get(c.id)?.texto ?? '' }));
+  // uma página em branco não conta: nem segredo, nem algo para mostrar
+  const escritas = pags.filter((p) => p.texto.trim() || p.folha.pecas.length);
+  return escritas.length > 0 && escritas.every((p) => paginaSecreta(p.folha, p.texto));
 }
 
 // ---------- contar e achar ----------
@@ -166,6 +226,7 @@ export function nomesSoltos(linhas: readonly string[], r: Reconhecedor, max = 30
 // ---------- exportar .md e .txt ----------
 
 export interface CapituloExportado {
+  /** vazio = título escondido */
   titulo: string;
   texto: string;
 }
@@ -184,7 +245,9 @@ function corpo(blocos: Bloco[], md: boolean): string {
   let r = '';
   let n = 0;
   let antes: Bloco | undefined;
-  for (const b of blocos) {
+  for (const b0 of blocos) {
+    // da imagem sai só a descrição
+    const b: Bloco = b0.img?.d ? { ...b0, t: 'p', c: [{ v: `[Imagem: ${b0.img.d}]` }] } : b0;
     if (!b.c.length) {
       antes = undefined;
       n = 0;
@@ -194,7 +257,7 @@ function corpo(blocos: Bloco[], md: boolean): string {
     let linha = md ? b.c.map(trechoMd).join('') : b.c.map((t) => t.v).join('');
     if (b.t === 'ul') linha = `- ${linha}`;
     else if (b.t === 'ol') linha = `${n}. ${linha}`;
-    else if (md) linha = b.t === 'h1' ? `### ${linha}` : b.t === 'h2' ? `#### ${linha}` : inicioMd(linha);
+    else if (md) linha = b.t === 'h1' ? `### ${linha}` : b.t === 'h2' ? `#### ${linha}` : b.t === 'h3' ? `##### ${linha}` : inicioMd(linha);
     // o que é só do mestre continua marcado na cópia completa
     if (b.s) linha = md ? `> ${linha}` : `[Só do mestre] ${linha}`;
     const junto = antes && (b.t === 'ul' || b.t === 'ol') && antes.t === b.t && !antes.s === !b.s;
@@ -210,7 +273,7 @@ export function exportarLivro(titulo: string, capitulos: readonly CapituloExport
   const partes = [md ? `# ${escMd(titulo)}` : titulo];
   for (const c of capitulos) {
     if (!completo && soDoMestre(c.texto)) continue;
-    partes.push(md ? `## ${escMd(c.titulo)}` : c.titulo);
+    if (c.titulo) partes.push(md ? `## ${escMd(c.titulo)}` : c.titulo);
     const t = corpo(lerTexto(completo ? c.texto : semMestreNoTexto(c.texto)), md);
     if (t) partes.push(t);
   }

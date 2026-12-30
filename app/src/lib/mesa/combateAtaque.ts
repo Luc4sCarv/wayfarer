@@ -1,5 +1,5 @@
 // O ataque declarado (o que vai à rede): montagem a partir da ficha ou da ameaça, e validação. TS puro.
-import { rolar, detalheCurto, textoExtra, totalExtra, type DanoExtra, type Rng, type Rolagem, ROTULO_MODO, type ModoRolagem } from '../dados';
+import { rolar, detalheCurto, textoExtra, totalExtra, totalTipado, type DanoExtra, type Rng, type Rolagem, ROTULO_MODO, type ModoRolagem } from '../dados';
 import { rolarAtaque } from '../rolagens';
 import type { RolagemCombate } from '../regras/combate';
 import { ehTipoDano, tiposDeTexto, type TipoDano } from '../regras/defesas';
@@ -44,6 +44,7 @@ export function rolarAtaqueCombate(bonus: number, dano: string, critico: string,
   const r = rolarAtaque(bonus, dano.trim(), critico.trim(), rng, extra, modo);
   const total = r.dano ? Math.max(0, r.dano.total) : null;
   const maisExtra = r.dano ? totalExtra(r.dano) : 0;
+  const tipado = r.dano && extra?.tipoDados ? totalTipado(r.dano) : 0;
   return {
     d20: r.d20,
     bonus: Math.trunc(bonus),
@@ -55,6 +56,7 @@ export function rolarAtaqueCombate(bonus: number, dano: string, critico: string,
     danoCritico: r.critico ? total : null,
     detalhe: r.dano ? detalheCurto(r.dano, MAX_DETALHE) : '',
     ...(maisExtra ? { extra: maisExtra } : {}),
+    ...(tipado ? { parte: { valor: tipado, tipo: extra!.tipoDados === 'nenhum' ? null : extra!.tipoDados! } } : {}),
   };
 }
 
@@ -105,11 +107,14 @@ const inteiro = (v: unknown, min: number, max: number): v is number => Number.is
 const texto = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
 const danoOuNulo = (v: unknown) => (v === null || v === undefined ? null : inteiro(v, 0, MAX_DANO) ? v : undefined);
 
+const parteDeJson = (v: unknown) => (obj(v) && inteiro(v.valor, 1, MAX_DANO) && (v.tipo === null || ehTipoDano(v.tipo)) ? { valor: v.valor, tipo: v.tipo } : undefined);
+
 export function ataqueDeclaradoDeJson(v: unknown): AtaqueDeclarado | null {
   if (!obj(v) || !obj(v.rolagem)) return null;
   const r = v.rolagem;
   const normal = danoOuNulo(r.danoNormal);
   const crit = danoOuNulo(r.danoCritico);
+  const parte = parteDeJson(r.parte);
   if (!inteiro(r.d20, 1, 20) || !inteiro(r.bonus, -1000, 1000) || !inteiro(r.total, -1000, 1020) || !inteiro(r.margem, 2, 20) || !inteiro(r.mult, 1, 10) || normal === undefined || crit === undefined) return null;
   const arma = texto(v.arma, 80).trim();
   const chave = texto(v.chave, 80);
@@ -124,6 +129,6 @@ export function ataqueDeclaradoDeJson(v: unknown): AtaqueDeclarado | null {
     ...(ehProjetil(v.projetil) ? { projetil: v.projetil } : {}),
     ...(texto(v.nota, 200) ? { nota: texto(v.nota, 200) } : {}),
     ...(texto(v.volta, 120) ? { volta: texto(v.volta, 120) } : {}),
-    rolagem: { d20: r.d20, bonus: r.bonus, total: r.total, margem: r.margem, mult: r.mult, ameaca: r.ameaca === true, danoNormal: normal, danoCritico: crit, detalhe: texto(r.detalhe, MAX_DETALHE), ...(inteiro(r.extra, -MAX_DANO, MAX_DANO) && r.extra ? { extra: r.extra } : {}) },
+    rolagem: { d20: r.d20, bonus: r.bonus, total: r.total, margem: r.margem, mult: r.mult, ameaca: r.ameaca === true, danoNormal: normal, danoCritico: crit, detalhe: texto(r.detalhe, MAX_DETALHE), ...(inteiro(r.extra, -MAX_DANO, MAX_DANO) && r.extra ? { extra: r.extra } : {}), ...(parte ? { parte } : {}) },
   };
 }

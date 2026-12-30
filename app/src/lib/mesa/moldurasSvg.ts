@@ -1,6 +1,8 @@
 // Desenhos das molduras de token (SVG feito aqui, sem arquivos de fora) e o estilo das barras que acompanham cada uma.
 // Sistema de coordenadas: o token é o círculo (ou quadrado) de raio 50 no centro; a moldura vai até 60 (MOLDURA_ESCALA).
-import type { MolduraId } from '../regras/molduras';
+import { lerMolduraPropria } from '../regras/molduraPropria';
+import { ehPronta, type MolduraId, type MolduraPronta } from '../regras/molduras';
+import { barrasDaPropria, svgMolduraPropria } from './molduraPropriaSvg';
 import type { FormaToken } from './tokens';
 
 /** lado do desenho da moldura em relação ao lado do token */
@@ -16,7 +18,7 @@ export interface EstiloBarras {
   redonda: boolean;
 }
 export const BARRAS_PADRAO: EstiloBarras = { pv: '#c9504c', pm: '#4f8fe0', trilho: 'rgba(0,0,0,0.65)', borda: 'rgba(0,0,0,0.65)', redonda: false };
-export const BARRAS_MOLDURA: Record<MolduraId, EstiloBarras> = {
+const BARRAS_MOLDURA: Record<MolduraPronta, EstiloBarras> = {
   ouro: { pv: '#d9534f', pm: '#4f8fe0', trilho: '#2a1e05', borda: '#e8c15a', redonda: true },
   prata: { pv: '#c94f6d', pm: '#5aa7e0', trilho: '#1c232b', borda: '#cfd8e3', redonda: true },
   ferro: { pv: '#b8403a', pm: '#4a7fb5', trilho: '#14161a', borda: '#7b838f', redonda: false },
@@ -27,7 +29,14 @@ export const BARRAS_MOLDURA: Record<MolduraId, EstiloBarras> = {
   pedra: { pv: '#b5544a', pm: '#5b86b8', trilho: '#24262a', borda: '#a7a8a4', redonda: false },
 };
 
-const n = (v: number) => Math.round(v * 100) / 100;
+export function barrasDaMoldura(id: MolduraId | undefined): EstiloBarras {
+  if (!id) return BARRAS_PADRAO;
+  if (ehPronta(id)) return BARRAS_MOLDURA[id];
+  const m = lerMolduraPropria(id);
+  return m ? barrasDaPropria(m) : BARRAS_PADRAO;
+}
+
+export const n = (v: number) => Math.round(v * 100) / 100;
 
 /** Ponto na volta de raio `r`: `t` de 0 a 1 a partir do alto, no sentido horário; `a` é o ângulo "para fora" em graus. */
 function ponto(forma: FormaToken, t: number, r: number): { x: number; y: number; a: number } {
@@ -48,23 +57,23 @@ function ponto(forma: FormaToken, t: number, r: number): { x: number; y: number;
 }
 
 /** traço que acompanha a forma do token */
-const volta = (forma: FormaToken, r: number, attrs: string) =>
+export const volta = (forma: FormaToken, r: number, attrs: string) =>
   forma === 'redondo' ? `<circle r="${r}" fill="none" ${attrs}/>` : `<rect x="${-r}" y="${-r}" width="${2 * r}" height="${2 * r}" rx="${n(r * 0.14)}" fill="none" ${attrs}/>`;
 
 /** repete `peca` (desenhada apontando para cima, na origem) `q` vezes em volta */
-const repetir = (forma: FormaToken, q: number, r: number, peca: (i: number) => string, desloc = 0) =>
+export const repetir = (forma: FormaToken, q: number, r: number, peca: (i: number) => string, desloc = 0) =>
   Array.from({ length: q }, (_, i) => {
     const p = ponto(forma, (i + desloc) / q, r);
     return `<g transform="translate(${p.x} ${p.y}) rotate(${p.a})">${peca(i)}</g>`;
   }).join('');
 
-const grad = (id: string, cores: string[]) => `<linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1">${cores.map((c, i) => `<stop offset="${n(i / (cores.length - 1))}" stop-color="${c}"/>`).join('')}</linearGradient>`;
+export const grad = (id: string, cores: string[]) => `<linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1">${cores.map((c, i) => `<stop offset="${n(i / (cores.length - 1))}" stop-color="${c}"/>`).join('')}</linearGradient>`;
 const anel = (forma: FormaToken, cor: string, borda: string, r = 52, l = 8) =>
   volta(forma, r, `stroke="${borda}" stroke-width="${l + 2.5}"`) + volta(forma, r, `stroke="${cor}" stroke-width="${l}"`);
 
-const RUNAS = ['M-2 -3L0 3L2 -3', 'M0 -3V3M0 -1L2 -3', 'M-2 3L0 -3L2 3M-1 1H1', 'M-2 -3H2L-2 3H2', 'M0 -3V3M-2 -1L2 1'];
+export const RUNAS = ['M-2 -3L0 3L2 -3', 'M0 -3V3M0 -1L2 -3', 'M-2 3L0 -3L2 3M-1 1H1', 'M-2 -3H2L-2 3H2', 'M0 -3V3M-2 -1L2 1'];
 
-const DESENHOS: Record<MolduraId, (f: FormaToken) => string> = {
+const DESENHOS: Record<MolduraPronta, (f: FormaToken) => string> = {
   ouro: (f) =>
     `<defs>${grad('g', ['#fff1b0', '#d9a520', '#8a6410', '#f2cf5b'])}</defs>` +
     anel(f, 'url(#g)', '#4a3305') +
@@ -108,12 +117,15 @@ const DESENHOS: Record<MolduraId, (f: FormaToken) => string> = {
 };
 
 export function svgMoldura(id: MolduraId, forma: FormaToken): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-60 -60 120 120" width="480" height="480">${DESENHOS[id](forma)}</svg>`;
+  const m = ehPronta(id) ? null : lerMolduraPropria(id);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-60 -60 120 120" width="480" height="480">${m ? svgMolduraPropria(m, forma) : ehPronta(id) ? DESENHOS[id](forma) : ''}</svg>`;
 }
 const urls = new Map<string, string>();
 export function urlMoldura(id: MolduraId, forma: FormaToken = 'redondo'): string {
   const k = `${id}|${forma}`;
   let u = urls.get(k);
+  // quem está desenhando gera uma por traço
+  if (!u && urls.size > 200) urls.clear();
   if (!u) urls.set(k, (u = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMoldura(id, forma))}`));
   return u;
 }

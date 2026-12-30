@@ -1,8 +1,12 @@
 <script lang="ts" module>
+  /** `linha` = os eventos em faixas */
+  export type QualTempo = 'cartoes' | 'linha' | 'calendario';
   export interface VistaTempo {
-    qual: 'linha' | 'calendario';
+    qual: QualTempo;
     linha: { centro: number; pxDia: number } | null;
     mes: { ano: number; mes: number } | null;
+    /** cartões com a foto grande */
+    fotos?: boolean;
   }
 </script>
 
@@ -10,46 +14,64 @@
   // Linha do tempo e Calendário: os mesmos eventos (entradas do tipo Evento com data) em duas vistas, o painel do que
   // está escolhido e a lista dos que ainda não têm data, que se arrastam para a linha ou para um dia.
   import { tick, untrack } from 'svelte';
-  import { CalendarCog, ChevronLeft, ChevronRight, Lock, Maximize, Minus, Plus, X } from 'lucide-svelte';
+  import { CalendarCog, ChevronLeft, ChevronRight, Image, Library, Lock, Maximize, Minus, Plus, X } from 'lucide-svelte';
+  import BuscarDaBiblioteca from '../BuscarDaBiblioteca.svelte';
+  import { ehSecreta, nomeDaImagem, type Achado, type Coisa } from '../coisas';
   import { agoraIso, novaEntrada, type Entrada } from '../modelo';
   import type { Oficina } from '../oficina.svelte';
-  import { dataEm, deAbsoluto, diaDaSemana, diasNoMes, escreverAno, escreverData, escreverQuando, faseDaLua, inicioDoMes, intervaloDoQuando, problemaDoQuando, type Calendario, type Quando } from '../tempo';
+  import { ligarEntradas } from '../relacoes';
+  import { dataEm, deAbsoluto, diaDaSemana, precisaoPara, diasNoMes, escreverAno, escreverData, escreverQuando, faseDaLua, inicioDoMes, intervaloDoQuando, problemaDoQuando, type Calendario, type Quando } from '../tempo';
   import CampoData from './CampoData.svelte';
   import EditarCalendario from './EditarCalendario.svelte';
+  import FotoDoEvento from './FotoDoEvento.svelte';
   import GradeDoMes, { temDia } from './GradeDoMes.svelte';
+  import LinhaDeCartoes from './LinhaDeCartoes.svelte';
   import LinhaDoTempo, { type Evento } from './LinhaDoTempo.svelte';
+  import PaginaEvento from './PaginaEvento.svelte';
 
-  let { oficina, onabrirentrada, onaviso, onvista }: {
+  let { oficina, onabrirentrada, onabrircoisa, onaviso, onvista }: {
     oficina: Oficina;
+    onabrircoisa: (c: Pick<Coisa, 'tipo' | 'id'>) => void;
     onabrirentrada: (id: string) => void;
     onaviso: (texto: string) => void;
-    onvista: (v: 'linha' | 'calendario') => void;
+    onvista: (v: QualTempo) => void;
   } = $props();
 
-  const guardada = untrack(() => (oficina.vistaTempo as VistaTempo | null) ?? { qual: 'linha' as const, linha: null, mes: null });
+  const guardada = untrack(() => (oficina.vistaTempo as VistaTempo | null) ?? { qual: 'cartoes' as const, linha: null, mes: null });
   let qual = $state(guardada.qual);
   let olhando = $state(guardada.mes);
   let linhaGuardada = $state.raw(guardada.linha);
-  const guardar = () => (oficina.vistaTempo = { qual, linha: linhaGuardada, mes: olhando } satisfies VistaTempo);
-  export function ver(v: 'linha' | 'calendario') {
+  let fotos = $state(!!guardada.fotos);
+  const guardar = () => (oficina.vistaTempo = { qual, linha: linhaGuardada, mes: olhando, fotos } satisfies VistaTempo);
+  export function ver(v: QualTempo) {
     qual = v;
+    pagina = null;
     guardar();
     onvista(v);
   }
 
   const cal = $derived(oficina.calendario);
   const todos = $derived(oficina.vivas.filter((e) => e.tipo === 'evento'));
-  const eventos = $derived<Evento[]>(todos.flatMap((e) => (e.quando ? [{ id: e.id, nome: e.nome, quando: e.quando, secreto: !!e.soMestre }] : [])));
+  const eventos = $derived<Evento[]>(todos.flatMap((e) => (e.quando ? [{ id: e.id, nome: e.nome, quando: e.quando, secreto: !!e.soMestre, ...(e.imagem ? { imagem: e.imagem } : {}), ...(e.coisas?.length ? { coisa: e.coisas[0] } : {}) }] : [])));
   const semData = $derived(todos.filter((e) => !e.quando));
   const faixas = $derived([...new Set(eventos.flatMap((e) => (e.quando.faixa ? [e.quando.faixa] : [])))].sort((a, b) => a.localeCompare(b, 'pt')));
 
   let escolhido = $state<string | null>(null);
   const sel = $derived(escolhido ? todos.find((e) => e.id === escolhido) : undefined);
   /** o evento que está sendo criado */
-  let novo = $state<{ nome: string; quando: Quando | undefined; soMestre: boolean } | null>(null);
+  let novo = $state<{ nome: string; quando: Quando | undefined; soMestre: boolean; imagem?: string } | null>(null);
+  let buscando = $state(false);
   let diaSel = $state<number | null>(null);
   let editando = $state(false);
-  let linha = $state<ReturnType<typeof LinhaDoTempo>>();
+  let faixasEl = $state<ReturnType<typeof LinhaDoTempo>>();
+  let cartoesEl = $state<ReturnType<typeof LinhaDeCartoes>>();
+  const linha = $derived(cartoesEl ?? faixasEl);
+  const naLinha = $derived(qual !== 'calendario');
+  /** o evento aberto como página */
+  let pagina = $state<string | null>(null);
+  const naPagina = $derived(pagina && todos.some((e) => e.id === pagina) ? pagina : null);
+  const ESCALAS = [['ano', 'Anos'], ['mes', 'Meses'], ['dia', 'Dias']] as const;
+  const precisao = $derived(linhaGuardada ? precisaoPara(cal, linhaGuardada.pxDia) : 'ano');
 
   // ---------- calendário: o mês à vista ----------
   const anoDoMeio = () => (linhaGuardada ? deAbsoluto(cal, linhaGuardada.centro).ano : eventos.length ? deAbsoluto(cal, intervaloDoQuando(cal, eventos[0].quando)[0]).ano : 1);
@@ -81,6 +103,11 @@
   });
 
   // ---------- eventos ----------
+  const nomeDe = (id: string) => todos.find((e) => e.id === id)?.nome ?? '';
+  function abrirPagina(id: string) {
+    escolher(id);
+    pagina = id;
+  }
   function criar(quando: Quando) {
     escolhido = null;
     novo = { nome: '', quando, soMestre: false };
@@ -96,10 +123,49 @@
   function confirmar(ev: Event) {
     ev.preventDefault();
     if (!novo?.nome.trim()) return;
-    const e: Entrada = { ...novaEntrada(novo.nome, 'evento'), ...(novo.quando ? { quando: novo.quando } : {}), ...(novo.soMestre ? { soMestre: true as const } : {}) };
+    const e: Entrada = { ...novaEntrada(novo.nome, 'evento'), ...(novo.quando ? { quando: novo.quando } : {}), ...(novo.soMestre ? { soMestre: true as const } : {}), ...(novo.imagem ? { imagem: novo.imagem } : {}) };
     oficina.fazer({ entradas: [e] });
     novo = null;
     escolhido = e.id;
+  }
+  /** a data que o próximo evento ganha: o dia escolhido no calendário, ou o meio da linha (um ao lado do outro) */
+  function dataAqui(i: number): Quando {
+    if (qual === 'calendario') return { ini: dataEm(cal, diaSel ?? inicioDoMes(cal, mes.ano, mes.mes), 'dia') };
+    if (!linhaGuardada) return { ini: { ano: anoDoMeio() } };
+    return { ini: dataEm(cal, linhaGuardada.centro + (i * 96) / linhaGuardada.pxDia, precisaoPara(cal, linhaGuardada.pxDia)) };
+  }
+  /** O que veio da biblioteca vira evento: um que já existe ganha data; o resto nasce ligado à coisa. */
+  function trazer(l: Achado[]) {
+    buscando = false;
+    const mapa = new Map(oficina.entradas);
+    const mudadas = new Map<string, Entrada>();
+    const por = (e: Entrada) => (mapa.set(e.id, e), mudadas.set(e.id, e));
+    let ultimo = '';
+    let novos = 0;
+    for (const c of l) {
+      if (c.tipo === 'imagem') {
+        const e = { ...novaEntrada(nomeDaImagem(c.caminho) || 'Evento', 'evento'), quando: dataAqui(novos++), imagem: c.caminho };
+        por(e);
+        ultimo = e.id;
+        continue;
+      }
+      const dona = c.tipo === 'entrada' ? mapa.get(c.id) : undefined;
+      if (c.tipo === 'entrada' && !dona) continue;
+      if (dona?.tipo === 'evento') {
+        if (!dona.quando) por({ ...dona, quando: dataAqui(novos++), editadaEm: agoraIso() });
+        ultimo = dona.id;
+        continue;
+      }
+      const e: Entrada = { ...novaEntrada(c.nome, 'evento'), quando: dataAqui(novos++), ...(dona?.imagem ? { imagem: dona.imagem } : {}), ...(ehSecreta(oficina, c) ? { soMestre: true as const } : {}), ...(c.tipo === 'entrada' ? {} : { coisas: [{ tipo: c.tipo, id: c.id }] }) };
+      por(e);
+      if (dona) for (const x of ligarEntradas(mapa, e.id, dona.id, dona.tipo === 'lugar' ? { tipo: 'aconteceu' } : { tipo: 'participou', invertida: true })) por(x);
+      ultimo = e.id;
+    }
+    if (mudadas.size) oficina.fazer({ entradas: [...mudadas.values()] });
+    if (!ultimo) return;
+    escolher(ultimo);
+    void tick().then(() => linha?.mostrar(ultimo));
+    if (novos) onaviso(novos === 1 ? `“${mapa.get(ultimo)!.nome}” está na linha do tempo.` : `${novos} eventos na linha do tempo.`);
   }
   function datar(id: string, quando: Quando | undefined) {
     oficina.mudarEntrada(id, { quando }, 'quando');
@@ -189,10 +255,17 @@
 <div class="tempo">
   <div class="topo-tempo">
     <div class="vistas" role="group" aria-label="Vista">
-      <button type="button" class="mu-b" aria-pressed={qual === 'linha'} onclick={() => ver('linha')}>Linha do tempo</button>
+      <button type="button" class="mu-b" aria-pressed={qual === 'cartoes'} title="Um cartão por evento, em cima e embaixo da linha" onclick={() => ver('cartoes')}>Cartões</button>
+      <button type="button" class="mu-b" aria-pressed={qual === 'linha'} title="Os eventos separados por faixa (Guerras, Reis...)" onclick={() => ver('linha')}>Faixas</button>
       <button type="button" class="mu-b" aria-pressed={qual === 'calendario'} onclick={() => ver('calendario')}>Calendário</button>
     </div>
-    {#if qual === 'linha'}
+    {#if naLinha}
+      {#if qual === 'cartoes'}
+        <div class="vistas" role="group" aria-label="Escala">
+          {#each ESCALAS as [id, nome] (id)}<button type="button" class="mu-b" aria-pressed={precisao === id} onclick={() => cartoesEl?.escala(id)}>{nome}</button>{/each}
+        </div>
+        <button type="button" class="mu-b ico" class:ligado={fotos} aria-pressed={fotos} aria-label="Fotos grandes" title="Fotos grandes: a imagem aparece inteira em cima do nome" onclick={() => { fotos = !fotos; guardar(); }}><Image size={15} /></button>
+      {/if}
       <button type="button" class="mu-b ico" aria-label="Afastar" title="Afastar (-)" onclick={() => linha?.aproximar(1 / 1.6)}><Minus size={15} /></button>
       <button type="button" class="mu-b ico" aria-label="Aproximar" title="Aproximar (+)" onclick={() => linha?.aproximar(1.6)}><Plus size={15} /></button>
       <button type="button" class="mu-b" title="Enquadrar tudo (Home)" onclick={() => linha?.enquadrar()}><Maximize size={14} /> Enquadrar tudo</button>
@@ -205,24 +278,28 @@
       <button type="button" class="mu-b ico" aria-label="Próximo mês" title="Próximo mês" onclick={() => irMes(mes.ano, mes.mes + 1)}><ChevronRight size={15} /></button>
     {/if}
     <span class="folga"></span>
+    <button type="button" class="mu-b" title="Trazer entradas, mapas, textos, imagens... para o tempo" onclick={() => (buscando = true)}><Library size={14} /> Buscar da biblioteca</button>
     <button type="button" class="mu-b pri" onclick={criarSolto}><Plus size={14} /> Novo evento</button>
-    <button type="button" class="mu-b" onclick={() => (editando = true)}><CalendarCog size={14} /> Editar o calendário</button>
+    <button type="button" class="mu-b" class:ico={naLinha} aria-label="Editar o calendário" title="Editar o calendário" onclick={() => (editando = true)}><CalendarCog size={14} />{#if !naLinha} Editar o calendário{/if}</button>
   </div>
 
   <div class="meio">
     <div class="principal">
-      {#if qual === 'linha'}
-        <LinhaDoTempo bind:this={linha} {cal} {eventos} selecionado={escolhido} vista={linhaGuardada}
-          onvista={(v) => { linhaGuardada = v; guardar(); }} onselecionar={escolher} onabrir={onabrirentrada} oncriar={criar} />
-        {#if !eventos.length && !novo}
+      {#if qual === 'cartoes'}
+        <LinhaDeCartoes bind:this={cartoesEl} {oficina} {fotos} {cal} {eventos} selecionado={escolhido} vista={linhaGuardada}
+          onvista={(v) => { linhaGuardada = v; guardar(); }} onselecionar={escolher} onabrir={abrirPagina} oncriar={criar} ondatar={(id, q) => { oficina.mudarEntrada(id, { quando: q }); onaviso(`“${nomeDe(id)}”: ${escreverQuando(cal, q)}.`); }} />
+      {:else if qual === 'linha'}
+        <LinhaDoTempo bind:this={faixasEl} {cal} {eventos} selecionado={escolhido} vista={linhaGuardada}
+          onvista={(v) => { linhaGuardada = v; guardar(); }} onselecionar={escolher} onabrir={abrirPagina} oncriar={criar} />
+      {:else}
+        <GradeDoMes {cal} {eventos} ano={mes.ano} mes={mes.mes} dia={diaSel} ondia={(d) => { diaSel = d; escolhido = null; novo = null; }} onevento={escolher} />
+      {/if}
+        {#if naLinha && !eventos.length && !novo}
           <div class="vazio">
             <p>{semData.length ? 'Nenhum evento na linha ainda. Clique nela, ou arraste um da lista ao lado.' : 'Nenhum evento ainda. Clique na linha para criar o primeiro.'}</p>
             <button type="button" class="mu-b pri" onclick={criarSolto}>Criar evento</button>
           </div>
         {/if}
-      {:else}
-        <GradeDoMes {cal} {eventos} ano={mes.ano} mes={mes.mes} dia={diaSel} ondia={(d) => { diaSel = d; escolhido = null; novo = null; }} onevento={escolher} />
-      {/if}
     </div>
 
     <aside aria-label="Evento e lista">
@@ -231,6 +308,7 @@
           <h3>Novo evento</h3>
           <input type="text" maxlength="120" aria-label="Nome do evento" placeholder="O que aconteceu?" use:focar bind:value={novo.nome} onkeydown={(e) => { if (e.key === 'Escape') { e.preventDefault(); novo = null; } }} />
           <CampoData {cal} quando={novo.quando} {faixas} onmudar={(q) => (novo!.quando = q)} />
+          <FotoDoEvento imagem={novo.imagem} onmudar={(c) => (novo!.imagem = c)} />
           <label class="marca"><input type="checkbox" bind:checked={novo.soMestre} /> Só do mestre</label>
           <div class="botoes">
             <button type="button" class="mu-b mini" onclick={() => (novo = null)}>Cancelar</button>
@@ -248,14 +326,16 @@
           <p class="quando">{sel.quando ? escreverQuando(cal, sel.quando) : 'Sem data'}</p>
           {#if falha}<p class="falha" role="alert">No calendário de agora, {falha}. A data continua guardada.</p>{/if}
           {#if !sel.quando && sel.campos.quando}<p class="mu-rotulo">Em "Quando" estava escrito: {sel.campos.quando}</p>{/if}
+          <FotoDoEvento imagem={sel.imagem} onmudar={(imagem) => oficina.mudarEntrada(sel.id, { imagem })} />
           {#key sel.id}<CampoData {cal} quando={sel.quando} {faixas} onmudar={(q) => datar(sel.id, q)} />{/key}
           <label class="marca"><input type="checkbox" checked={!!sel.soMestre} onchange={(e) => segredo(sel.id, e.currentTarget.checked)} /> Só do mestre (não vai no mundo dado a um amigo)</label>
           {#if ligados(sel, 'aconteceu').length}<p class="mu-rotulo">Onde: {ligados(sel, 'aconteceu').map((x) => x.nome).join(', ')}</p>{/if}
           {#if ligados(sel, 'participou').length}<p class="mu-rotulo">Quem: {ligados(sel, 'participou').map((x) => x.nome).join(', ')}</p>{/if}
           <div class="botoes">
-            <button type="button" class="mu-b mini pri" onclick={() => onabrirentrada(sel.id)}>Abrir a entrada</button>
+            <button type="button" class="mu-b mini pri" onclick={() => abrirPagina(sel.id)}>Abrir</button>
+            <button type="button" class="mu-b mini" onclick={() => onabrirentrada(sel.id)}>Abrir a entrada</button>
             {#if sel.quando}
-              {#if qual === 'linha'}<button type="button" class="mu-b mini" onclick={() => linha?.mostrar(sel.id)}>Mostrar na linha</button>{/if}
+              {#if naLinha}<button type="button" class="mu-b mini" onclick={() => linha?.mostrar(sel.id)}>Mostrar na linha</button>{/if}
               <button type="button" class="mu-b mini" onclick={() => datar(sel.id, undefined)}>Tirar a data</button>
             {/if}
             <button type="button" class="mu-b mini perigo" onclick={() => excluir(sel)}>Lixeira</button>
@@ -283,7 +363,7 @@
       <section class="sem-data" aria-label="Sem data">
         <h3>Sem data <small>{semData.length}</small></h3>
         {#if semData.length}
-          <p class="mu-rotulo">Arraste para {qual === 'linha' ? 'a linha' : 'um dia'}, ou clique e escreva a data.</p>
+          <p class="mu-rotulo">Arraste para {naLinha ? 'a linha' : 'um dia'}, ou clique e escreva a data.</p>
           <ul>
             {#each semData as e (e.id)}
               <li><button type="button" class="mu-b mini item" class:sel={escolhido === e.id} onpointerdown={(ev) => pegar(ev, e)} onclick={() => { if (!engolirClique) escolher(e.id); }}>{#if e.soMestre}<Lock size={11} aria-label="(só do mestre)" />{/if}{e.nome}</button></li>
@@ -293,12 +373,15 @@
           <p class="mu-rotulo">Todos os eventos têm data.</p>
         {/if}
       </section>
-      {#if qual === 'linha'}<p class="mu-rotulo dica">Clique para criar. Arraste na régua de cima (ou com Shift) para um período. A roda aproxima.</p>{/if}
+      {#if qual === 'cartoes'}<p class="mu-rotulo dica">Arraste um cartão de lado para mudar a data; dois cliques abrem. Clique no fundo para criar, ou arraste nos números (ou com Shift) para um período. A roda aproxima.</p>
+      {:else if qual === 'linha'}<p class="mu-rotulo dica">Clique para criar. Arraste na régua de cima (ou com Shift) para um período. A roda aproxima.</p>{/if}
     </aside>
+    {#if naPagina}<PaginaEvento {oficina} id={naPagina} {faixas} ondatar={(q) => datar(naPagina, q)} {onabrirentrada} {onabrircoisa} onfechar={() => (pagina = null)} />{/if}
   </div>
 </div>
 
 {#if arrasto?.andou}<div class="fantasma" style:left={`${arrasto.x + 12}px`} style:top={`${arrasto.y + 8}px`}>{arrasto.nome}</div>{/if}
+{#if buscando}<BuscarDaBiblioteca {oficina} varios confirmar="Pôr na linha do tempo" onescolher={trazer} onfechar={() => (buscando = false)} />{/if}
 {#if editando}<EditarCalendario {cal} eventos={datadas} onaplicar={aplicarCalendario} onfechar={() => (editando = false)} />{/if}
 
 <style>
@@ -306,12 +389,14 @@
   .topo-tempo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 10px; border-bottom: 1px solid var(--borda); }
   .vistas { display: flex; margin-right: 8px; }
   .vistas .mu-b { border-radius: 0; }
+  .vistas .mu-b + .mu-b { border-left: 0; }
   .vistas .mu-b:first-child { border-radius: var(--raio-p) 0 0 var(--raio-p); }
-  .vistas .mu-b:last-child { border-radius: 0 var(--raio-p) var(--raio-p) 0; border-left: 0; }
+  .vistas .mu-b:last-child { border-radius: 0 var(--raio-p) var(--raio-p) 0; }
   .vistas .mu-b[aria-pressed='true'] { background: var(--sel); color: var(--sage); }
+  .ligado { background: var(--sel); color: var(--sage); border-color: var(--sage); }
   .ano { width: 74px; }
   .folga { flex: 1; }
-  .meio { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 264px; }
+  .meio { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 264px; }
   .principal { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .vazio { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 16px 20px; max-width: 90%; text-align: center; border: 1px solid var(--borda); border-radius: var(--raio); background: var(--painel); pointer-events: none; }
   .vazio button { pointer-events: auto; }

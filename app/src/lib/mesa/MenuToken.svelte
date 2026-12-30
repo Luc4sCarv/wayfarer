@@ -8,6 +8,7 @@
   } from './tokens';
   import type { VistaMapa } from './mapa';
   import PvPmMini from './PvPmMini.svelte';
+  import { movel, type Lugar } from '../ui/mover';
   import { posicaoPilha, posicaoQuadro, recorteDosVizinhos, type Caixa } from './menuTokenAjuda';
 
   /** atalhos que abrem no painel lateral (aba Token, Ficha, Iniciativa ou Chat) */
@@ -65,6 +66,12 @@
     mais = false;
   });
   let quadro = $state<Quadro | null>(null);
+  /** o quadro arrastado fica onde foi deixado enquanto está aberto; ao abrir de novo, volta para o lado do token */
+  let levado = $state<Lugar | null>(null);
+  $effect(() => {
+    void quadro;
+    levado = null;
+  });
   const alternar = (q: Quadro) => (quadro = quadro === q ? null : q);
 
   const cx = $derived(token.x * vista.zoom + vista.x);
@@ -143,7 +150,7 @@
 </div>
 
 {#if quadro}
-  <div class="quadro flutua" bind:this={elQuadro} bind:offsetHeight={quadroA} bind:offsetWidth={quadroL} style="left:{quadroPos.left}px; top:{quadroPos.top}px" role="dialog" aria-label="Token: {quadro}">
+  <div class="quadro flutua" bind:this={elQuadro} bind:offsetHeight={quadroA} bind:offsetWidth={quadroL} style="left:{levado?.x ?? quadroPos.left}px; top:{levado?.y ?? quadroPos.top}px" use:movel={{ mudou: (l) => (levado = l) }} role="dialog" aria-label="Token: {quadro}">
     <button class="fechar" title="Fechar" aria-label="Fechar" onclick={() => (quadro = null)}><X size={13} /></button>
     {#if quadro === 'barras'}
       <h4>Quem vê as barras de PV e PM</h4>

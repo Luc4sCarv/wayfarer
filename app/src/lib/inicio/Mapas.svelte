@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { daParaFiltrar, filtrarImagem } from '../filtro/filtro';
   // "Mapas e recursos": a galeria do app, com várias pastas principais (a Biblioteca em %APPDATA%\app.wayfarer.vtt\biblioteca\ e as
   // criadas pelo usuário em ...\galerias\<nome>\), cada uma com subpastas reais. Árvore estilo VS Code, botão direito completo e atalhos
   // (F2, Del, Ctrl+X/C/V).
@@ -525,6 +526,15 @@
     return true;
   }
 
+  /** a cópia filtrada vai para a pasta Filtros; o original fica */
+  async function filtrar(caminho: string) {
+    const nova = await filtrarImagem(caminho);
+    if (!nova) return;
+    await recarregar();
+    irPara(separarCaminho(nova).pasta);
+    aviso = `"${separarCaminho(nova).nome}" guardada na pasta Filtros. O original não mudou.`;
+  }
+
   // ---- abrir ----
   function abrirItem(it: Item) {
     if (it.tipo === 'pdf') pdf = it;
@@ -611,6 +621,7 @@
     {#if menu === chave}
       <div class="menu" role="menu" tabindex="-1" onkeydown={() => {}} transition:fade={{ duration: dur(120) }}>
         <button type="button" onclick={() => { focoOnde = 'grade'; renomeando = chave; nomeEdit = chave.startsWith('p:') ? nomeDaPasta(chave.slice(2)) : separarExtensao(separarCaminho(chave.slice(2)).nome).base; menu = null; }}>Renomear</button>
+        {#if chave.startsWith('i:') && daParaFiltrar(chave.slice(2))}<button type="button" onclick={() => { const c = chave.slice(2); menu = null; void filtrar(c); }}>Filtros…</button>{/if}
         <button type="button" onclick={() => { mover = chave.startsWith('p:') ? { pastas: [chave.slice(2)], itens: [] } : { pastas: [], itens: [chave.slice(2)] }; menu = null; }}>Mover para…</button>
         {#if chave.startsWith('p:')}
           <button type="button" onclick={() => { const p = chave.slice(2); menu = null; void agir(() => abrirNoExplorer(p)); }}>Abrir no Explorer</button>

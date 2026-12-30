@@ -5,7 +5,9 @@
   import { extensaoDaBiblioteca, urlBiblioteca } from '../arquivos';
   import { lerTudo, salvarItem, type Item } from '../biblioteca';
   import type { EnvioInfo } from '../rede/protocolo';
-  import { rotuloDaArte } from './galeria';
+  import DocumentoRecebido from './DocumentoRecebido.svelte';
+  import { ehDocumento, juntarPaginas } from './documentos';
+  import { rotuloDaArte, versaoGaleria } from './galeria';
   import VisorArquivo from './VisorArquivo.svelte';
 
   let { envios, arquivos, noMapa, onpedir }: {
@@ -21,6 +23,10 @@
   const PARTES: { id: Parte; nome: string }[] = [{ id: 'enviados', nome: 'Do mestre' }, { id: 'mapa', nome: 'No mapa' }, { id: 'minha', nome: 'Minha galeria' }];
   let parte = $state<Parte>('enviados');
   let aberto = $state<{ url: string; titulo: string; tipo: 'imagem' | 'video' | 'pdf' } | null>(null);
+  /** ids das páginas do documento aberto (o conteúdo delas pode ainda estar chegando) */
+  let folhas = $state.raw<{ nome: string; ids: string[] } | null>(null);
+  const docs = $derived(juntarPaginas(envios).reverse());
+  const prontas = $derived(folhas?.ids.filter((id) => arquivos[id]).map((id) => ({ id, url: arquivos[id] })) ?? []);
   let minhas = $state.raw<Item[]>([]);
   let erro = $state('');
   let entrada: HTMLInputElement | undefined = $state();
@@ -38,6 +44,10 @@
     }
   }
   onMount(() => void carregar());
+  // um documento recebido acabou de ser guardado
+  $effect(() => {
+    if ($versaoGaleria) void carregar();
+  });
   async function enviar(e: Event) {
     const el = e.currentTarget as HTMLInputElement;
     const lista = [...(el.files ?? [])].filter((f) => extensaoDaBiblioteca(f.name));
@@ -55,19 +65,20 @@
 <div class="gj">
   <div class="gj-abas" role="tablist" aria-label="Galeria">
     {#each PARTES as p (p.id)}
-      <button role="tab" aria-selected={parte === p.id} class:ativa={parte === p.id} onclick={() => (parte = p.id)}>{p.nome}{p.id === 'enviados' && envios.length ? ` (${envios.length})` : ''}</button>
+      <button role="tab" aria-selected={parte === p.id} class:ativa={parte === p.id} onclick={() => (parte = p.id)}>{p.nome}{p.id === 'enviados' && docs.length ? ` (${docs.length})` : ''}</button>
     {/each}
   </div>
   {#if erro}<p class="gj-erro" role="alert">{erro}</p>{/if}
 
   {#if parte === 'enviados'}
     <ul class="gj-grade" aria-label="Enviados pelo mestre">
-      {#each [...envios].reverse() as e (e.id)}
+      {#each docs as g (g.itens[0].id)}
+        {@const e = g.itens[0]}
         <li>
-          <button class="gj-item" title={e.nome} aria-label={`Abrir ${e.nome}`} disabled={!arquivos[e.id]} onclick={() => (aberto = { url: arquivos[e.id], titulo: e.nome, tipo: e.mime === 'application/pdf' ? 'pdf' : 'imagem' })}>
+          <button class="gj-item" title={g.nome} aria-label={`Abrir ${g.nome}`} disabled={!arquivos[e.id]} onclick={() => ehDocumento(e.id) ? (folhas = { nome: g.nome, ids: g.itens.map((x) => x.id) }) : (aberto = { url: arquivos[e.id], titulo: e.nome, tipo: e.mime === 'application/pdf' ? 'pdf' : 'imagem' })}>
             {#if e.mime === 'application/pdf'}<span class="gj-mini"><FileText size={26} strokeWidth={1.5} /><b>PDF</b></span>
             {:else if arquivos[e.id]}<img src={arquivos[e.id]} alt="" />{:else}<span class="gj-mini">...</span>{/if}
-            <span class="gj-nome">{e.nome}</span>
+            <span class="gj-nome">{g.nome}{#if g.itens.length > 1}<small> · {g.itens.length} páginas</small>{/if}</span>
           </button>
         </li>
       {/each}
@@ -104,7 +115,8 @@
     {#if !minhas.length}<p class="gj-vazio">Sua galeria está vazia. Ela fica só no seu computador.</p>{/if}
   {/if}
 </div>
-{#if aberto}<VisorArquivo {...aberto} onfechar={() => (aberto = null)} />{/if}
+{#if folhas && prontas.length}<DocumentoRecebido paginas={prontas} total={folhas.ids.length} titulo={folhas.nome} onfechar={() => (folhas = null)} />
+{:else if aberto}<VisorArquivo url={aberto.url} titulo={aberto.titulo} tipo={aberto.tipo} onfechar={() => (aberto = null)} />{/if}
 
 <style>
   .gj { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; color: var(--texto); }

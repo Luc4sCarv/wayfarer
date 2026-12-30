@@ -1,19 +1,21 @@
 <script lang="ts">
-  // O construtor guiado: oito etapas num caminho. Toda etapa já vem preenchida, então só com "Continuar" sai uma língua
+  // O construtor guiado: sete etapas num caminho. Toda etapa já vem preenchida, então só com "Continuar" sai uma língua
   // pronta; dá para pular, voltar e clicar em qualquer ponto.
   import { Dices, RefreshCw } from 'lucide-svelte';
   import { gerarPalavra, sorteador } from '../../lingua/gerar';
   import { INSPIRACOES, inspiracao } from '../../lingua/inspiracoes';
   import {
-    BASICAS, EXTRAS, LIMITES_LINGUA, darPalavra, fonoDaLingua, fraseExemplo, nomeDasInspiracoes, nomeSugerido, outraPalavra,
+    BASICAS, EXTRAS, LIMITES_LINGUA, darPalavra, escolhasDe, fonoDaLingua, fraseExemplo, nomeDasInspiracoes, nomeSugerido, outraPalavra,
     palavraAtual, terminar, tirarPalavra, trocarInspiracoes, type Lingua,
   } from '../../lingua/modelo';
+  import Alfabeto from './Alfabeto.svelte';
   import Caminho from './Caminho.svelte';
   import Desenho from './Desenho.svelte';
   import Escrita from './Escrita.svelte';
   import Escrito from './Escrito.svelte';
   import Frase from './Frase.svelte';
   import Gramatica from './Gramatica.svelte';
+  import QualSom from './QualSom.svelte';
   import Sons from './Sons.svelte';
 
   let { l, mudar, anotar }: {
@@ -23,8 +25,9 @@
     anotar: (n: Lingua) => void;
   } = $props();
 
-  const ETAPAS = ['Nome', 'Inspiração', 'Sons', 'Palavras', 'Frase', 'Gramática', 'Escrita', 'Pronta'] as const;
+  const ETAPAS = ['Nome', 'Inspiração', 'Sons e alfabeto', 'Escrita', 'Palavras', 'Frase e gramática', 'Pronta'] as const;
   const FIM = ETAPAS.length - 1;
+  const ESCRITA = 3;
   const etapa = $derived(l.etapa ?? FIM);
   // svelte-ignore state_referenced_locally
   let alcancada = $state(etapa);
@@ -75,16 +78,16 @@
     mudar(v ? darPalavra(l, sig, classe, v) : tirarPalavra(l, sig));
   }
 
+  const temLetras = $derived(Object.keys(l.letras).length > 0);
   const frase = $derived(fraseExemplo(final));
-  const TITULOS = ['Como se chama a língua?', 'Com o que ela se parece?', 'É assim que ela soa?', 'As primeiras palavras', 'Em que ordem se fala?', 'Uma gramática simples', 'Quer letras próprias?', ''];
+  const TITULOS = ['Como se chama a língua?', 'Com o que ela se parece?', 'Como ela soa e que letras tem?', 'Quer letras próprias?', 'As primeiras palavras', 'Como se monta uma frase?', ''];
   const EXPLICA = [
     'Pode deixar o sorteado e trocar depois.',
     'Os sons vêm da inspiração; as palavras são todas inventadas.',
-    'Arraste até gostar dos exemplos.',
-    'Troque as que não agradarem, ou escreva as suas.',
-    'Arraste os cartões. O exemplo muda na hora.',
-    'Como se diz mais de um, o que já foi, o que vai ser e o “não”.',
+    'Arraste até gostar dos exemplos. O alfabeto já vem completo; clique num som para mudar.',
     'Só se você quiser: sem desenhar, a língua usa o alfabeto comum.',
+    'Troque as que não agradarem, ou escreva as suas.',
+    'Arraste os cartões e escolha como se marca o plural, o tempo e o “não”.',
     '',
   ];
 </script>
@@ -126,7 +129,11 @@
           <button type="button" class="mu-b mini" onclick={() => vez++}><RefreshCw size={12} /> Outros exemplos</button></p>
       {:else if etapa === 2}
         <Sons {l} {mudar} />
-      {:else if etapa === 3}
+        <h3>Alfabeto</h3>
+        <Alfabeto {l} {mudar} />
+      {:else if etapa === ESCRITA}
+        <Escrita {l} {mudar} />
+      {:else if etapa === 4}
         <ul class="palavras">
           {#each BASICAS as [sig, classe] (sig)}
             {@const p = palavraAtual(l, sig, classe)}
@@ -134,23 +141,22 @@
               <span>{sig}</span>
               <input type="text" maxlength={LIMITES_LINGUA.palavra} aria-label={`Palavra para ${sig}`} value={p} onchange={(e) => escreverPalavra(sig, classe, e.currentTarget.value)} />
               <button type="button" class="mu-b mini" aria-label={`Outra palavra para ${sig}`} onclick={() => mudar(outraPalavra(l, sig, classe))}><RefreshCw size={12} /> Outra</button>
+              {#if temLetras || escolhasDe(l, p).length}<span class="sub">{#if temLetras}<Escrito texto={p} letras={l.letras} tamanho={20} />{/if}<QualSom {l} palavra={p} onmudar={(v) => escreverPalavra(sig, classe, v)} /></span>{/if}
             </li>
           {/each}
         </ul>
         <p class="mu-vazio">Ao terminar, entram também {EXTRAS.length} palavras do dia a dia.</p>
-      {:else if etapa === 4}
-        <Frase {l} {mudar} />
       {:else if etapa === 5}
+        <Frase {l} {mudar} />
+        <h3>Regras</h3>
         <Gramatica {l} {mudar} />
-      {:else if etapa === 6}
-        <Escrita {l} {mudar} />
       {:else}
         <div class="pronta">
           <span class="desenhos">{#each l.inspiracoes as id (id)}<Desenho {id} tamanho={64} />{/each}</span>
           <h2>{l.nome}</h2>
           <p class="mu-vazio">Língua de inspiração {nomeDasInspiracoes(l.inspiracoes).toLowerCase()}, com {final.palavras.length} palavras no dicionário.</p>
           <p class="primeira" aria-label="Primeira frase">
-            {#if Object.keys(l.letras).length}<Escrito texto={frase.map((f) => f.palavra).join(' ')} letras={l.letras} tamanho={40} />{:else}<span class="comum">{frase.map((f) => f.palavra).join(' ')}</span>{/if}
+            {#if temLetras}<Escrito texto={frase.map((f) => f.palavra).join(' ')} letras={l.letras} tamanho={40} />{:else}<span class="comum">{frase.map((f) => f.palavra).join(' ')}</span>{/if}
           </p>
           <p class="glosa">{frase.map((f) => `${f.palavra} = ${f.portugues}`).join(' · ')}</p>
           <p class="mu-vazio">“Gente vê pedra.”</p>
@@ -163,7 +169,7 @@
     <span class="folga"></span>
     {#if etapa < FIM}
       <button type="button" class="mu-b solto" onclick={() => ir(FIM)}>Terminar agora</button>
-      <button type="button" class="mu-b pri" onclick={() => continuar()}>{etapa === 6 && !Object.keys(l.letras).length ? 'Seguir com o alfabeto comum' : 'Continuar'}</button>
+      <button type="button" class="mu-b pri" onclick={() => continuar()}>{etapa === ESCRITA && !temLetras ? 'Seguir com o alfabeto comum' : 'Continuar'}</button>
     {:else}
       <button type="button" class="mu-b pri" onclick={abrir}>Abrir a minha língua</button>
     {/if}
@@ -194,6 +200,8 @@
   .palavras { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 20px; }
   .palavras li { display: grid; grid-template-columns: 80px minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: 13px; }
   .palavras input { font-family: var(--serif); font-size: 17px; }
+  .palavras .sub { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: -3px; }
+  h3 { margin: 6px 0 -4px; font-family: var(--serif); font-weight: 500; font-size: 16px; }
   .pronta { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
   .pronta p { margin: 0; }
   .desenhos { display: flex; gap: 14px; color: var(--sage); }

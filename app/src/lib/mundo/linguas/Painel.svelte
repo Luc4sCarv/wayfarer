@@ -3,6 +3,7 @@
   import { ArrowLeft, BookA, Languages, Lock, PenTool, SpellCheck2, Trash2, Volume2, Wand2 } from 'lucide-svelte';
   import type { TipoDeNome } from '../../lingua/gerar';
   import { LIMITES_LINGUA, nomeDasInspiracoes, type Lingua } from '../../lingua/modelo';
+  import Alfabeto from './Alfabeto.svelte';
   import Dicionario from './Dicionario.svelte';
   import Escrita from './Escrita.svelte';
   import Frase from './Frase.svelte';
@@ -25,7 +26,7 @@
     ['inventar', 'Inventar', Wand2],
     ['escrita', 'Escrita', PenTool],
     ['gramatica', 'Gramática', SpellCheck2],
-    ['sons', 'Sons', Volume2],
+    ['sons', 'Sons e alfabeto', Volume2],
   ] as const;
   let aba = $state<(typeof ABAS)[number][0]>('dicionario');
   /** a frase do tradutor continua lá ao voltar */
@@ -57,7 +58,7 @@
       {:else if aba === 'inventar'}
         <Inventar {l} {mudar} {oncriarentrada} />
       {:else if aba === 'escrita'}
-        <p class="mu-vazio">Escolha uma letra e desenhe no quadrado. O que você escrever aqui sai nas suas letras.</p>
+        <p class="mu-vazio">Escolha uma letra e desenhe no quadrado. Ela passa a valer em todo texto escrito nesta língua.</p>
         <Escrita {l} {mudar} livre />
       {:else if aba === 'gramatica'}
         <h3>Ordem da frase</h3>
@@ -65,6 +66,10 @@
         <h3>Regras</h3>
         <Gramatica {l} {mudar} />
       {:else}
+        <h3>Alfabeto</h3>
+        <p class="mu-vazio">Clique num som para mudar como se escreve ou se lê, pôr outro igual, juntar ou tirar.</p>
+        <Alfabeto {l} {mudar} />
+        <h3>Como soam as palavras novas</h3>
         <p class="mu-vazio">As palavras já gravadas não mudam. As novas seguem os sons daqui.</p>
         <Sons {l} {mudar} />
       {/if}

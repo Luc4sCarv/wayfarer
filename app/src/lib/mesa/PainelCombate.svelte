@@ -3,13 +3,13 @@
   // Faixa do combate no alto do painel lateral (nunca cobre o mapa): a confirmação do mestre, o dano que o jogador
   // revisa e a escolha do ataque depois do duplo clique num alvo. Um item por vez; o resto fica na fila.
   import { Check, X, Crosshair, Wand2, EyeOff } from 'lucide-svelte';
-  import ResolverMagia from './ResolverMagia.svelte';
   import { catalogo } from '../conteudo';
   import { NOME_RESISTENCIA } from '../regras/magias/lancamento';
   import { danoNoAlvo } from '../regras/magias/resolver';
   import { NOME_TIPO_DANO } from '../regras/defesas';
   import type { ContaDano } from '../regras/combate';
   import type { ControleCombate } from './combateControle.svelte';
+  import type { AtaqueDeclarado } from './combateAtaque';
 
   let { ctrl, ehMestre, ficha, nomeAlvo, onabrirficha }: {
     ctrl: ControleCombate;
@@ -25,7 +25,6 @@
   // magia: uma por vez, depois dos ataques
   const fila = $derived(ehMestre ? ctrl.filaMagia : []);
   const magia = $derived(!acao ? (fila[0] ?? null) : null);
-  const resolvendo = $derived(ehMestre ? ctrl.acaoResolvendo() : null);
   const nomeCondicao = (id: string) => catalogo.condicoes[id]?.nome ?? id;
   let automaticoMagia = $state(false);
   /** o alvo com a conta aberta */
@@ -72,11 +71,20 @@
   const valor = $derived(corrigido && corrigido.id === proposta?.id ? corrigido.valor : String(dano?.conta.final ?? 0));
 
   const sinal = (n: number) => (n < 0 ? `- ${-n}` : `+ ${n}`);
+  /** " de Corte" ou, com dados extras de outro tipo, ": 12 de Corte + 7 de Fogo" */
+  function doTipo(rolado: number, a: AtaqueDeclarado): string {
+    const nome = a.tipos.map((t) => NOME_TIPO_DANO[t]).join(' ou ');
+    const parte = a.rolagem.parte;
+    if (!parte) return nome ? ` de ${nome}` : '';
+    const dela = Math.min(rolado, parte.valor);
+    return `: ${rolado - dela}${nome ? ` de ${nome}` : ''} + ${dela} ${parte.tipo ? `de ${NOME_TIPO_DANO[parte.tipo]}` : 'sem tipo'}`;
+  }
   function reducoes(c: ContaDano): string[] {
     const l: string[] = [];
     if (c.critico) l.push('acerto crítico (dados multiplicados)');
     if (c.imuneCritico) l.push('imune a acerto crítico: dano normal');
     if (c.imune) l.push(`imune a ${c.tipo ? NOME_TIPO_DANO[c.tipo] : 'este dano'}: nada passa`);
+    if (c.imuneA) l.push(`imune a ${c.imuneA.tipos.map((t) => NOME_TIPO_DANO[t]).join(' e ')}: - ${c.imuneA.valor}`);
     if (c.vulnerabilidade) l.push(`vulnerabilidade: + ${c.vulnerabilidade}`);
     if (c.rd) l.push(`redução de dano: - ${c.rd}`);
     return l;
@@ -106,7 +114,7 @@
       {#if acao.ataque.nota}<div class="red">no ataque: {acao.ataque.nota}</div>{/if}
       {#if acao.notaDefesa}<div class="red">na Defesa: {acao.notaDefesa}</div>{/if}
       {#if c}
-        <div>Dano {c.rolado}{acao.ataque.tipos.length ? ` de ${acao.ataque.tipos.map((t) => NOME_TIPO_DANO[t]).join(' ou ')}` : ''}{r.detalhe && (c.critico || !r.ameaca) ? ` ${r.detalhe}` : ''}</div>
+        <div>Dano {c.rolado}{doTipo(c.rolado, acao.ataque)}{r.detalhe && (c.critico || !r.ameaca) ? ` ${r.detalhe}` : ''}</div>
         {#each reducoes(c) as l (l)}<div class="red">{l}</div>{/each}
         <div>Dano final: <strong>{c.final}</strong>{acao.acerto ? '' : ' (não entra: errou)'}</div>
       {/if}
@@ -187,9 +195,6 @@
   </section>
 {/if}
 
-{#if resolvendo}
-  {#key resolvendo.id}<ResolverMagia {ctrl} acao={resolvendo} />{/key}
-{/if}
 
 {#if proposta?.magia}
   <section class="combate dano magia" aria-label="Revisar dano">
@@ -221,7 +226,7 @@
     <div>{condicaoDoAtaque(proposta.ataque.chave) ? `${proposta.ataque.arma}: ${proposta.ataque.dano} de fogo no início do turno` : `${proposta.atacante} — ${proposta.ataque.arma}`}</div>
     {#if dano}
       <div class="conta">
-        <div>Dano {dano.conta.rolado}{proposta.ataque.tipos.length ? ` de ${proposta.ataque.tipos.map((t) => NOME_TIPO_DANO[t]).join(' ou ')}` : ''}</div>
+        <div>Dano {dano.conta.rolado}{doTipo(dano.conta.rolado, proposta.ataque)}</div>
         {#if proposta.ataque.rolagem.extra}
           {@const x = proposta.ataque.rolagem.extra}
           <div class="red parte-extra">{dano.conta.rolado - x >= 0 ? `${dano.conta.rolado - x} ${x < 0 ? '−' : '+'} ${Math.abs(x)}` : x} de extra (não multiplica no crítico)</div>

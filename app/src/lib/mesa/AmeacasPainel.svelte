@@ -11,7 +11,7 @@
   import { textoPoder } from '../textoChat';
   import { NOME_TIPO_DANO, tiposDeTexto } from '../regras/defesas';
   import { TABELA_NPC } from '../regras/npc';
-  import { textoExtra } from '../dados';
+  import { textoExtraComTipo } from '../dados';
   import BlocoAmeaca from '../ameaca/BlocoAmeaca.svelte';
   import TemaAmeaca from '../ameaca/TemaAmeaca.svelte';
   import EditorAmeaca from '../ameaca/EditorAmeaca.svelte';
@@ -245,7 +245,7 @@
                 <tr>
                   <td class="an">{at.nome}<small>{[tipoDeDano(at.tipoDano), at.alcance === 'corpo' ? 'corpo a corpo' : 'à distância', at.pericia].filter(Boolean).join(' · ')}</small></td>
                   <td><button type="button" class="num" title={atual.nota ? `Rolar o teste de ataque: ${at.bonus} no bloco, ${atual.nota}` : 'Rolar o teste de ataque'} aria-label="Rolar ataque de {at.nome}" onclick={() => onrolarteste(a, `${at.nome}: ataque`, atual.ataque.bonus, oculto, atual.nota)}>{atual.ataque.bonus}</button></td>
-                  <td><button type="button" class="num" class:longo={at.dano.includes(' ')} title="Rolar o dano" aria-label="Rolar dano de {at.nome}" disabled={!temDado(at.dano)} onclick={() => onrolardano(a, at, oculto)}>{at.dano}</button>{#if at.extra}<small class="extra" title="Dano extra: não multiplica no crítico">extra {textoExtra(at.extra)}</small>{/if}</td>
+                  <td><button type="button" class="num" class:longo={at.dano.includes(' ')} title="Rolar o dano" aria-label="Rolar dano de {at.nome}" disabled={!temDado(at.dano)} onclick={() => onrolardano(a, at, oculto)}>{at.dano}</button>{#if at.extra}<small class="extra" title="Dano extra: não multiplica no crítico">extra {textoExtraComTipo(at.extra)}</small>{/if}</td>
                   <td class="crit">{at.critico || 'x2'}</td>
                   <td><button type="button" class="ib" title="Atacar: escolher o alvo" aria-label="Atacar com {at.nome}" onclick={() => onrolarataque(a, at, oculto, tokenVisto?.id)}><Swords size={15} /></button></td>
                 </tr>

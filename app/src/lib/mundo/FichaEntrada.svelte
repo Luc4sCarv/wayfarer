@@ -1,6 +1,7 @@
 <script lang="ts">
   // Uma entrada da Biblioteca: nome, imagem, campos do tipo, texto, relações, fichas e o que é só do mestre.
-  import { BookUser, Clock, Dices, ExternalLink, ImagePlus, Link2, Lock, MapPin, MessagesSquare, Plus, Spline, Trash2, X } from 'lucide-svelte';
+  import { BookUser, Clock, Dices, ExternalLink, ImagePlus, Link2, Lock, MapPin, MessagesSquare, Plus, Spline, Trash2, WandSparkles, X } from 'lucide-svelte';
+  import { daParaFiltrar, filtrarImagem } from '../filtro/filtro';
   import { pronta } from '../lingua/modelo';
   import { urlBiblioteca } from '../arquivos';
   import { escolherImagem } from '../seletorImagem';
@@ -10,18 +11,22 @@
   import GeradorDeNomes from './linguas/GeradorDeNomes.svelte';
   import { filhasDe, pastaVisivel } from './historico';
   import { CORES_ETIQUETA, agoraIso, novaEntrada, tipoPorId, tiposDoMundo, type Campo, type Entrada } from './modelo';
+  import type { Coisa } from './coisas';
+  import CoisasLigadas from './CoisasLigadas.svelte';
   import { capitulosDe, quemFala } from './nomes';
   import { escreverData, escreverQuando, lerDataEscrita, problemaDoQuando, type DataMundo } from './tempo';
   import CampoData from './tempo/CampoData.svelte';
   import type { Oficina } from './oficina.svelte';
-  import { PROPRIA, RELACOES, desligar, ligarEntradas, opcoesDeRelacao, type Pedido, type Ponta } from './relacoes';
+  import EscolherRelacao from './EscolherRelacao.svelte';
+  import { PROPRIA, desligar, ehDeFamilia, ligarEntradas, type Pedido, type Ponta } from './relacoes';
 
   type Nomeado = { id: string; nome: string };
-  let { oficina, id, personagens, onabrir, onabrirmural, onabrirficha, onexcluida, onnovotipo, onvernografo, onvernaarvore, onvernomapa, onabrircapitulo }: {
+  let { oficina, id, personagens, onabrir, onabrircoisa, onabrirmural, onabrirficha, onexcluida, onnovotipo, onvernografo, onvernaarvore, onvernomapa, onabrircapitulo }: {
     oficina: Oficina;
     id: string;
     personagens: Nomeado[];
     onabrir: (id: string) => void;
+    onabrircoisa: (c: Pick<Coisa, 'tipo' | 'id'>) => void;
     onabrirmural: (id: string) => void;
     onabrirficha?: (id: string) => void;
     onexcluida: (nome: string) => void;
@@ -107,25 +112,19 @@
   // nova relação
   let adicionando = $state(false);
   let escolhida = $state('');
-  let rotulo = $state('');
-  let inverso = $state('');
-  const opcoes = opcoesDeRelacao();
-  const pedidoNovo = (): Pedido | null => {
-    if (!escolhida) return null;
-    if (escolhida === PROPRIA) return rotulo.trim() ? { tipo: PROPRIA, rotulo, inverso } : null;
-    return escolhida.startsWith('!') ? { tipo: escolhida.slice(1), invertida: true } : { tipo: escolhida };
-  };
+  let relacao = $state<ReturnType<typeof EscolherRelacao>>();
+  let prontaPraLigar = $state(false);
   /** o que a relação costuma ligar, para a entrada criada na hora */
   const tipoEsperado = () =>
     ['mora', 'nasceu', 'fica', 'vizinho', 'aconteceu'].includes(escolhida) ? 'lugar'
       : ['membro', 'lidera', 'serve'].includes(escolhida) ? 'organizacao'
-        : RELACOES.find((r) => r.id === escolhida.replace('!', ''))?.familia ? 'personagem' : 'outro';
+        : ehDeFamilia(escolhida.replace('!', '')) ? 'personagem' : 'outro';
   function adicionar(alvo: string, nova?: Entrada) {
-    const p = pedidoNovo();
+    const p = relacao?.pedido();
     if (!p) return;
     ligar(alvo, p, nova);
     adicionando = false;
-    escolhida = rotulo = inverso = '';
+    escolhida = '';
   }
 
   // ---------- nome, apelidos, etiquetas ----------
@@ -155,6 +154,10 @@
   }
 
   // ---------- imagem, fichas, excluir ----------
+  async function filtrar() {
+    const c = e.imagem && (await filtrarImagem(e.imagem));
+    if (c) oficina.mudarEntrada(id, { imagem: c });
+  }
   async function imagemDaGaleria() {
     const c = await escolherImagem({ titulo: 'Imagem da entrada', atual: e.imagem });
     if (c) oficina.mudarEntrada(id, { imagem: c });
@@ -182,6 +185,7 @@
       <button type="button" class="img" aria-label="Escolher imagem" title="Escolher imagem da Galeria ou do computador" onclick={imagemDaGaleria}>
         {#if imagem}<img src={imagem} alt="" />{:else}<ImagePlus size={24} />{#if e.imagem}<small>não encontrada</small>{:else}<small>Imagem</small>{/if}{/if}
       </button>
+      {#if imagem && e.imagem && daParaFiltrar(e.imagem)}<button type="button" class="mu-b ico mini filtra" aria-label="Filtros da imagem" title="Filtros" onclick={() => void filtrar()}><WandSparkles size={12} /></button>{/if}
       {#if e.imagem}<button type="button" class="mu-b ico mini tira" aria-label="Tirar a imagem" title="Tirar a imagem" onclick={() => oficina.mudarEntrada(id, { imagem: undefined })}><X size={12} /></button>{/if}
     </div>
     <div class="titulo">
@@ -277,6 +281,13 @@
       oncriar={(nome) => { const n = criada(nome, 'outro'); oficina.fazer({ entradas: [n] }); return n.id; }} />
   </section>
 
+  {#if e.coisas?.length}
+    <section>
+      <h3>Da biblioteca</h3>
+      <CoisasLigadas {oficina} {id} onabrir={onabrircoisa} />
+    </section>
+  {/if}
+
   <section>
     <h3><Spline size={14} /> Relações</h3>
     {#each agrupadas as [nome, ps] (nome)}
@@ -288,17 +299,8 @@
     {#if adicionando}
       <div class="nova">
         <span>{e.nome}</span>
-        <select aria-label="Qual relação" bind:value={escolhida}>
-          <option value="" disabled>escolha a relação…</option>
-          <optgroup label="Família">{#each opcoes.filter((o) => o.familia) as o (o.valor)}<option value={o.valor}>{o.rotulo}</option>{/each}</optgroup>
-          <optgroup label="Outras">{#each opcoes.filter((o) => !o.familia) as o (o.valor)}<option value={o.valor}>{o.rotulo}</option>{/each}</optgroup>
-          <option value={PROPRIA}>do meu jeito…</option>
-        </select>
-        {#if escolhida === PROPRIA}
-          <input type="text" maxlength="60" aria-label="Nome da relação" placeholder="ex.: deve dinheiro a" bind:value={rotulo} />
-          <input type="text" maxlength="60" aria-label="Nome visto do outro lado" placeholder="e do outro lado: ex.: cobra" bind:value={inverso} />
-        {/if}
-        {#if pedidoNovo()}
+        <EscolherRelacao bind:this={relacao} meus={oficina.meta.relacoes} onguardar={(r) => oficina.guardarRelacao(r)} bind:escolha={escolhida} bind:pronto={prontaPraLigar} />
+        {#if prontaPraLigar}
           <Escolher entradas={oficina.vivas} fora={new Set([id])} rotulo="Com quem" dica="quem? (digite um nome)" {tipoNome}
             onescolher={(alvo) => adicionar(alvo)} oncriar={(nome) => { const n = criada(nome, tipoEsperado()); adicionar(n.id, n); }} />
         {/if}
@@ -370,6 +372,7 @@
   .img:hover { background: var(--hover); }
   .img img { width: 100%; height: 100%; object-fit: cover; }
   .retrato .tira { position: absolute; top: 4px; right: 4px; }
+  .retrato .filtra { position: absolute; top: 4px; left: 4px; }
   .titulo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
   .titulo .nome { height: 40px; font-family: var(--serif); font-size: 21px; }
   .nomear { display: flex; align-items: center; gap: 6px; }

@@ -24,12 +24,20 @@ export interface Irmandade extends Laco {
   a: string;
   b: string;
   meio: boolean;
+  gemeos?: true;
 }
 export interface Parentesco extends Laco {
   a: string;
   b: string;
-  tipo: 'avo' | 'tio' | 'primo';
+  tipo: TipoParente;
 }
+/** Parentes ditos direto: quantas gerações acima fica quem tem a relação, e o nome na linha. */
+const PARENTES = {
+  avo: [2, 'avô ou avó'], tio: [1, 'tio ou tia'], primo: [0, 'primos'], bisavo: [3, 'bisavô ou bisavó'], ancestral: [4, 'antepassado'],
+  sogro: [1, 'sogro ou sogra'], cunhado: [0, 'cunhados'], padrinho: [1, 'padrinho ou madrinha'], padrasto: [1, 'padrasto ou madrasta'], tutor: [1, 'tutor ou tutora'],
+} as const;
+export type TipoParente = keyof typeof PARENTES;
+const ehParente = (t: string): t is TipoParente => Object.hasOwn(PARENTES, t);
 export interface Familias {
   /** ids dos personagens vivos (fora da lixeira) */
   pessoas: Set<string>;
@@ -65,11 +73,11 @@ export function familias(entradas: ReadonlyMap<string, Entrada>, publica = false
         const k = dupla(e.id, r.para);
         const ja = pares.get(k);
         if (!ja || PESO_PAR[r.tipo] > PESO_PAR[ja.tipo]) pares.set(k, { ...laco, a: e.id, b: r.para, tipo: r.tipo });
-      } else if (r.tipo === 'irmao' || r.tipo === 'meio-irmao') {
+      } else if (r.tipo === 'irmao' || r.tipo === 'meio-irmao' || r.tipo === 'gemeo') {
         const k = dupla(e.id, r.para);
-        if (!irmaos.has(k)) irmaos.set(k, { ...laco, a: e.id, b: r.para, meio: r.tipo === 'meio-irmao' });
-      } else if (r.tipo === 'avo' || r.tipo === 'tio' || r.tipo === 'primo') {
-        const k = `${r.tipo}:${r.tipo === 'primo' ? dupla(e.id, r.para) : `${e.id}>${r.para}`}`;
+        if (!irmaos.has(k) || r.tipo === 'gemeo') irmaos.set(k, { ...laco, a: e.id, b: r.para, meio: r.tipo === 'meio-irmao', ...(r.tipo === 'gemeo' ? { gemeos: true as const } : {}) });
+      } else if (ehParente(r.tipo)) {
+        const k = `${r.tipo}:${PARENTES[r.tipo][0] === 0 ? dupla(e.id, r.para) : `${e.id}>${r.para}`}`;
         if (!parentes.has(k)) parentes.set(k, { ...laco, a: e.id, b: r.para, tipo: r.tipo });
       }
     }
@@ -377,7 +385,7 @@ export function dispor(f: Familias, visiveis: ReadonlySet<string>, nomeDe: (id: 
   for (const p of todas.parentes) {
     const [a, b] = [raiz(p.a), raiz(p.b)];
     const solto = (g: string) => !abaixo.get(g)?.size && !sobe.get(g)?.size;
-    const d = p.tipo === 'avo' ? 2 : p.tipo === 'tio' ? 1 : 0;
+    const d = PARENTES[p.tipo][0];
     if (solto(b)) geracao.set(b, geracao.get(a)! + d);
     else if (solto(a)) geracao.set(a, geracao.get(b)! - d);
   }
@@ -569,7 +577,7 @@ export function dispor(f: Familias, visiveis: ReadonlySet<string>, nomeDe: (id: 
     if (pa.some((p) => (paisDe.get(x.b) ?? []).some((y) => y.pai === p))) continue;
     const [a, b] = pos(x.a).x <= pos(x.b).x ? [x.a, x.b] : [x.b, x.a];
     const y = Math.min(pos(a).y, pos(b).y) - 14;
-    linhas.push({ pontos: [[meio(a)[0] + 14, pos(a).y], [meio(a)[0] + 14, y], [meio(b)[0] - 14, y], [meio(b)[0] - 14, pos(b).y]], estilo: 'parente', secreto: x.secreto, rotulo: x.meio ? 'meio-irmãos' : 'irmãos' });
+    linhas.push({ pontos: [[meio(a)[0] + 14, pos(a).y], [meio(a)[0] + 14, y], [meio(b)[0] - 14, y], [meio(b)[0] - 14, pos(b).y]], estilo: 'parente', secreto: x.secreto, rotulo: x.gemeos ? 'gêmeos' : x.meio ? 'meio-irmãos' : 'irmãos' });
     if (!pa.length && !paisDe.get(x.b)?.length) desconhecidos.push([(meio(a)[0] + meio(b)[0]) / 2, y - 12]);
   }
 
@@ -582,10 +590,10 @@ export function dispor(f: Familias, visiveis: ReadonlySet<string>, nomeDe: (id: 
     const pais = (q: string) => (paisDe.get(q) ?? []).map((x) => x.pai);
     if (p.tipo === 'avo') return pais(p.b).some((q) => pais(q).includes(p.a));
     if (p.tipo === 'tio') return pais(p.b).some((q) => irmaosDe(q).has(p.a));
-    return pais(p.a).some((q) => pais(p.b).some((r) => irmaosDe(q).has(r)));
+    if (p.tipo === 'primo') return pais(p.a).some((q) => pais(p.b).some((r) => irmaosDe(q).has(r)));
+    return false;
   };
-  const NOME = { avo: 'avô ou avó', tio: 'tio ou tia', primo: 'primos' } as const;
-  for (const p of todas.parentes) if (!jaSeVe(p)) linhas.push({ pontos: [meio(p.a), meio(p.b)], estilo: 'parente', secreto: p.secreto, rotulo: NOME[p.tipo] });
+  for (const p of todas.parentes) if (!jaSeVe(p)) linhas.push({ pontos: [meio(p.a), meio(p.b)], estilo: 'parente', secreto: p.secreto, rotulo: PARENTES[p.tipo][1] });
 
   for (const x of impossiveis) linhas.push({ pontos: [meio(x.pai), meio(x.filho)], estilo: 'impossivel', secreto: x.secreto });
 

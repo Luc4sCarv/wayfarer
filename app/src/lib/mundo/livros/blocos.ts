@@ -1,5 +1,6 @@
 // O editor de capítulos na tela: cada filho direto do corpo é um parágrafo (<p>), e cada parágrafo é uma linha do texto
 // guardado (../texto.ts). O tipo, o segredo e as letras são atributos, então a estrutura nunca tem blocos aninhados.
+import { montarImagem, ehImagem, formatoDe, imagemDe, porFormato, porImagem } from '../pagina/vestir';
 import { escreverTexto, lerTexto, type Bloco, type TipoBloco, type Trecho } from '../texto';
 
 export interface Lugar {
@@ -30,6 +31,7 @@ function trecho(t: Trecho): Node {
 
 /** parágrafo vazio leva um <br>, senão some da tela e o cursor não entra */
 export function comQuebra(p: Element) {
+  if (ehImagem(p)) return;
   if (!p.textContent) p.replaceChildren(document.createElement('br'));
   else for (const br of p.querySelectorAll('br')) br.remove();
 }
@@ -40,12 +42,19 @@ export function paragrafo(linha: string): HTMLParagraphElement {
   if (b.t !== 'p') p.dataset.t = b.t;
   if (b.s) p.dataset.mestre = '';
   if (b.l) p.dataset.letras = b.l;
+  if (b.img) {
+    porImagem(p, b.img);
+    montarImagem(p);
+    return p;
+  }
+  if (b.f) porFormato(p, b.f);
   p.append(...b.c.map(trecho));
   comQuebra(p);
   return p;
 }
 
 export function linhaDe(p: Element): string {
+  if (ehImagem(p)) return escreverTexto([{ t: 'img', c: [], img: imagemDe(p as HTMLElement), ...((p as HTMLElement).dataset.mestre !== undefined ? { s: true as const } : {}) }]);
   const c: Trecho[] = [];
   const andar = (n: Node, b: boolean, i: boolean) => {
     if (n.nodeType === Node.TEXT_NODE) {
@@ -62,7 +71,7 @@ export function linhaDe(p: Element): string {
   };
   for (const f of p.childNodes) andar(f, false, false);
   const t = (p as HTMLElement).dataset;
-  return escreverTexto([{ t: (t.t as TipoBloco | undefined) ?? 'p', c, ...(t.mestre !== undefined ? { s: true as const } : {}), ...(t.letras ? { l: t.letras } : {}) }]);
+  return escreverTexto([{ t: (t.t as TipoBloco | undefined) ?? 'p', c, ...(t.mestre !== undefined ? { s: true as const } : {}), ...(t.letras ? { l: t.letras } : {}), ...(t.marca ? { f: formatoDe(p as HTMLElement) } : {}) }]);
 }
 
 /** o parágrafo que contém o nó (filho direto da raiz) */

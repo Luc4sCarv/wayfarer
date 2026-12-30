@@ -1,6 +1,7 @@
 <script lang="ts">
   // Nomes de gente, de lugar e de taverna, no som de uma língua do mundo ou de uma inspiração.
   import { Copy, Plus, RefreshCw } from 'lucide-svelte';
+  import { semMarca } from '../../lingua/alfabeto';
   import { fonoDe, nomes, type TipoDeNome } from '../../lingua/gerar';
   import { INSPIRACOES } from '../../lingua/inspiracoes';
   import { fonoDaLingua, type Lingua } from '../../lingua/modelo';
@@ -25,7 +26,7 @@
   const lista = $derived.by(() => {
     const l = fixa ?? (origem.startsWith('l:') ? linguas.find((x) => x.id === origem.slice(2)) : undefined);
     const f = l ? fonoDaLingua(l) : fonoDe([origem.slice(2)]);
-    return nomes(f, tipo, `${l?.id ?? origem}:${vez}`, 10);
+    return [...new Set(nomes(f, tipo, `${l?.id ?? origem}:${vez}`, 10).map(semMarca))];
   });
   async function copiar(n: string) {
     try {

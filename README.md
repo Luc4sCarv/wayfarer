@@ -7,7 +7,7 @@ Mesa virtual (VTT) para jogar **Tormenta20** com amigos: ficha de personagem, ma
 1. Baixe o `Wayfarer_x.y.z_x64-setup.exe` em **Releases**.
 2. Se aparecer "O Windows protegeu o computador", clique em **Mais informações → Executar assim mesmo** (o instalador não é assinado).
 
-A partir da 0.2, o Wayfarer procura versões novas ao abrir e pergunta antes de atualizar (dá para desligar em Configurações). Quem tem a 0.1 instala a 0.2 por cima, uma vez; fichas e campanhas continuam.
+A partir da 0.2, o Wayfarer procura versões novas ao abrir e pergunta antes de atualizar (dá para desligar em Configurações). Quem tem a 0.1 instala a versão nova por cima, uma vez; fichas e campanhas continuam.
 
 Para remover: **Configurações do Windows → Aplicativos → Wayfarer**. O desinstalador só apaga fichas e campanhas se você marcar essa opção.
 

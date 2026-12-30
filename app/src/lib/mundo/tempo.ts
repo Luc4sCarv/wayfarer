@@ -366,3 +366,62 @@ export function arrumar(itens: readonly NaLinha[], pxPorDia: number, maxLinhas: 
 /** A faixa dos que não têm assunto. */
 export const GERAL = 'Geral';
 export const faixaDe = (q: Quando) => q.faixa?.trim() || GERAL;
+
+// ---------- linha do tempo em cartões ----------
+
+export interface NoCartao {
+  id: string;
+  /** em pixels, contados do dia 0: onde a haste toca a linha */
+  x: number;
+  /** 1 = em cima da linha, -1 = embaixo, 0 = não coube: só o ponto */
+  lado: 1 | -1 | 0;
+  /** 0 = o mais perto da linha */
+  nivel: number;
+}
+/** Põe cada cartão no lugar livre mais perto da linha, em cima ou embaixo; o que não cabe fica só como ponto. */
+export function arrumarCartoes(itens: readonly { id: string; ini: number }[], pxPorDia: number, largura: number, niveis: number, folga = 12): NoCartao[] {
+  const fins = Array.from({ length: niveis }, () => [-Infinity, -Infinity]);
+  return itens
+    .map((e) => ({ id: e.id, x: e.ini * pxPorDia }))
+    .sort((a, b) => a.x - b.x || a.id.localeCompare(b.id))
+    .map(({ id, x }) => {
+      const esq = x - largura / 2;
+      for (let nivel = 0; nivel < niveis; nivel++) {
+        const [cima, baixo] = fins[nivel];
+        // dos dois lados livres, o que está vazio há mais tempo: os cartões se alternam
+        const i = cima <= baixo ? 0 : 1;
+        const lado = fins[nivel][i] <= esq ? i : -1;
+        if (lado < 0) continue;
+        fins[nivel][lado] = esq + largura + folga;
+        return { id, x, lado: lado ? -1 : 1, nivel } as const;
+      }
+      return { id, x, lado: 0, nivel: 0 } as const;
+    });
+}
+
+/** Leva uma data por tantos dias, na precisão da escala: em anos muda só o ano, e o mês e o dia escritos ficam. */
+function levarData(c: Calendario, d: DataMundo, dias: number, precisao: Precisao): DataMundo {
+  if (precisao === 'dia') return dataEm(c, Math.round(intervalo(c, d)[0] + dias), 'dia');
+  const noMes = (ano: number, i: number, nova: DataMundo) => (nova.dia === undefined ? nova : { ...nova, dia: Math.min(nova.dia, diasNoMes(c, i, ano)) });
+  if (precisao === 'ano') {
+    const ano = d.ano + Math.round(dias / diasBase(c));
+    const i = indiceDoMes(c, d.mes);
+    return i < 0 ? { ...d, ano } : noMes(ano, i, { ...d, ano });
+  }
+  const n = c.meses.length;
+  const de = deAbsoluto(c, intervalo(c, d)[0]);
+  const total = de.ano * n + de.mes + Math.round(dias / (diasBase(c) / n));
+  const ano = Math.floor(total / n);
+  const i = mod(total, n);
+  return noMes(ano, i, { ano, mes: c.meses[i].id, nome: c.meses[i].nome, ...(d.dia === undefined ? {} : { dia: d.dia }) });
+}
+/** O evento levado por tantos dias; um período anda inteiro. */
+export function levarQuando(c: Calendario, q: Quando, dias: number, precisao: Precisao): Quando {
+  const ini = levarData(c, q.ini, dias, precisao);
+  if (!q.fim) return { ...q, ini };
+  const andou = intervalo(c, ini)[0] - intervalo(c, q.ini)[0];
+  if (!andou) return { ...q, ini };
+  // o fim continua escrito como estava: só ano, mês ou dia
+  const como: Precisao = q.fim.dia !== undefined ? 'dia' : q.fim.mes ? 'mes' : 'ano';
+  return { ...q, ini, fim: levarData(c, q.fim, precisao === 'dia' ? andou : dias, como === 'dia' ? precisao : como) };
+}

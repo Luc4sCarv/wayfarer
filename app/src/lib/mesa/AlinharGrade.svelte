@@ -4,6 +4,7 @@
   //   2. Escala: amostra 3x3 redimensionável para casar com a grade do desenho.
   //   3. Ajuste fino: a grade inteira sobreposta; arrastar linha/interseção, X/Y +/-, Reset.
   // O resultado (escala e posição da imagem) só é aplicado ao concluir; o passo 3 mostra a prévia ao vivo.
+  import { movel } from '../ui/mover';
   import { onMount } from 'svelte';
   import { ArrowUp, ArrowDown, ArrowLeft, ArrowRight } from 'lucide-svelte';
   import {
@@ -303,7 +304,7 @@
   </div>
 {/if}
 
-<div class="passo flutua" role="group" aria-label={`Passo ${passo} de 3`}>
+<div class="passo flutua" role="group" aria-label={`Passo ${passo} de 3`} use:movel={{ id: 'alinhar' }}>
   <ol class="trilha">
     {#each titulos as t, i (t)}
       <li class:atual={passo === i + 1} class:feito={passo > i + 1} aria-current={passo === i + 1 ? 'step' : undefined}><b>{i + 1}</b> {t}</li>

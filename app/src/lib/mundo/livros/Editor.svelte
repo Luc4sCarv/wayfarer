@@ -2,8 +2,8 @@
   // O texto de um capítulo, feito para ser longo. O que a digitação faz dentro de um parágrafo é do navegador; o que
   // junta ou separa parágrafos (Enter, apagar na borda, apagar ou colar sobre vários) é feito aqui, para um trecho só
   // do mestre nunca virar público sem querer. O desfazer é daqui, e o texto vai para o disco enquanto é escrito.
-  import { onMount, untrack } from 'svelte';
-  import { Bold, Heading1, Heading2, Italic, List, ListOrdered, Lock, Redo2, Undo2 } from 'lucide-svelte';
+  import { onMount, untrack, type Snippet } from 'svelte';
+  import { Bold, ImagePlus, Italic, List, ListOrdered, Lock, Redo2, Undo2 } from 'lucide-svelte';
   import type { Lingua } from '../../lingua/modelo';
   import { planoDaLinha } from '../livro';
   import { gravador } from '../disco';
@@ -11,18 +11,36 @@
   import { escreverTexto, type TipoBloco } from '../texto';
   import { comQuebra, letrasAte, linhaDe, paragrafo, paragrafoDe, ponto, porCursor, type Lugar } from './blocos';
   import { escritaEmSvg } from './letrasNoTexto';
+  import { enviarDoPc, escolherImagem } from '../../seletorImagem';
+  import Aparencia from '../pagina/Aparencia.svelte';
+  import BarraImagem from '../pagina/BarraImagem.svelte';
+  import ImagemNoTexto from '../pagina/ImagemNoTexto.svelte';
+  import { aparencia, todosOsEstilos, type Estilo } from '../pagina/estilos';
+  import { carregarFontesDasLinguas } from '../pagina/fontes';
+  import { escreverMarca, limparFormato, type Formato, type ImagemTexto } from '../pagina/formato';
+  import '../pagina/folha.css';
+  import { ehImagem, formatoDe, imagemDe, porFormato, porImagem, vestir } from '../pagina/vestir';
 
-  let { capitulo, texto, reconhecedor, linguas, onsalvar, onlinhas, onabrirentrada }: {
+  let { capitulo, texto, reconhecedor, linguas, estilos, onestilos, onsalvar, onlinhas, onabrirentrada, onaviso, cercar, topo, rotulo = 'Texto do capítulo' }: {
     capitulo: string;
     /** o texto ao abrir; depois o editor é o dono dele (um editor por capítulo) */
     texto: string;
     reconhecedor: Reconhecedor;
     /** as que têm letras desenhadas */
     linguas: readonly Lingua[];
+    /** os criados neste mundo */
+    estilos: readonly Estilo[];
+    onestilos: (e: Estilo[]) => void;
+    onaviso: (texto: string, desfaz?: boolean) => void;
     onsalvar: (capitulo: string, texto: string) => void;
     /** as linhas, depois de uma pausa (contagem e painéis) */
     onlinhas: (linhas: string[]) => void;
     onabrirentrada: (id: string) => void;
+    /** o que vai em volta do texto (a folha de um documento) */
+    cercar?: Snippet<[Snippet]>;
+    /** o que fica no alto da página, antes do texto (o título do capítulo) */
+    topo?: Snippet;
+    rotulo?: string;
   } = $props();
 
   const CLIPE = 'application/x-wayfarer-linhas';
@@ -31,8 +49,18 @@
   const DONO = capitulo;
   // svelte-ignore state_referenced_locally
   const gravar = onsalvar;
-  let el: HTMLDivElement;
-  let rolagem: HTMLDivElement;
+  let el: HTMLDivElement = $state()!;
+  let rolagem: HTMLDivElement = $state()!;
+  const todosEstilos = $derived(todosOsEstilos(estilos));
+  const vestido = (linha: string) => {
+    const p = paragrafo(linha);
+    vestir(p, todosEstilos);
+    return p;
+  };
+  /** depois de uma imagem no fim há sempre onde escrever */
+  function fecharFim() {
+    if (!el.lastElementChild || ehImagem(el.lastElementChild)) el.append(paragrafo(''));
+  }
 
   // ---------- linhas (uma por parágrafo, guardadas até o parágrafo mudar) ----------
   const linhaGuardada = new WeakMap<Element, string>();
@@ -90,6 +118,59 @@
     clearTimeout(tempo);
     gravar(DONO, juntar(linhas()));
   }
+  /**
+   * Tira do fim o que não cabe (parágrafos inteiros e o pedaço do que ficou no meio) e devolve as linhas, para a página
+   * seguinte. `cabe` mede a folha de novo a cada tentativa. Vazio = não deu (uma imagem maior que a folha).
+   */
+  export function tirarDoFim(cabe: () => boolean): string {
+    if (cabe()) return '';
+    passo();
+    const fora: HTMLElement[] = [];
+    while (el.children.length > 1 && !cabe()) {
+      const u = el.lastElementChild as HTMLElement;
+      u.remove();
+      fora.unshift(u);
+    }
+    const p = (cabe() ? fora[0] : el.firstElementChild) as HTMLElement;
+    const sozinho = p.isConnected;
+    if (!ehImagem(p)) {
+      // onde cada palavra começa; a maior parte que ainda cabe fica
+      const t = p.textContent ?? '';
+      const inicios = [...t.matchAll(/\S+/g)].map((m) => m.index).slice(1);
+      const pedaco = (o: number, comeco: boolean) => {
+        const q = p.cloneNode(true) as HTMLElement;
+        const r = document.createRange();
+        const [no, onde] = ponto(q, o);
+        r.selectNodeContents(q);
+        if (comeco) r.setStart(no, onde);
+        else r.setEnd(no, onde);
+        r.deleteContents();
+        return q;
+      };
+      if (sozinho) p.remove();
+      let a = 0, z = inicios.length;
+      while (a < z) {
+        const m = (a + z + 1) >> 1;
+        const q = pedaco(inicios[m - 1], true);
+        el.append(q);
+        if (cabe()) a = m;
+        else z = m - 1;
+        q.remove();
+      }
+      if (a) {
+        el.append(pedaco(inicios[a - 1], true));
+        const resto = pedaco(inicios[a - 1], false);
+        const { c: _, cf: __, ck: ___, ...f } = formatoDe(resto);
+        porFormato(resto, aparencia(f, 'p', todosEstilos).letra ? { ...f, c: 0 } : f);
+        if (sozinho) fora.unshift(resto);
+        else fora[0] = resto;
+      } else if (sozinho) el.prepend(p);
+    }
+    fecharFim();
+    alterou();
+    salvar();
+    return fora.map(linhaDe).join('\n');
+  }
   export function focar() {
     el.focus({ preventScroll: true });
     const u = el.lastElementChild!;
@@ -135,13 +216,14 @@
     const depois = el.children[atual.length - j] ?? null;
     for (let k = atual.length - j - 1; k >= i; k--) el.children[k].remove();
     const novos = document.createDocumentFragment();
-    novos.append(...f.l.slice(i, f.l.length - j).map(paragrafo));
+    novos.append(...f.l.slice(i, f.l.length - j).map(vestido));
     el.insertBefore(novos, depois);
-    if (!el.firstElementChild) el.append(paragrafo(''));
+    fecharFim();
+    escolhida = null;
     const p = f.c ? el.children[Math.min(f.c.b, el.children.length - 1)] : null;
     if (p) {
       el.focus({ preventScroll: true });
-      porCursor(p, f.c!.o);
+      if (!ehImagem(p)) porCursor(p, f.c!.o);
       p.scrollIntoView({ block: 'nearest' });
     }
     alterou();
@@ -178,19 +260,49 @@
   };
   const inicio = (r: Range) => paragrafoDe(el, r.startContainer, r.startOffset)!;
   const fim = (r: Range) => paragrafoDe(el, r.endContainer, r.endOffset)!;
-  const atributos = ['data-t', 'data-mestre', 'data-letras'];
+  const atributos = ['data-t', 'data-mestre', 'data-letras', 'data-marca'];
   function copiarAtributos(de: Element, para: Element) {
     for (const a of atributos) {
       const v = de.getAttribute(a);
       if (v === null) para.removeAttribute(a);
       else para.setAttribute(a, v);
     }
-    if (!de.hasAttribute('data-letras')) para.removeAttribute('style');
+    vestir(para as HTMLElement, todosEstilos);
+    if (!de.hasAttribute('data-letras')) semLetras(para as HTMLElement);
+  }
+
+  function semLetras(p: HTMLElement) {
+    for (const k of ['--escrita', '--escrita-w', '--escrita-h']) p.style.removeProperty(k);
+  }
+  /** Uma imagem entra inteira ou não entra: a do fim, só encostada pela seleção, fica de fora. */
+  function semMeiaImagem(r: Range): Range {
+    let z = fim(r);
+    if (!ehImagem(z) || z === inicio(r)) return r;
+    while (ehImagem(z) && z !== inicio(r)) z = z.previousElementSibling as HTMLElement;
+    if (ehImagem(z)) r.setEndAfter(z);
+    else r.setEnd(...ponto(z, z.textContent?.length ?? 0));
+    return r;
   }
 
   /** Apaga o que está na faixa. O que sobra de dois parágrafos vira um, e é só do mestre se alguma das sobras era. */
   function apagarFaixa(r: Range) {
-    const a = inicio(r);
+    r = semMeiaImagem(r);
+    let a = inicio(r);
+    const ultimo0 = r.endContainer === el ? (el.children[Math.max(0, r.endOffset - 1)] as HTMLElement) : fim(r);
+    if (ehImagem(a)) {
+      // a faixa começa numa imagem: ela sai, e no lugar fica um parágrafo vazio
+      const novo = paragrafo('');
+      const so = a === ultimo0;
+      a.replaceWith(novo);
+      if (so) return porCursor(novo, 0);
+      r.setStart(novo, 0);
+      a = novo;
+      if (ehImagem(ultimo0)) {
+        while (novo.nextElementSibling && novo.nextElementSibling !== ultimo0) novo.nextElementSibling.remove();
+        ultimo0.remove();
+        return porCursor(novo, 0);
+      }
+    }
     const z = fim(r);
     if (a === z) {
       r.deleteContents();
@@ -212,7 +324,11 @@
     corta.deleteContents();
     if (!cabeca) {
       if (temCauda) copiarAtributos(z, a);
-      else for (const x of atributos) a.removeAttribute(x);
+      else {
+        for (const x of atributos) a.removeAttribute(x);
+        a.removeAttribute('style');
+        a.removeAttribute('data-letra');
+      }
     } else if (temCauda && z.hasAttribute('data-mestre')) a.setAttribute('data-mestre', '');
     while (a.nextElementSibling && a.nextElementSibling !== z) a.nextElementSibling.remove();
     z.remove();
@@ -227,6 +343,11 @@
     if (!r.collapsed) apagarFaixa(r);
     r = faixa()!;
     const p = inicio(r);
+    if (ehImagem(p)) {
+      const depois = paragrafo('');
+      p.after(depois);
+      return porCursor(depois, 0);
+    }
     const t = p.dataset.t;
     // Enter num item vazio sai da lista
     if ((t === 'ul' || t === 'ol') && !p.textContent) return void p.removeAttribute('data-t');
@@ -237,7 +358,16 @@
     novo.append(resto.extractContents());
     comQuebra(novo);
     comQuebra(p);
-    if ((t === 'h1' || t === 'h2') && !novo.textContent) novo.removeAttribute('data-t');
+    const f = formatoDe(novo);
+    if (!novo.textContent && (t?.startsWith('h') || f.e === 'separador')) {
+      novo.removeAttribute('data-t');
+      novo.removeAttribute('data-marca');
+    } else if (aparencia(f, 'p', todosEstilos).letra) {
+      // a letra gigante é só do primeiro
+      const { c: _, cf: __, ck: ___, ...resto } = f;
+      porFormato(novo, aparencia(resto, 'p', todosEstilos).letra ? { ...resto, c: 0 } : resto);
+    }
+    vestir(novo, todosEstilos);
     p.after(novo);
     porCursor(novo, 0);
     novo.scrollIntoView({ block: 'nearest' });
@@ -247,15 +377,25 @@
   function apagarNaBorda(paraTras: boolean): boolean {
     const r = faixa()!;
     const p = inicio(r);
+    if (ehImagem(p)) {
+      escolhida = p;
+      return true;
+    }
     const o = letrasAte(p, r.startContainer, r.startOffset);
     if (paraTras ? o > 0 : o < (p.textContent?.length ?? 0)) return false;
     if (paraTras && p.dataset.t) {
       guardar();
       p.removeAttribute('data-t');
+      vestir(p, todosEstilos);
       return true;
     }
     const outro = paraTras ? p.previousElementSibling : p.nextElementSibling;
     if (!outro) return true;
+    // encostou numa imagem: ela é escolhida, e só apagar de novo a tira
+    if (ehImagem(outro)) {
+      escolhida = outro as HTMLElement;
+      return true;
+    }
     const [a, z] = paraTras ? [outro, p] : [p, outro];
     guardar();
     const junta = document.createRange();
@@ -283,6 +423,7 @@
     }
     if (ev.isComposing) return;
     const p = inicio(r);
+    if (r.collapsed && ehImagem(p) && !tipo.startsWith('delete')) return void ev.preventDefault();
     const varios = p !== fim(r);
     if (tipo.startsWith('delete')) {
       if (varios) {
@@ -347,9 +488,10 @@
 
   // ---------- copiar e colar (o segredo acompanha o texto) ----------
   function copiar(ev: ClipboardEvent, cortar = false) {
-    const r = faixa();
-    if (!r || r.collapsed || !ev.clipboardData) return;
+    const r0 = faixa();
+    if (!r0 || r0.collapsed || !ev.clipboardData) return;
     ev.preventDefault();
+    const r = semMeiaImagem(r0);
     const a = inicio(r);
     const z = fim(r);
     const sai: string[] = [];
@@ -374,12 +516,17 @@
     ev.preventDefault();
     const r = faixa();
     if (!r || !ev.clipboardData) return;
+    const arquivos = [...ev.clipboardData.files].filter((f) => f.type.startsWith('image/'));
+    if (arquivos.length && !ev.clipboardData.getData('text/plain')) return void colarImagens(arquivos);
     let daqui: string[] | null = null;
     try {
       const v: unknown = JSON.parse(ev.clipboardData.getData(CLIPE) || 'null');
       if (Array.isArray(v) && v.every((x) => typeof x === 'string')) daqui = v;
     } catch { /* veio de fora */ }
     const novas = daqui ?? ev.clipboardData.getData('text/plain').split(/\r?\n/).map((t) => escreverTexto([{ t: 'p', c: [{ v: t }] }]));
+    // imagem na ponta: o texto em volta dela continua em parágrafos próprios
+    if (daqui && novas.length && ehImagem(paragrafo(novas[0]))) novas.unshift('');
+    if (daqui && novas.length && ehImagem(paragrafo(novas[novas.length - 1]))) novas.push('');
     if (!novas.length || (novas.length === 1 && !novas[0])) return;
     guardar();
     if (!r.collapsed) apagarFaixa(r);
@@ -392,7 +539,7 @@
     const cauda = resto.extractContents();
     const eraSegredo = p.hasAttribute('data-mestre');
     const vazio = !o && !cauda.textContent;
-    const pars = novas.map(paragrafo);
+    const pars = novas.map(vestido);
     // o primeiro continua o parágrafo de onde se colou
     if (vazio && daqui) copiarAtributos(pars[0], p);
     if (eraSegredo || pars[0].hasAttribute('data-mestre')) p.setAttribute('data-mestre', '');
@@ -417,6 +564,17 @@
   function tecla(ev: KeyboardEvent) {
     const k = ev.key.toLowerCase();
     if (!(ev.ctrlKey || ev.metaKey) || ev.altKey) return;
+    if (k === 'a') {
+      // o navegador deixaria de fora uma imagem na ponta
+      ev.preventDefault();
+      const [a, z] = [el.firstElementChild!, el.lastElementChild!];
+      const r = document.createRange();
+      if (ehImagem(a)) r.setStartBefore(a);
+      else r.setStart(...ponto(a, 0));
+      r.setEnd(...ponto(z, z.textContent?.length ?? 0));
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(r);
+    }
     if (k === 'z' || k === 'y') {
       ev.preventDefault();
       if (k === 'y' || ev.shiftKey) refazer();
@@ -425,12 +583,15 @@
   }
 
   // ---------- ferramentas ----------
-  let aqui = $state({ t: 'p', mestre: false, letras: '' });
+  let aqui = $state<{ t: string; mestre: boolean; letras: string; f: Formato }>({ t: 'p', mestre: false, letras: '', f: {} });
+  /** os últimos parágrafos em que o cursor esteve: uma caixa da barra pode ter tomado o foco */
+  let ultimos: HTMLElement[] = [];
   function verCursor() {
     const s = getSelection();
     if (!el || !s?.focusNode || !el.contains(s.focusNode)) return;
     const p = paragrafoDe(el, s.focusNode, s.focusOffset);
-    if (p) aqui = { t: p.dataset.t ?? 'p', mestre: p.hasAttribute('data-mestre'), letras: p.dataset.letras ?? '' };
+    if (p) aqui = { t: p.dataset.t ?? 'p', mestre: p.hasAttribute('data-mestre'), letras: p.dataset.letras ?? '', f: ehImagem(p) ? {} : formatoDe(p) };
+    if (p) ultimos = escolhidos();
   }
   function escolhidos(): HTMLElement[] {
     const r = faixa();
@@ -440,12 +601,26 @@
     for (let p: HTMLElement | null = inicio(r); p; p = p === z ? null : (p.nextElementSibling as HTMLElement | null)) r2.push(p);
     return r2;
   }
-  function marcar(fazer: (ps: HTMLElement[]) => void) {
-    if (!faixa()) focar();
-    guardar();
-    fazer(escolhidos());
+  let juntando = { chave: '', quando: 0 };
+  /** `junta`: mudanças seguidas com a mesma chave (arrastar um controle) são um passo só do desfazer */
+  function passo(junta = '') {
+    if (!junta || junta !== juntando.chave || Date.now() - juntando.quando > 900) guardar();
+    juntando = { chave: junta, quando: Date.now() };
     ultimo = null;
-    verCursor();
+  }
+  function marcar(fazer: (ps: HTMLElement[]) => void, junta = '', comImagens = false) {
+    let ps = faixa() ? escolhidos() : ultimos.filter((p) => p.isConnected);
+    if (!ps.length) {
+      focar();
+      ps = escolhidos();
+    }
+    if (!comImagens) ps = ps.filter((p) => !ehImagem(p));
+    if (!ps.length) return;
+    passo(junta);
+    fazer(ps);
+    for (const p of ps) vestir(p, todosEstilos);
+    if (faixa()) verCursor();
+    else aqui = { ...aqui, t: ps[0].dataset.t ?? 'p', f: formatoDe(ps[0]) };
     alterou();
   }
   const tipo = (t: TipoBloco) => marcar((ps) => {
@@ -458,13 +633,18 @@
   const segredo = () => marcar((ps) => {
     const tira = ps.every((p) => p.hasAttribute('data-mestre'));
     for (const p of ps) p.toggleAttribute('data-mestre', !tira);
-  });
+  }, '', true);
+  const mudarFormato = (parte: Formato | null, junta?: string, troca = false) => marcar((ps) => {
+    for (const p of ps) porFormato(p, limparFormato({ ...(troca || !parte ? {} : formatoDe(p)), ...parte }));
+    // o separador precisa de algo para mostrar
+    if (troca && parte?.e === 'separador') for (const p of ps) if (!p.textContent) p.replaceChildren('⁂');
+  }, junta);
   const nasLetras = (id: string) => marcar((ps) => {
     for (const p of ps) {
       if (id) p.dataset.letras = id;
       else {
         p.removeAttribute('data-letras');
-        p.removeAttribute('style');
+        semLetras(p);
       }
     }
   });
@@ -476,6 +656,102 @@
     alterou();
   }
   const semFoco = (ev: MouseEvent) => ev.preventDefault();
+
+  // ---------- imagens ----------
+  let escolhida = $state.raw<HTMLElement | null>(null);
+  let arrasto = $state.raw<PointerEvent | null>(null);
+  /** a imagem escolhida, como está guardada (a barra dela mostra) */
+  let daEscolhida = $state.raw<{ img: ImagemTexto; mestre: boolean } | null>(null);
+  const reler = () => (daEscolhida = escolhida?.isConnected ? { img: imagemDe(escolhida), mestre: escolhida.hasAttribute('data-mestre') } : null);
+  $effect(() => {
+    void escolhida;
+    reler();
+  });
+  function pegarImagem(ev: PointerEvent) {
+    const p = (ev.target as Element).closest<HTMLElement>('[data-t="img"]');
+    if (!p || ev.button !== 0) {
+      if (!(ev.target as Element).closest('.moldura')) escolhida = null;
+      return;
+    }
+    arrasto = ev;
+    escolhida = p;
+  }
+  function mudarImagem(img: ImagemTexto, junta?: string) {
+    if (!escolhida) return;
+    passo(junta);
+    porImagem(escolhida, img);
+    vestir(escolhida, todosEstilos);
+    reler();
+    alterou();
+  }
+  function lugarDaImagem(antes: Element | null, img: ImagemTexto) {
+    if (!escolhida) return;
+    passo();
+    el.insertBefore(escolhida, antes);
+    porImagem(escolhida, img);
+    vestir(escolhida, todosEstilos);
+    fecharFim();
+    reler();
+    alterou();
+  }
+  function tirarImagem() {
+    const p = escolhida;
+    if (!p) return;
+    passo();
+    const vizinho = p.nextElementSibling;
+    escolhida = null;
+    p.remove();
+    fecharFim();
+    const q = vizinho?.isConnected ? vizinho : el.lastElementChild!;
+    el.focus({ preventScroll: true });
+    if (!ehImagem(q)) porCursor(q, 0);
+    alterou();
+  }
+  function soltarImagem() {
+    const p = escolhida;
+    escolhida = null;
+    let q = p?.nextElementSibling;
+    while (q && ehImagem(q)) q = q.nextElementSibling;
+    el.focus({ preventScroll: true });
+    if (q) porCursor(q, 0);
+  }
+  /** entra antes do parágrafo do cursor, e o texto dele já passa em volta */
+  function inserirImagem(src: string, onde: HTMLElement | undefined) {
+    passo();
+    const p = vestido(escreverMarca({ img: { src, m: 'esq', l: 40 } }));
+    const antes = onde?.isConnected ? onde : el.lastElementChild!;
+    if (antes.hasAttribute('data-mestre')) p.setAttribute('data-mestre', '');
+    antes.before(p);
+    fecharFim();
+    arrasto = null;
+    escolhida = p;
+    alterou();
+  }
+  /** uma imagem já escolhida, onde o cursor estava */
+  export const porImagemNoTexto = (src: string) => inserirImagem(src, doCursor());
+  const doCursor = () => (faixa() ? escolhidos() : ultimos.filter((p) => p.isConnected))[0];
+  async function porDaGaleria() {
+    const onde = doCursor();
+    const c = await escolherImagem({ titulo: 'Imagem no texto' });
+    if (c && el) inserirImagem(c, onde);
+  }
+  async function trocarImagem() {
+    const p = escolhida;
+    if (!p) return;
+    const c = await escolherImagem({ titulo: 'Imagem no texto', atual: imagemDe(p).src });
+    if (!c || !p.isConnected) return;
+    escolhida = p;
+    mudarImagem({ ...imagemDe(p), src: c });
+  }
+  async function colarImagens(arquivos: File[]) {
+    const onde = doCursor();
+    try {
+      const { itens } = await enviarDoPc('', arquivos);
+      for (const i of itens) if (el) inserirImagem(i.caminho, onde);
+    } catch (e) {
+      onaviso(`Não deu para guardar a imagem: ${e instanceof Error ? e.message : e}`, false);
+    }
+  }
 
   // ---------- nomes e letras ----------
   const realce = typeof Highlight === 'function' && typeof CSS !== 'undefined' && 'highlights' in CSS ? new Highlight() : null;
@@ -502,7 +778,7 @@
   }
   function letrear(p: HTMLElement) {
     const lg = linguas.find((l) => l.id === p.dataset.letras);
-    if (!lg) return void p.removeAttribute('style');
+    if (!lg) return semLetras(p);
     const d = escritaEmSvg(p.textContent ?? '', lg.letras, Math.max(120, p.clientWidth - 16));
     p.style.setProperty('--escrita', d.url);
     p.style.setProperty('--escrita-w', `${d.w}px`);
@@ -510,6 +786,7 @@
   }
   function enfeitar() {
     clearTimeout(tempoEnfeite);
+    if (!el) return;
     const l = linhas();
     for (const p of porEnfeitar) {
       if (!p.isConnected) continue;
@@ -519,6 +796,14 @@
     porEnfeitar.clear();
     onlinhas(l);
   }
+  $effect(() => carregarFontesDasLinguas(linguas));
+  // um estilo mudou: os parágrafos que o usam mudam juntos
+  $effect(() => {
+    const e = todosEstilos;
+    untrack(() => {
+      if (el) for (const p of el.querySelectorAll<HTMLElement>(':scope > p[data-marca]:not([data-t="img"])')) vestir(p, e);
+    });
+  });
   // nome novo na Biblioteca (ou letra redesenhada): tudo de novo
   $effect(() => {
     void reconhecedor.chave;
@@ -544,8 +829,9 @@
 
   onMount(() => {
     const todos = document.createDocumentFragment();
-    todos.append(...(texto ? texto.split('\n') : ['']).map(paragrafo));
+    todos.append(...(texto ? texto.split('\n') : ['']).map(vestido));
     el.replaceChildren(todos);
+    fecharFim();
     vista = new IntersectionObserver((entradas) => {
       for (const x of entradas) {
         if (x.isIntersecting) {
@@ -559,9 +845,10 @@
     }, { root: rolagem, rootMargin: '400px 0px' });
     for (const p of el.children) vista.observe(p);
     observador = new MutationObserver(mudaram);
-    observador.observe(el, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-t', 'data-mestre', 'data-letras'] });
+    observador.observe(el, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-t', 'data-mestre', 'data-letras', 'data-marca'] });
     if (realce) CSS.highlights.set('mu-nome', realce);
     for (const p of el.children) porEnfeitar.add(p);
+    clearTimeout(tempoEnfeite);
     tempoEnfeite = setTimeout(enfeitar, 0);
     // tudo o que grava o mundo (fechar a janela, trocar de tela, exportar) chama isto antes
     const sair = gravador.antes(salvar);
@@ -580,32 +867,39 @@
   });
 </script>
 
+{#snippet corpo()}
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <div class="mu-corpo" class:corpo={!cercar} bind:this={el} contenteditable="true" role="textbox" tabindex="0" aria-multiline="true" aria-label={rotulo} lang="pt-BR" spellcheck="true"
+      onbeforeinput={antesDeEntrar} oninput={entrou} onkeydown={tecla} oncompositionstart={compondo} onclick={clicou}
+      onpaste={colar} oncopy={(e) => copiar(e)} oncut={(e) => copiar(e, true)} ondragstart={(e) => e.preventDefault()} ondrop={(e) => e.preventDefault()} onblur={salvar} onfocus={() => (escolhida = null)}></div>
+{/snippet}
+
 <div class="editor">
-  <div class="ferramentas" role="toolbar" tabindex="-1" aria-label="Formatar o capítulo" onmousedown={(e) => { if (!(e.target as Element).closest('select')) semFoco(e); }}>
+  <div class="ferramentas" role="toolbar" tabindex="-1" aria-label="Formatar o texto" onmousedown={(e) => { if (!(e.target as Element).closest('select, input, label, .mu-fundo')) semFoco(e); }}>
     <button type="button" class="mu-b ico mini solto" aria-label="Desfazer no texto" title="Desfazer (Ctrl+Z)" disabled={!temPassado} onclick={desfazer}><Undo2 size={14} /></button>
     <button type="button" class="mu-b ico mini solto" aria-label="Refazer no texto" title="Refazer (Ctrl+Y)" disabled={!temFuturo} onclick={refazer}><Redo2 size={14} /></button>
     <span class="risco"></span>
+    <Aparencia t={aqui.t} f={aqui.f} {linguas} doMundo={estilos} onformato={mudarFormato} ontipo={tipo} {onestilos} />
+    <span class="risco"></span>
     <button type="button" class="mu-b ico mini solto" aria-label="Negrito" title="Negrito (Ctrl+B)" onclick={() => fonte('bold')}><Bold size={14} /></button>
     <button type="button" class="mu-b ico mini solto" aria-label="Itálico" title="Itálico (Ctrl+I)" onclick={() => fonte('italic')}><Italic size={14} /></button>
-    <button type="button" class="mu-b ico mini solto" aria-label="Título" title="Título" aria-pressed={aqui.t === 'h1'} onclick={() => tipo('h1')}><Heading1 size={14} /></button>
-    <button type="button" class="mu-b ico mini solto" aria-label="Subtítulo" title="Subtítulo" aria-pressed={aqui.t === 'h2'} onclick={() => tipo('h2')}><Heading2 size={14} /></button>
     <button type="button" class="mu-b ico mini solto" aria-label="Lista" title="Lista" aria-pressed={aqui.t === 'ul'} onclick={() => tipo('ul')}><List size={14} /></button>
     <button type="button" class="mu-b ico mini solto" aria-label="Lista numerada" title="Lista numerada" aria-pressed={aqui.t === 'ol'} onclick={() => tipo('ol')}><ListOrdered size={14} /></button>
+    <button type="button" class="mu-b ico mini solto" aria-label="Pôr uma imagem" title="Pôr uma imagem no texto" onclick={porDaGaleria}><ImagePlus size={14} /></button>
     <span class="risco"></span>
     <button type="button" class="mu-b mini solto segredo" aria-pressed={aqui.mestre} title="Marcar este trecho como só do mestre: não sai na exportação nem no mundo dado a um amigo" onclick={segredo}><Lock size={13} /> Só do mestre</button>
     {#if linguas.length}
       <select aria-label="Mostrar nas letras de uma língua" value={aqui.letras} onchange={(e) => { nasLetras(e.currentTarget.value); el.focus({ preventScroll: true }); }}>
-        <option value="">Letras: comuns</option>
-        {#each linguas as l (l.id)}<option value={l.id}>Letras: {l.nome}</option>{/each}
+        <option value="">Tradução embaixo: não</option>
+        {#each linguas as l (l.id)}<option value={l.id}>Embaixo: {l.nome}</option>{/each}
       </select>
     {/if}
   </div>
+  {#if daEscolhida}<BarraImagem img={daEscolhida.img} mestre={daEscolhida.mestre} onmudar={mudarImagem} onmestre={() => { passo(); escolhida!.toggleAttribute('data-mestre'); reler(); alterou(); }} ontrocar={trocarImagem} ontirar={tirarImagem} />{/if}
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-  <div class="rolagem" bind:this={rolagem} onclick={(e) => { if (e.target === e.currentTarget) focar(); }}>
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-    <div class="corpo" bind:this={el} contenteditable="true" role="textbox" tabindex="0" aria-multiline="true" aria-label="Texto do capítulo" lang="pt-BR" spellcheck="true"
-      onbeforeinput={antesDeEntrar} oninput={entrou} onkeydown={tecla} oncompositionstart={compondo} onclick={clicou}
-      onpaste={colar} oncopy={(e) => copiar(e)} oncut={(e) => copiar(e, true)} ondragstart={(e) => e.preventDefault()} ondrop={(e) => e.preventDefault()} onblur={salvar}></div>
+  <div class="rolagem" class:livre={!!cercar} bind:this={rolagem} onpointerdown={pegarImagem} onmousedown={(e) => { if ((e.target as Element).closest('[data-t="img"]')) e.preventDefault(); }} onclick={(e) => { if (e.target === e.currentTarget && !escolhida) focar(); }}>
+    {#if cercar}{@render cercar(corpo)}{:else}{@render topo?.()}{@render corpo()}{/if}
+    {#if escolhida}{#key escolhida}<ImagemNoTexto p={escolhida} corpo={el} {rolagem} {arrasto} onmudar={mudarImagem} onlugar={lugarDaImagem} ontirar={tirarImagem} onsair={soltarImagem} ondesfazer={(r) => (r ? refazer() : desfazer())} />{/key}{/if}
   </div>
 </div>
 
@@ -616,21 +910,10 @@
   .ferramentas .segredo[aria-pressed='true'] { color: var(--aviso); }
   .ferramentas select { margin-left: auto; max-width: 180px; height: 26px; font-size: 12px; }
   .risco { width: 1px; height: 18px; margin: 0 4px; background: var(--borda); }
-  .rolagem { flex: 1; min-height: 0; overflow-y: auto; cursor: text; }
-  .corpo { max-width: 680px; margin: 0 auto; padding: 16px 12px 45vh; font-family: var(--serif); font-size: 17px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; outline: none; cursor: text; }
+  .rolagem { position: relative; flex: 1; min-height: 0; overflow-y: auto; cursor: text; }
+  .rolagem.livre { overflow: auto; cursor: default; }
+  .corpo { display: flow-root; isolation: isolate; position: relative; max-width: 680px; margin: 0 auto; padding: 16px 12px 45vh; font-family: var(--serif); font-size: 17px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; outline: none; cursor: text; }
   /* o cursor já mostra o foco; o contorno geral do tema riscava a página */
   .rolagem .corpo:focus-visible { outline: none; }
-  .corpo :global(p) { margin: 0 0 0.55em; }
-  /* a numeração recomeça depois de qualquer parágrafo que não seja item numerado */
-  .corpo :global(p:not([data-t='ol'])) { counter-reset: list-item; }
-  .corpo :global(p[data-t='ul']), .corpo :global(p[data-t='ol']) { display: list-item; margin: 0 0 0.15em 26px; }
-  .corpo :global(p[data-t='ul']) { list-style: disc; }
-  .corpo :global(p[data-t='ol']) { list-style: decimal; }
-  .corpo :global(p[data-t='h1']) { margin-top: 0.8em; font-size: 24px; font-weight: 500; }
-  .corpo :global(p[data-t='h2']) { margin-top: 0.6em; font-size: 20px; font-weight: 500; }
-  .corpo :global(p[data-mestre]) { border-radius: var(--raio-p); background: color-mix(in srgb, var(--aviso) 11%, transparent); outline: 1px dashed var(--aviso); outline-offset: 2px; }
-  .corpo :global(p:not([data-mestre]) + p[data-mestre]::before), .corpo :global(p[data-mestre]:first-child::before) { content: 'Só do mestre'; display: block; font-family: var(--sans, sans-serif); font-size: 10.5px; font-weight: 600; line-height: 1.6; color: var(--aviso); user-select: none; }
-  .corpo :global(p[data-letras]::after) { content: ''; display: block; height: var(--escrita-h); margin-top: 4px; background: currentColor; -webkit-mask: var(--escrita) left top / var(--escrita-w) var(--escrita-h) no-repeat; mask: var(--escrita) left top / var(--escrita-w) var(--escrita-h) no-repeat; }
-  .corpo :global(.mu-mencao) { color: var(--sage); }
   :global(::highlight(mu-nome)) { color: var(--sage); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 </style>

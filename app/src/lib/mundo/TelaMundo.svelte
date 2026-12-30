@@ -2,22 +2,26 @@
   // Dentro de um mundo: a barra única de ferramentas, o começo, a Biblioteca, os murais e a lixeira.
   import { onDestroy, tick } from 'svelte';
   import { ArrowLeft, BookOpen, ChevronDown, Clock, Ellipsis, FileText, Home, Languages, LayoutDashboard, Map as IconeMapa, MapPin, Network, Redo2, Search, Trash2, Undo2, User, Waypoints, Workflow } from 'lucide-svelte';
-  import { escolherImagem } from '../seletorImagem';
   import { confirmar } from '../ui/confirmar';
   import Arvore from './Arvore.svelte';
   import Busca from './Busca.svelte';
+  import type { Coisa } from './coisas';
   import FichaEntrada from './FichaEntrada.svelte';
-  import Genealogia, { type VistaArvore } from './familia/Genealogia.svelte';
+  import EscolherCapa from './estante/EscolherCapa.svelte';
+  import { livroDe as livroDoMundo } from './estante/capas';
+  import Arvores from './familia/Arvores.svelte';
+  import type { VistaArvore } from './familia/Genealogia.svelte';
   import Grafo from './Grafo.svelte';
   import IconeTipo from './IconeTipo.svelte';
   import MapasDoMundo from './MapasDoMundo.svelte';
   import Linguas from './linguas/Linguas.svelte';
   import Livros from './livros/Livros.svelte';
-  import { capitulosVivos } from './livro';
+  import { arrumarPaginas, capitulosVivos } from './livro';
   import Murais from './Murais.svelte';
-  import Tempo, { type VistaTempo } from './tempo/Tempo.svelte';
+  import Prateleira from './Prateleira.svelte';
+  import Tempo, { type QualTempo, type VistaTempo } from './tempo/Tempo.svelte';
   import Tipos from './Tipos.svelte';
-  import { agoraIso, tipoPorId, type Mundo } from './modelo';
+  import { agoraIso, tipoPorId, type LivroDoMundo, type Mundo } from './modelo';
   import type { Resultado } from './nomes';
   import type { Oficina } from './oficina.svelte';
 
@@ -36,6 +40,8 @@
 
   let aba = $state<Aba>('inicio');
   let entrada = $state<string | null>(null);
+  /** a pasta pronta aberta na Biblioteca ('mapa', 'e:personagem'...) */
+  let pasta = $state<string | null>(null);
   let mural = $state<string | null>(null);
   let mapa = $state<string | null>(null);
   let lingua = $state<string | null>(null);
@@ -75,7 +81,7 @@
       return { ...u, nome: 'Árvore genealógica' };
     } else if (u?.tipo === 'capitulo') {
       const l = livroDe(u.id);
-      if (l) return { ...u, nome: `${l.titulo}: ${capitulosVivos(l).find((c) => c.id === u.id)!.titulo}` };
+      if (l) return { ...u, nome: l.folha ? l.titulo : `${l.titulo}: ${capitulosVivos(l).find((c) => c.id === u.id)!.titulo}` };
     }
     return recentes[0] ? { tipo: 'entrada' as const, id: recentes[0].id, nome: recentes[0].nome } : oficina.murais[0] ? { tipo: 'mural' as const, id: oficina.murais[0].id, nome: oficina.murais[0].titulo } : null;
   });
@@ -101,6 +107,24 @@
     mapa = id;
     focoMapa = marcador;
     if (id) lembrar({ tipo: 'mapa', id });
+  }
+  function abrirCoisa(c: Pick<Coisa, 'tipo' | 'id'>) {
+    if (c.tipo === 'entrada') abrirEntrada(c.id);
+    else if (c.tipo === 'mural' || c.tipo === 'fluxo') abrirMural(c.id);
+    else if (c.tipo === 'mapa') abrirMapa(c.id);
+    else if (c.tipo === 'lingua') abrirLingua(c.id);
+    else if (c.tipo === 'texto' || c.tipo === 'documento') abrirTexto(c.id);
+    else if (c.id === 'grafo') aba = 'grafo';
+    else if (c.id === 'genealogia') abrirGenealogia();
+    else abrirTempo(c.id as QualTempo);
+  }
+  /** "Criar" numa pasta pronta leva à aba que cria aquilo */
+  function criarNaPasta(p: string) {
+    if (p.startsWith('e:')) void arvore?.nova(null, p.slice(2) || undefined);
+    else if (p === 'mapa') abrirMapa(null);
+    else if (p === 'lingua') abrirLingua(null);
+    else if (p === 'texto' || p === 'documento') abrirTexto(null);
+    else irPara(p === 'fluxo' ? 'fluxo' : 'mural');
   }
   function escolher(r: Resultado) {
     buscando = false;
@@ -128,16 +152,19 @@
     if (l) abrirTexto(l.id, id);
   }
   function abrirGenealogia(id?: string) {
-    if (id) oficina.vistaArvore = { foco: id, soPerto: false, recolhidos: [], camera: null, sel: id } satisfies VistaArvore;
+    if (id) {
+      oficina.vistaArvore = { foco: id, soPerto: false, recolhidos: [], camera: null, sel: id } satisfies VistaArvore;
+      oficina.qualArvore = 'familia';
+    }
     aba = 'genealogia';
     lembrar({ tipo: 'genealogia', id: 'todas' });
   }
-  const continuar = (u: NonNullable<Mundo['ultimo']>) => (u.tipo === 'genealogia' ? abrirGenealogia() : u.tipo === 'tempo' ? abrirTempo(u.id === 'calendario' ? 'calendario' : 'linha') : u.tipo === 'entrada' ? abrirEntrada(u.id) : u.tipo === 'mural' ? abrirMural(u.id) : u.tipo === 'lingua' ? abrirLingua(u.id) : u.tipo === 'capitulo' ? abrirCapitulo(u.id) : abrirMapa(u.id));
-  function abrirTempo(vista?: 'linha' | 'calendario') {
+  const continuar = (u: NonNullable<Mundo['ultimo']>) => (u.tipo === 'genealogia' ? abrirGenealogia() : u.tipo === 'tempo' ? abrirTempo(u.id === 'calendario' || u.id === 'linha' ? u.id : 'cartoes') : u.tipo === 'entrada' ? abrirEntrada(u.id) : u.tipo === 'mural' ? abrirMural(u.id) : u.tipo === 'lingua' ? abrirLingua(u.id) : u.tipo === 'capitulo' ? abrirCapitulo(u.id) : abrirMapa(u.id));
+  function abrirTempo(vista?: QualTempo) {
     const v = oficina.vistaTempo as VistaTempo | null;
-    if (vista) oficina.vistaTempo = { linha: v?.linha ?? null, mes: v?.mes ?? null, qual: vista } satisfies VistaTempo;
+    if (vista) oficina.vistaTempo = { linha: v?.linha ?? null, mes: v?.mes ?? null, fotos: v?.fotos, qual: vista } satisfies VistaTempo;
     aba = 'tempo';
-    lembrar({ tipo: 'tempo', id: vista ?? v?.qual ?? 'linha' });
+    lembrar({ tipo: 'tempo', id: vista ?? v?.qual ?? 'cartoes' });
   }
   async function comecar(tipo?: 'personagem' | 'lugar') {
     aba = 'biblioteca';
@@ -198,23 +225,24 @@
   function restaurarCapitulo(livro: string, id: string) {
     const l = oficina.estado.livros.get(livro);
     if (!l) return;
-    oficina.fazer({ livros: [{ ...l, capitulos: l.capitulos.map((c) => (c.id === id ? { id: c.id, titulo: c.titulo } : c)) }] });
+    oficina.fazer({ livros: [arrumarPaginas({ ...l, capitulos: l.capitulos.map((c) => (c.id === id ? (({ apagadoEm: _, ...volta }) => volta)(c) : c)) })] });
   }
   async function apagarDeVez(entradas: string[], murais: string[], oQue: string, mapas: string[] = [], linguas: string[] = [], livros: string[] = [], capitulos: { livro: string; id: string }[] = []) {
     if (await confirmar({ titulo: 'Apagar de vez', texto: `Apagar ${oQue} de vez? Não dá para desfazer.`, confirmar: 'Apagar de vez', perigo: true })) oficina.apagarDeVez(entradas, murais, mapas, linguas, livros, capitulos);
   }
 
   // ---------- mais opções ----------
-  async function trocarCapa() {
+  let capaDoLivro = $state<{ livro: LivroDoMundo; capa: string } | null>(null);
+  function abrirCapa() {
     menu = false;
-    const c = await escolherImagem({ titulo: 'Capa do mundo', atual: oficina.meta.capa });
-    if (c) oficina.mudarMeta({ capa: c });
+    capaDoLivro = { livro: livroDoMundo(oficina.meta), capa: oficina.meta.capa ?? '' };
   }
-  function tirarCapa() {
-    menu = false;
-    const meta = { ...oficina.meta };
-    delete meta.capa;
-    oficina.fazer({ meta });
+  function guardarCapa(ev: Event) {
+    ev.preventDefault();
+    if (!capaDoLivro) return;
+    const { capa: _, ...meta } = oficina.meta;
+    oficina.fazer({ meta: { ...meta, livro: capaDoLivro.livro, ...(capaDoLivro.capa ? { capa: capaDoLivro.capa } : {}) } });
+    capaDoLivro = null;
   }
   function renomear(ev: Event) {
     ev.preventDefault();
@@ -228,9 +256,11 @@
   };
 
   // ---------- teclado ----------
-  const emCampo = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest('input, textarea, select, [contenteditable="true"]');
+  const emCampo = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
   const noQuadro = $derived((aba === 'mural' || aba === 'fluxo') && !!mural && oficina.murais.some((x) => x.id === mural));
   /** num livro aberto, os botões de desfazer são os do texto */
+  /** num documento, o Ctrl+Z é o da folha */
+  const documento = $derived(aba === 'textos' && !!escrito && oficina.livros.some((l) => l.id === escrito!.livro && l.folha));
   const escrevendo = $derived(aba === 'textos' && !!escrito && oficina.livros.some((l) => l.id === escrito!.livro));
   const nFluxos = $derived(oficina.murais.filter((m) => m.fluxo).length);
   function tecla(ev: KeyboardEvent) {
@@ -244,7 +274,7 @@
       return;
     }
     // no quadro aberto, o desfazer é o dele
-    if (!ctrl || dialogo || emCampo(ev.target) || noQuadro) return;
+    if (!ctrl || dialogo || emCampo(ev.target) || noQuadro || documento) return;
     if (k === 'z' && !ev.shiftKey) { ev.preventDefault(); oficina.desfazer(); }
     else if (k === 'y' || k === 'z') { ev.preventDefault(); oficina.refazer(); }
   }
@@ -281,7 +311,7 @@
 
 <div class="tela">
   <div class="cabeca-mundo">
-  <div class="barra" role="toolbar" aria-label="Ferramentas do mundo">
+  <div class="barra" role="toolbar" aria-label="Ferramentas do mundo" data-corpo=".tela > .corpo">
     <button type="button" class="mu-b ico" aria-label="Voltar para os mundos" title="Voltar para os mundos" onclick={onvoltar}><ArrowLeft size={16} /></button>
     <button type="button" class="nome" title={`Começo de ${oficina.meta.nome}`} onclick={() => irPara('inicio')}>{oficina.meta.nome}</button>
     {#each ABAS as a (a.id)}
@@ -310,8 +340,7 @@
       {#if menu}
         <div class="menu" role="menu">
           <button type="button" role="menuitem" onclick={() => { menu = false; renomeando = oficina.meta.nome; }}>Renomear o mundo</button>
-          <button type="button" role="menuitem" onclick={trocarCapa}>{oficina.meta.capa ? 'Trocar a capa' : 'Escolher uma capa'}</button>
-          {#if oficina.meta.capa}<button type="button" role="menuitem" onclick={tirarCapa}>Tirar a capa</button>{/if}
+          <button type="button" role="menuitem" onclick={abrirCapa}>Capa do livro</button>
           <button type="button" role="menuitem" onclick={() => { menu = false; tipos = true; }}>Tipos de entrada</button>
           <button type="button" role="menuitem" onclick={() => { menu = false; exportando = true; }}>Exportar o mundo</button>
           <button type="button" role="menuitem" class="perigo" onclick={() => { menu = false; onapagar(); }}>Apagar o mundo</button>
@@ -358,18 +387,15 @@
       </div>
     {:else if aba === 'biblioteca'}
       <div class="bib">
-        <div class="lado"><Arvore bind:this={arvore} {oficina} atual={entrada} onabrir={abrirEntrada} onaviso={avisar} /></div>
+        <div class="lado"><Arvore bind:this={arvore} {oficina} atual={entrada} pasta={aberta ? null : pasta} onpasta={(p) => { entrada = null; pasta = p; }} onabrircoisa={abrirCoisa} onabrir={abrirEntrada} onaviso={avisar} /></div>
         <div class="rolar">
           {#if aberta}
             {#key aberta.id}
-              <FichaEntrada {oficina} id={aberta.id} {personagens} onabrir={abrirEntrada} onabrirmural={abrirMural} {onabrirficha} onnovotipo={() => (tipos = true)} onvernografo={verNoGrafo} onvernaarvore={abrirGenealogia} onvernomapa={abrirMapa} onabrircapitulo={abrirCapitulo}
+              <FichaEntrada {oficina} id={aberta.id} {personagens} onabrir={abrirEntrada} onabrircoisa={abrirCoisa} onabrirmural={abrirMural} {onabrirficha} onnovotipo={() => (tipos = true)} onvernografo={verNoGrafo} onvernaarvore={abrirGenealogia} onvernomapa={abrirMapa} onabrircapitulo={abrirCapitulo}
                 onexcluida={(n) => { entrada = null; avisar(`“${n}” foi para a lixeira.`); }} />
             {/key}
           {:else}
-            <div class="nada">
-              <p class="mu-vazio">{oficina.vivas.length ? 'Escolha uma entrada na lista, ou crie uma nova.' : 'A Biblioteca guarda personagens, lugares, itens e o que mais o mundo tiver.'}</p>
-              <button type="button" class="mu-b pri" onclick={() => arvore?.nova()}>Criar uma entrada</button>
-            </div>
+            <Prateleira {oficina} {pasta} onpasta={(p) => (pasta = p)} onabrir={abrirCoisa} oncriar={criarNaPasta} />
           {/if}
         </div>
       </div>
@@ -380,14 +406,14 @@
     {:else if aba === 'textos'}
       <Livros {oficina} aberto={escrito} onabrir={abrirTexto} onaviso={avisar} onabrirentrada={abrirEntrada} />
     {:else if aba === 'genealogia'}
-      <Genealogia {oficina} onabrirentrada={abrirEntrada} onaviso={avisar} />
+      <Arvores {oficina} onabrirentrada={abrirEntrada} onaviso={avisar} />
     {:else if aba === 'tempo'}
-      <Tempo {oficina} onabrirentrada={abrirEntrada} onaviso={avisar} onvista={(v) => lembrar({ tipo: 'tempo', id: v })} />
+      <Tempo {oficina} onabrirentrada={abrirEntrada} onabrircoisa={abrirCoisa} onaviso={avisar} onvista={(v) => lembrar({ tipo: 'tempo', id: v })} />
     {:else if aba === 'linguas'}
       <Linguas {oficina} aberta={lingua} onabrir={(id) => (id ? abrirLingua(id) : (lingua = null))} onaviso={avisar} />
     {:else if aba === 'mural' || aba === 'fluxo'}
       {#key aba}
-        <Murais {oficina} fluxo={aba === 'fluxo'} {personagens} {campanhas} {erroSalvar} aberto={mural} onabrir={(id) => (id ? abrirMural(id) : (mural = null))} onaviso={avisar} onabrirentrada={abrirEntrada} />
+        <Murais {oficina} fluxo={aba === 'fluxo'} {personagens} {campanhas} {erroSalvar} aberto={mural} onabrir={(id) => (id ? abrirMural(id) : (mural = null))} onaviso={avisar} onabrirentrada={abrirEntrada} onabrircoisa={abrirCoisa} />
       {/key}
     {:else}
       <div class="rolar">
@@ -407,14 +433,14 @@
                   <button type="button" class="mu-b mini perigo" aria-label={`Apagar de vez ${m.nome}`} onclick={() => apagarDeVez([], [], `o mapa “${m.nome}”`, [m.id])}>Apagar de vez</button></li>
               {/each}
               {#each oficina.livrosApagados as l (l.id)}
-                <li><FileText size={15} /><span>{l.titulo}</span><small>Livro</small>
+                <li><FileText size={15} /><span>{l.titulo}</span><small>{l.folha ? 'Documento' : 'Livro'}</small>
                   <button type="button" class="mu-b mini" aria-label={`Restaurar ${l.titulo}`} onclick={() => restaurarLivro(l.id)}>Restaurar</button>
-                  <button type="button" class="mu-b mini perigo" aria-label={`Apagar de vez ${l.titulo}`} onclick={() => apagarDeVez([], [], `o livro “${l.titulo}” com os capítulos`, [], [], [l.id])}>Apagar de vez</button></li>
+                  <button type="button" class="mu-b mini perigo" aria-label={`Apagar de vez ${l.titulo}`} onclick={() => apagarDeVez([], [], l.folha ? `o documento “${l.titulo}”` : `o livro “${l.titulo}” com os capítulos`, [], [], [l.id])}>Apagar de vez</button></li>
               {/each}
               {#each oficina.capitulosApagados as x (x.capitulo.id)}
-                <li><FileText size={15} /><span>{x.capitulo.titulo || 'Sem título'}</span><small>Capítulo de {x.livro.titulo}</small>
+                <li><FileText size={15} /><span>{x.capitulo.titulo || 'Sem título'}</span><small>{x.livro.folha ? "Página" : "Capítulo"} de {x.livro.titulo}</small>
                   <button type="button" class="mu-b mini" aria-label={`Restaurar ${x.capitulo.titulo}`} onclick={() => restaurarCapitulo(x.livro.id, x.capitulo.id)}>Restaurar</button>
-                  <button type="button" class="mu-b mini perigo" aria-label={`Apagar de vez ${x.capitulo.titulo}`} onclick={() => apagarDeVez([], [], `o capítulo “${x.capitulo.titulo}”`, [], [], [], [{ livro: x.livro.id, id: x.capitulo.id }])}>Apagar de vez</button></li>
+                  <button type="button" class="mu-b mini perigo" aria-label={`Apagar de vez ${x.capitulo.titulo}`} onclick={() => apagarDeVez([], [], `${x.livro.folha ? "a página" : "o capítulo"} “${x.capitulo.titulo}”`, [], [], [], [{ livro: x.livro.id, id: x.capitulo.id }])}>Apagar de vez</button></li>
               {/each}
               {#each oficina.linguasApagadas as l (l.id)}
                 <li><Languages size={15} /><span>{l.nome}</span><small>Língua</small>
@@ -443,6 +469,17 @@
 
 {#if buscando}<Busca {oficina} onescolher={escolher} onfechar={() => (buscando = false)} />{/if}
 {#if tipos}<Tipos {oficina} onfechar={() => (tipos = false)} />{/if}
+{#if capaDoLivro}
+  <div class="mu"><div class="mu-fundo" role="presentation">
+    <div class="mu-modal largo" role="dialog" aria-modal="true" aria-label="Capa do livro" tabindex="-1" onkeydown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); capaDoLivro = null; } }}>
+      <h2>Capa do livro</h2>
+      <form onsubmit={guardarCapa}>
+        <EscolherCapa nome={oficina.meta.nome} bind:livro={capaDoLivro.livro} bind:capa={capaDoLivro.capa} />
+        <div class="mu-botoes"><button type="button" class="mu-b" onclick={() => (capaDoLivro = null)}>Cancelar</button><button type="submit" class="mu-b pri">Guardar a capa</button></div>
+      </form>
+    </div>
+  </div></div>
+{/if}
 {#if renomeando !== null}
   <div class="mu-fundo" role="presentation">
     <div class="mu-modal" role="dialog" aria-modal="true" aria-label="Renomear o mundo">
@@ -469,7 +506,7 @@
 
 <style>
   form { display: flex; flex-direction: column; gap: 12px; }
-  .tela { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .tela { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow-x: clip; } /* o conteúdo entra pelo lado ao trocar de aba */
   .barra { display: flex; align-items: center; gap: 6px; padding: 7px 12px; border-bottom: 1px solid var(--borda); background: var(--superf); min-width: 0; }
   .nome { flex: 0 1 auto; max-width: 180px; min-width: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--serif); font-weight: 600; font-size: 16px; margin-right: 6px; padding: 0; border: 0; background: none; cursor: pointer; color: var(--texto-forte); }
   .outras { position: relative; }
@@ -496,7 +533,7 @@
   .rolar { height: 100%; overflow-y: auto; min-width: 0; }
   .bib { display: grid; grid-template-columns: minmax(200px, 270px) minmax(0, 1fr); height: 100%; }
   .lado { min-height: 0; border-right: 1px solid var(--borda); background: var(--painel); }
-  .nada { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 80px 24px; text-align: center; }
+
   .comeco { max-width: 760px; margin: 0 auto; padding: 28px 28px 40px; display: flex; flex-direction: column; gap: 14px; }
   h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 24px; }
   h3 { margin: 6px 0 0; font-family: var(--serif); font-weight: 500; font-size: 15px; }

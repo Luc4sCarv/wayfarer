@@ -80,6 +80,7 @@
   color: var(--texto);
   box-shadow: var(--elev-3);
 }
+.mu .mu-modal.largo { width: min(620px, 100%); }
 .mu .mu-modal h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 20px; }
-.mu .mu-modal p { margin: 0; font-size: 13.5px; line-height: 1.5; }
+.mu .mu-modal p:not(:where(.mu-corpo *)) { margin: 0; font-size: 13.5px; line-height: 1.5; }
 .mu .mu-botoes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }

@@ -4,13 +4,19 @@
   import { ChevronDown, ChevronRight, Folder, FolderOpen, FolderPlus, Lock, Pencil, Plus, Search, Trash2 } from 'lucide-svelte';
   import { tick } from 'svelte';
   import { paraBusca } from '../diario/modelo';
+  import { PASTAS_PRONTAS, coisasDe, type Coisa } from './coisas';
   import IconeTipo from './IconeTipo.svelte';
+  import { ICONES_DE_COISA } from './iconesDeCoisa';
   import { dentroDe, excluirPasta, filhasDe, moverEntrada, moverPasta, pastaVisivel } from './historico';
   import { agoraIso, novaEntrada, novoId, tipoPorId, tiposDoMundo, type Entrada, type Pasta } from './modelo';
   import type { Oficina } from './oficina.svelte';
 
-  let { oficina, atual, onabrir, onaviso }: {
+  let { oficina, atual, pasta = null, onpasta, onabrircoisa, onabrir, onaviso }: {
     oficina: Oficina;
+    /** a pasta pronta mostrada ao lado */
+    pasta?: string | null;
+    onpasta: (p: string) => void;
+    onabrircoisa: (c: Coisa) => void;
     atual: string | null;
     onabrir: (id: string | null) => void;
     onaviso: (texto: string) => void;
@@ -19,6 +25,16 @@
   let filtro = $state('');
   let porTipo = $state('');
   let fechadas = $state.raw<ReadonlySet<string>>(new Set<string>());
+  /** pastas prontas com a lista aberta */
+  let prontasAbertas = $state.raw<ReadonlySet<string>>(new Set<string>());
+  function clicarPronta(t: string) {
+    const s = new Set(prontasAbertas);
+    // o primeiro clique mostra; de novo na mesma pasta, fecha
+    if (pasta === t && s.has(t)) s.delete(t);
+    else s.add(t);
+    prontasAbertas = s;
+    onpasta(t);
+  }
   /** pasta onde o "Nova entrada" de baixo cria */
   let pastaAtual = $state<string | null>(null);
 
@@ -36,6 +52,11 @@
   const achadas = $derived.by(() => {
     const t = paraBusca(filtro);
     return filtrando ? oficina.vivas.filter((e) => (!porTipo || e.tipo === porTipo) && (!t || [e.nome, ...e.apelidos, ...e.etiquetas].some((n) => paraBusca(n).includes(t)))) : [];
+  });
+
+  const coisasAchadas = $derived.by(() => {
+    const t = paraBusca(filtro);
+    return t && !porTipo ? PASTAS_PRONTAS.flatMap((p) => coisasDe(oficina, p.tipo)).filter((c) => paraBusca(c.nome).includes(t)) : [];
   });
 
   type Linha = { tipo: 'pasta'; p: Pasta; nivel: number; aberta: boolean } | { tipo: 'entrada'; e: Entrada; nivel: number };
@@ -171,7 +192,27 @@
       {#each tiposDoMundo(oficina.meta) as t (t.id)}<option value={t.id}>{t.nome}</option>{/each}
     </select>
   </div>
+  {#snippet umaCoisa(c: Coisa, nivel: number)}
+    {@const Icone = ICONES_DE_COISA[c.tipo as keyof typeof ICONES_DE_COISA]}
+    <li class="entrada" style:padding-left={`${nivel * 14}px`}>
+      <button type="button" class="linha" data-coisa={`${c.tipo}:${c.id}`} title={c.nome} onclick={() => onabrircoisa(c)}><Icone size={13} /> <span>{c.nome}</span></button>
+    </li>
+  {/snippet}
   <ul data-destino="" class:alvo={destino === ''}>
+    {#if !filtrando}
+      {#each PASTAS_PRONTAS as p (p.tipo)}
+        {@const Icone = ICONES_DE_COISA[p.tipo]}
+        {@const dentro = coisasDe(oficina, p.tipo)}
+        {@const aberta = prontasAbertas.has(p.tipo)}
+        <li class="pasta pronta">
+          <button type="button" class="linha" class:sel={pasta === p.tipo} aria-expanded={aberta} data-pronta={p.tipo} onclick={() => clicarPronta(p.tipo)}>
+            {#if aberta}<ChevronDown size={13} />{:else}<ChevronRight size={13} />{/if}<Icone size={14} /> <span>{p.nome}</span> <small>{dentro.length}</small>
+          </button>
+        </li>
+        {#if aberta}{#each dentro as c (c.id)}{@render umaCoisa(c, 1)}{/each}{/if}
+      {/each}
+      <li class="fio" aria-hidden="true"></li>
+    {/if}
     {#each linhas as l (l.tipo === 'pasta' ? `p:${l.p.id}` : `e:${l.e.id}`)}
       {#if l.tipo === 'pasta'}
         <li class="pasta" data-destino={l.p.id} class:alvo={destino === l.p.id} style:padding-left={`${l.nivel * 14}px`}>
@@ -209,8 +250,9 @@
         </li>
       {/if}
     {:else}
-      <li class="mu-vazio nada">{filtrando ? 'Nada com esse filtro.' : 'Nenhuma entrada ainda.'}</li>
+      {#if !coisasAchadas.length}<li class="mu-vazio nada">{filtrando ? 'Nada com esse filtro.' : 'Nenhuma entrada ainda.'}</li>{/if}
     {/each}
+    {#each coisasAchadas as c (`${c.tipo}:${c.id}`)}{@render umaCoisa(c, 0)}{/each}
   </ul>
   <div class="pe">
     <button type="button" class="mu-b pri" onclick={() => nova()}><Plus size={14} /> Nova entrada</button>
@@ -237,6 +279,7 @@
   .linha :global(svg) { flex: none; }
   .linha small { flex: none; color: var(--muted); font-size: 11px; }
   .pasta .linha { font-weight: 600; }
+  .fio { height: 1px; margin: 6px 4px; border-radius: 0; background: var(--borda); }
   .acoes { display: none; flex: none; }
   .pasta:hover .acoes, .pasta:focus-within .acoes { display: flex; }
   .arv-renomear { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; padding: 2px 0; }

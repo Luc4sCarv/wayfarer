@@ -1,6 +1,6 @@
 // Os mundos no disco: onde fica cada arquivo, listar, abrir um mundo inteiro, criar e apagar.
 import { TEMPORARIO, type Disco } from './disco';
-import { ErroLeitura, VERSAO, idValido, lerCalendario, lerEntrada, lerGrafo, lerMundo, lerMural, novoMundo, paraJson, type Entrada, type LugaresGrafo, type Mundo, type Mural } from './modelo';
+import { ErroLeitura, VERSAO, idValido, lerCalendario, lerEntrada, lerGrafo, lerMundo, lerMural, novoMundo, paraJson, type Entrada, type LivroDoMundo, type LugaresGrafo, type Mundo, type Mural } from './modelo';
 import { lerMapa, type Mapa } from './mapa';
 import { lerLingua, type Lingua } from '../lingua/modelo';
 import { lerCapitulo, lerLivro, type Livro, type TextoCapitulo } from './livro';
@@ -45,6 +45,7 @@ export interface ResumoMundo {
   id: string;
   nome: string;
   capa?: string;
+  livro?: LivroDoMundo;
   editadoEm: string;
   apagadoEm?: string;
   /** o mundo.json não abriu */
@@ -62,7 +63,7 @@ export async function listarMundos(d: Disco): Promise<ResumoMundo[]> {
       // sem mundo.json: criação ou importação que não terminou
       if (bruto === null) continue;
       const m = lerMundo(bruto, id);
-      r.push({ id, nome: m.nome, editadoEm: m.editadoEm, ...(m.capa ? { capa: m.capa } : {}), ...(m.apagadoEm ? { apagadoEm: m.apagadoEm } : {}) });
+      r.push({ id, nome: m.nome, editadoEm: m.editadoEm, ...(m.capa ? { capa: m.capa } : {}), ...(m.livro ? { livro: m.livro } : {}), ...(m.apagadoEm ? { apagadoEm: m.apagadoEm } : {}) });
     } catch (e) {
       r.push({ id, nome: id, editadoEm: '', quebrado: motivoDe(e) });
     }
@@ -132,8 +133,8 @@ export async function carregarMundo(d: Disco, id: string): Promise<MundoCarregad
   return { meta, entradas, murais, mapas, linguas, livros, textos, calendario, naoAbriram, grafo };
 }
 
-export async function criarMundo(d: Disco, nome: string, capa?: string): Promise<Mundo> {
-  const m = { ...novoMundo(nome), ...(capa ? { capa } : {}) };
+export async function criarMundo(d: Disco, nome: string, capa?: string, livro?: LivroDoMundo): Promise<Mundo> {
+  const m = { ...novoMundo(nome), ...(capa ? { capa } : {}), ...(livro ? { livro } : {}) };
   await d.gravar(caminhos.mundo(m.id), paraJson(m));
   return m;
 }

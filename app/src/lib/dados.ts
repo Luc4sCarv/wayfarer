@@ -1,10 +1,12 @@
 // Rolagem de dados (TS puro, RNG injetável). Expressões como "2d6+1d4+3", "d20-1", "1d20 + 5".
 
+import { ehTipoDano, NOME_TIPO_DANO, type TipoDano } from './regras/defesas';
+
 /** Devolve um número em [0, 1), como Math.random. */
 export type Rng = () => number;
 
 export type Termo =
-  | { tipo: 'dados'; sinal: 1 | -1; qtd: number; faces: number; resultados: number[]; fudge?: boolean; mod?: ModDado; /** vantagem/desvantagem: o par que não contou */ descartados?: number[]; /** dano extra: não multiplica no crítico */ extra?: true }
+  | { tipo: 'dados'; sinal: 1 | -1; qtd: number; faces: number; resultados: number[]; fudge?: boolean; mod?: ModDado; /** vantagem/desvantagem: o par que não contou */ descartados?: number[]; /** dano extra: não multiplica no crítico */ extra?: true; /** o tipo dos dados extras, quando não é o do ataque */ tipoDano?: TipoExtra }
   | { tipo: 'const'; valor: number; extra?: true }; // valor já traz o sinal
 
 export interface Rolagem {
@@ -144,11 +146,19 @@ export function rolar(texto: string, rng: Rng = Math.random, modo?: ModoRolagem)
   return { ok: true, valor: { expressao: formatarExpressao(termos), termos, total: totalDe(termos), ...(modo && termos.some((t) => t.tipo === 'dados') ? { modo } : {}) } };
 }
 
+/** Tipo próprio dos dados extras: um tipo de dano ou 'nenhum' (físico, sem tipo). */
+export type TipoExtra = TipoDano | 'nenhum';
+export const ehTipoExtra = (v: unknown): v is TipoExtra => v === 'nenhum' || ehTipoDano(v);
+/** " de fogo", " sem tipo" */
+const sufixoTipo = (t: TipoExtra | undefined) => (t === 'nenhum' ? ' sem tipo' : ehTipoDano(t) ? ` de ${NOME_TIPO_DANO[t].toLowerCase()}` : '');
+
 /** O que soma ao dano sem multiplicar no crítico. */
 export interface DanoExtra {
   fixo?: number;
   /** "2d6", "1d6+1d4" */
   dados?: string;
+  /** tipo só dos `dados`; ausente = o mesmo do ataque */
+  tipoDados?: TipoExtra;
   /** só no acerto crítico (Dilacerante, Lancinante); `ouBonus`: ou os bônus fixos multiplicados, o que der mais */
   critico?: { valor: number; ouBonus?: boolean };
 }
@@ -158,17 +168,19 @@ export function dadosExtra(v: unknown): string {
   return /^\d*d\d+(\+\d*d\d+)*$/.test(t) && t.length <= 40 && lerExpressao(t).ok ? t : '';
 }
 /** Monta o extra a partir de um número e de dados; undefined se não houver nada. */
-export function danoExtra(fixo: unknown, dados: unknown): DanoExtra | undefined {
+export function danoExtra(fixo: unknown, dados: unknown, tipo?: unknown): DanoExtra | undefined {
   const n = Number(typeof fixo === 'string' ? fixo.trim().replace('−', '-') : fixo);
   const f = Number.isFinite(n) ? Math.max(-999, Math.min(999, Math.trunc(n))) : 0;
   const d = dadosExtra(dados);
-  return f || d ? { ...(f ? { fixo: f } : {}), ...(d ? { dados: d } : {}) } : undefined;
+  return f || d ? { ...(f ? { fixo: f } : {}), ...(d ? { dados: d } : {}), ...(d && ehTipoExtra(tipo) ? { tipoDados: tipo } : {}) } : undefined;
 }
 /** "+5+2d6" (vazio sem extra). */
 export function textoExtra(x: DanoExtra | undefined): string {
   if (!x) return '';
   return (x.fixo ? (x.fixo > 0 ? `+${x.fixo}` : String(x.fixo)) : '') + (x.dados ? `+${x.dados}` : '');
 }
+/** Para ler: "+5+2d6 de fogo". A conta (rolar) usa `textoExtra`. */
+export const textoExtraComTipo = (x: DanoExtra | undefined): string => textoExtra(x) + (x?.dados ? sufixoTipo(x.tipoDados) : '');
 /** Rola o dano e, à parte, o extra (marcado nos termos). null se o dano não for uma conta. */
 export function rolarDanoComExtra(dano: string, extra: DanoExtra | undefined, rng: Rng = Math.random, modo?: ModoRolagem): Rolagem | null {
   const base = rolar(dano, rng, modo);
@@ -177,7 +189,7 @@ export function rolarDanoComExtra(dano: string, extra: DanoExtra | undefined, rn
   const piso = (r: Rolagem): Rolagem => (r.total < 0 ? { ...r, total: 0 } : r);
   const mais = extra ? rolar(textoExtra(extra).replace(/^\+/, ''), rng, modo) : null;
   if (!mais?.ok) return piso(base.valor);
-  const termos = [...base.valor.termos, ...mais.valor.termos.map((t): Termo => ({ ...t, extra: true }))];
+  const termos = [...base.valor.termos, ...mais.valor.termos.map((t): Termo => ({ ...t, extra: true, ...(t.tipo === 'dados' && extra?.tipoDados ? { tipoDano: extra.tipoDados } : {}) }) as Termo)];
   return piso({ expressao: formatarExpressao(termos), termos, total: totalDe(termos), ...(base.valor.modo ? { modo: base.valor.modo } : {}) });
 }
 /** Junta o dano que só existe no crítico; devolve a rolagem nova e quanto entrou. */
@@ -189,6 +201,8 @@ export function somarNoCritico(r: Rolagem, extra: DanoExtra | undefined, mult: n
   const termos: Termo[] = [...r.termos, { tipo: 'const', valor: somado }];
   return { rolagem: { ...r, expressao: formatarExpressao(termos), termos, total: Math.max(0, totalDe(termos)) }, somado };
 }
+/** Quanto saiu nos dados extras de tipo próprio. */
+export const totalTipado = (r: Rolagem): number => totalDe(r.termos.filter((t) => t.tipo === 'dados' && t.tipoDano));
 /** Quanto do total veio do dano extra (0 sem extra). */
 export const totalExtra = (r: Rolagem): number => totalDe(r.termos.filter((t) => t.extra));
 
@@ -213,7 +227,10 @@ function partesDoTermo(r: Rolagem, i: number): Parte[] {
       if (j > 0 && v >= 0) out.push({ t: 'txt', texto: '+' });
       out.push({ t: 'dado', valor: v, faces: t.faces });
     });
-    out.push({ t: 'txt', texto: ')' });
+    // o tipo só depois do último dado extra: "(3+4)+(2) de fogo"
+    const seguinte = r.termos[i + 1];
+    const repete = seguinte?.tipo === 'dados' && seguinte.tipoDano === t.tipoDano;
+    out.push({ t: 'txt', texto: `)${repete ? '' : sufixoTipo(t.tipoDano)}` });
   } else {
     out.push({ t: 'txt', texto: (t.valor < 0 ? '-' : i > 0 ? '+' : '') + Math.abs(t.valor) });
   }

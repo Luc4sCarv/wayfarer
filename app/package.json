@@ -1,7 +1,7 @@
 {
   "name": "vtt-ficha-t20",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -19,9 +19,21 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@fontsource/almendra": "^6.0.0",
+    "@fontsource/caveat": "^6.0.1",
+    "@fontsource/cinzel-decorative": "^6.0.0",
+    "@fontsource/courier-prime": "^6.0.0",
+    "@fontsource/eb-garamond": "^6.0.1",
+    "@fontsource/im-fell-english": "^6.0.0",
     "@fontsource/inter": "^5.3.1",
     "@fontsource/jetbrains-mono": "^5.3.1",
     "@fontsource/lora": "^5.3.1",
+    "@fontsource/medievalsharp": "^6.0.0",
+    "@fontsource/pinyon-script": "^6.0.1",
+    "@fontsource/pirata-one": "^6.0.0",
+    "@fontsource/rye": "^6.0.0",
+    "@fontsource/uncial-antiqua": "^6.0.0",
+    "@fontsource/unifrakturmaguntia": "^6.0.0",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-fs": "^2.7.1",
     "@tauri-apps/plugin-opener": "^2.7.3",

@@ -1,6 +1,6 @@
 // Relações entre entradas: gravadas uma vez, na entrada de origem; a outra ponta vê o inverso. As de família
 // (`familia`) são as que a árvore genealógica vai usar.
-import { agoraIso, novoId, type Entrada, type Relacao } from './modelo';
+import { CORES_ETIQUETA, agoraIso, novoId, type Entrada, type Relacao, type RelacaoSalva, type TracoDeRelacao } from './modelo';
 
 export interface TipoRelacao {
   id: string;
@@ -26,6 +26,14 @@ export const RELACOES: readonly TipoRelacao[] = [
   f('tio', 'tio ou tia de', 'sobrinho ou sobrinha de'),
   f('primo', 'primo ou prima de'),
   f('criacao', 'pai ou mãe de criação de', 'filho ou filha de criação de'),
+  f('gemeo', 'irmão gêmeo ou irmã gêmea de'),
+  f('padrasto', 'padrasto ou madrasta de', 'enteado ou enteada de'),
+  f('bisavo', 'bisavô ou bisavó de', 'bisneto ou bisneta de'),
+  f('ancestral', 'antepassado de', 'descendente de'),
+  f('sogro', 'sogro ou sogra de', 'genro ou nora de'),
+  f('cunhado', 'cunhado ou cunhada de'),
+  f('padrinho', 'padrinho ou madrinha de', 'afilhado ou afilhada de'),
+  f('tutor', 'tutor ou tutora de', 'tutelado ou tutelada de'),
   // pessoas
   r('amigo', 'amigo ou amiga de'),
   r('aliado', 'aliado de'),
@@ -71,13 +79,44 @@ export interface Opcao {
   valor: string;
   rotulo: string;
   familia: boolean;
+  /** guardada pela pessoa neste mundo */
+  minha?: true;
 }
 /** Todas as formas de dizer "esta entrada <...> a outra". */
-export function opcoesDeRelacao(): Opcao[] {
-  return RELACOES.flatMap((t) => [
-    { valor: t.id, rotulo: t.de, familia: !!t.familia },
-    ...(t.inverso === t.de ? [] : [{ valor: `!${t.id}`, rotulo: t.inverso, familia: !!t.familia }]),
-  ]);
+export function opcoesDeRelacao(meus: readonly RelacaoSalva[] = []): Opcao[] {
+  const dois = (t: { id: string; de: string; inverso: string }, extra: Pick<Opcao, 'familia' | 'minha'>): Opcao[] => [
+    { valor: t.id, rotulo: t.de, ...extra },
+    ...(t.inverso === t.de ? [] : [{ valor: `!${t.id}`, rotulo: t.inverso, ...extra }]),
+  ];
+  return [...meus.flatMap((t) => dois(t, { familia: false, minha: true })), ...RELACOES.flatMap((t) => dois(t, { familia: !!t.familia }))];
+}
+/** O pedido de uma opção escolhida na lista (a guardada leva os nomes junto). */
+export function pedidoDaOpcao(valor: string, meus: readonly RelacaoSalva[] = []): Pedido {
+  const invertida = valor.startsWith('!');
+  const tipo = invertida ? valor.slice(1) : valor;
+  const m = meus.find((x) => x.id === tipo);
+  return { tipo, ...(invertida ? { invertida } : {}), ...(m ? { rotulo: m.de, inverso: m.inverso } : {}) };
+}
+
+// ---------- cor e traço ----------
+
+const GRUPOS: readonly [number, readonly string[]][] = [
+  [3, ['inimigo', 'rival', 'traiu', 'matou', 'procura']],
+  [6, ['ama', 'casado', 'noivo', 'ex-casado']],
+  [0, ['amigo', 'aliado', 'protege', 'membro', 'mestre', 'serve', 'lidera']],
+  [2, ['mora', 'nasceu', 'fica', 'vizinho', 'governa', 'aconteceu', 'participou']],
+];
+const corDoTipo = new Map(GRUPOS.flatMap(([cor, ids]) => ids.map((id): [string, number] => [id, cor])));
+export function visualDaRelacao(tipo: string, meus: readonly RelacaoSalva[] = []): { cor: string; traco: TracoDeRelacao } {
+  const m = meus.find((x) => x.id === tipo);
+  if (m) return { cor: CORES_ETIQUETA[m.cor % CORES_ETIQUETA.length], traco: m.traco };
+  return { cor: CORES_ETIQUETA[corDoTipo.get(tipo) ?? (ehDeFamilia(tipo) ? 1 : 7)], traco: tipo === 'ex-casado' ? 'tracejada' : tipo === 'noivo' ? 'pontilhada' : 'cheia' };
+}
+/** Muda uma relação guardada: as ligações feitas com ela acompanham o nome. */
+export function renomearRelacao(entradas: ReadonlyMap<string, Entrada>, r: RelacaoSalva, agora = agoraIso()): Entrada[] {
+  return [...entradas.values()].flatMap((e) => (e.relacoes.some((x) => x.tipo === r.id && (x.rotulo !== r.de || x.inverso !== r.inverso))
+    ? [{ ...e, relacoes: e.relacoes.map((x) => (x.tipo === r.id ? { ...x, rotulo: r.de, inverso: r.inverso } : x)), editadaEm: agora }]
+    : []));
 }
 
 // ---------- leitura pelos dois lados ----------
@@ -136,14 +175,15 @@ export function ligarEntradas(entradas: ReadonlyMap<string, Entrada>, aqui: stri
     id: novoId(),
     tipo: p.tipo,
     para,
-    ...(p.tipo === PROPRIA ? { rotulo: p.rotulo?.trim() || 'ligado a', inverso: p.inverso?.trim() || p.rotulo?.trim() || 'ligado a' } : {}),
+    // o nome vai junto: a ligação continua legível mesmo se a relação guardada sumir
+    ...(porId.has(p.tipo) ? {} : { rotulo: p.rotulo?.trim() || 'ligado a', inverso: p.inverso?.trim() || p.rotulo?.trim() || 'ligado a' }),
     ...(p.campo ? { campo: p.campo } : {}),
     ...(p.mestre ? { mestre: true as const } : {}),
   };
   const mesma = (x: Relacao, alvo: string) => x.tipo === rel.tipo && x.para === alvo && x.rotulo === rel.rotulo && x.campo === rel.campo;
   const t = porId.get(p.tipo);
   if (origem.relacoes.some((x) => mesma(x, para))) return [];
-  if (t && t.de === t.inverso && destino.relacoes.some((x) => mesma(x, de))) return [];
+  if ((t ? t.de === t.inverso : p.tipo !== PROPRIA && rel.rotulo === rel.inverso) && destino.relacoes.some((x) => mesma(x, de))) return [];
   return [{ ...origem, relacoes: [...origem.relacoes, rel], editadaEm: agora }];
 }
 

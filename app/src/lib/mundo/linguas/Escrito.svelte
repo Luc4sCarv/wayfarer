@@ -1,22 +1,23 @@
 <script lang="ts">
   // Um texto escrito com as letras desenhadas (as que não foram desenhadas saem no alfabeto comum).
+  import { semMarca } from '../../lingua/alfabeto';
   import type { Traco } from '../../lingua/modelo';
-  import { caminhoDoTraco, letraDe } from './letras';
+  import { caminhoDoTraco, partirNasLetras } from './letras';
 
   let { texto, letras, tamanho = 28 }: { texto: string; letras: Record<string, Traco[]>; tamanho?: number } = $props();
   const palavras = $derived(texto.split(/\s+/).filter(Boolean));
 </script>
 
-<span class="escrito" style:font-size={`${tamanho}px`} aria-label={texto}>
+<span class="escrito" style:font-size={`${tamanho}px`} aria-label={semMarca(texto)}>
   {#each palavras as p, i (i)}
     <span class="palavra">
-      {#each [...p] as c, j (j)}
-        {@const tracos = letras[letraDe(c)]}
+      {#each partirNasLetras(p, letras) as c, j (j)}
+        {@const tracos = letras[c.forma]}
         {#if tracos?.length}
           <svg width="0.72em" height="1em" viewBox="14 0 72 100" aria-hidden="true">
             {#each tracos as t, k (k)}<path d={caminhoDoTraco(t)} />{/each}
           </svg>
-        {:else}<span aria-hidden="true">{c}</span>{/if}
+        {:else}<span aria-hidden="true">{c.texto}</span>{/if}
       {/each}
     </span>
   {/each}

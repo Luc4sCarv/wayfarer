@@ -13,21 +13,26 @@
 <script lang="ts">
   // A árvore genealógica: desenhada a partir das relações de família; acrescentar e tirar aqui muda as relações da
   // Biblioteca (com desfazer). Só personagens.
-  import { onDestroy, tick, untrack } from 'svelte';
-  import { Download, Lock, LockOpen, Maximize, Minus, Plus, X } from 'lucide-svelte';
+  import { onDestroy, tick, untrack, type Snippet } from 'svelte';
+  import { Download, Library, Lock, LockOpen, Maximize, Minus, Plus, X } from 'lucide-svelte';
   import { lerArquivoBiblioteca, mimeDeArquivo, urlBiblioteca } from '../../arquivos';
+  import BuscarDaBiblioteca from '../BuscarDaBiblioteca.svelte';
+  import { nomeDaImagem, type Achado } from '../coisas';
   import Escolher from '../Escolher.svelte';
   import { CARTAO, acrescentar, casaDe, corDaCasa, dispor, familias, visiveisDe, type Arvore, type Familias, type Lado, type TipoPar } from '../genealogia';
   import { CORES_ETIQUETA, novaEntrada, tipoPorId, type Entrada } from '../modelo';
   import type { Oficina } from '../oficina.svelte';
-  import { desligar, ehDeFamilia, type Ponta } from '../relacoes';
+  import { desligar, ehDeFamilia, ligarEntradas, opcoesDeRelacao, pedidoDaOpcao, type Ponta } from '../relacoes';
+  import FotoDoEvento from '../tempo/FotoDoEvento.svelte';
   import { escreverAno, type DataMundo } from '../tempo';
   import CampoData from '../tempo/CampoData.svelte';
   import { desenharArvore, lerCores, type Cartao } from './desenho';
   import QuadroDaArvore from './QuadroDaArvore.svelte';
 
-  let { oficina, onabrirentrada, onaviso }: {
+  let { oficina, vistas, onabrirentrada, onaviso }: {
     oficina: Oficina;
+    /** o botão que troca para a árvore de relações */
+    vistas?: Snippet;
     onabrirentrada: (id: string) => void;
     onaviso: (texto: string, desfaz?: boolean) => void;
   } = $props();
@@ -156,9 +161,11 @@
 
   // ---------- acrescentar ----------
   let menuMais = $state<{ id: string; x: number; y: number } | null>(null);
-  let add = $state<{ lado: Lado; de: string; adotivo: boolean; tipo: TipoPar; com: string; pais: string; casar: boolean; secreto: boolean; erro: string } | null>(null);
-  let nova = $state<{ nome: string } | null>(null);
-  const TITULO: Record<Lado, string> = { pai: 'Pai ou mãe de', filho: 'Filho ou filha de', par: 'Par de', irmao: 'Irmão ou irmã de' };
+  let add = $state<{ lado: Lado | 'parente'; parente: string; de: string; adotivo: boolean; tipo: TipoPar; com: string; pais: string; casar: boolean; secreto: boolean; erro: string } | null>(null);
+  let nova = $state<{ nome: string; imagem?: string } | null>(null);
+  /** os outros parentes: tudo o que é de família e não tem um botão próprio */
+  const PARENTESCOS = opcoesDeRelacao().filter((o) => o.familia && !['pai', 'criacao', 'casado', 'ex-casado', 'noivo', 'irmao'].includes(o.valor.replace('!', '')));
+  const TITULO: Record<Lado | 'parente', string> = { parente: 'Outro parente de', pai: 'Pai ou mãe de', filho: 'Filho ou filha de', par: 'Par de', irmao: 'Irmão ou irmã de' };
   const paisDe = (id: string) => f.filiacoes.filter((x) => x.filho === id).map((x) => x.pai);
   const paresDe = (id: string) => {
     const peso = { casado: 0, noivo: 1, 'ex-casado': 2 };
@@ -169,12 +176,12 @@
     ...paresDe(id).map((p) => p.id),
     ...f.filiacoes.filter((x) => x.pai === id).flatMap((x) => paisDe(x.filho)).filter((p) => p !== id),
   ])];
-  function iniciar(lado: Lado, de: string) {
+  function iniciar(lado: Lado | 'parente', de: string) {
     menuMais = null;
     nova = null;
     marcado = de;
     const par = paresDe(de)[0];
-    add = { lado, de, adotivo: false, tipo: 'casado', com: par && par.tipo !== 'ex-casado' ? par.id : '', pais: '', casar: true, secreto: false, erro: '' };
+    add = { lado, parente: 'avo', de, adotivo: false, tipo: 'casado', com: par && par.tipo !== 'ex-casado' ? par.id : '', pais: '', casar: true, secreto: false, erro: '' };
     guardar();
   }
   /** o outro pai que já existe, quando se acrescenta o segundo */
@@ -186,7 +193,7 @@
   const fora = $derived.by(() => {
     if (!add) return new Set<string>();
     const { lado, de } = add;
-    const ja = lado === 'pai' ? paisDe(de)
+    const ja = lado === 'parente' ? [] : lado === 'pai' ? paisDe(de)
       : lado === 'filho' ? f.filiacoes.filter((x) => x.pai === de).map((x) => x.filho)
       : lado === 'par' ? paresDe(de).map((p) => p.id)
       : f.irmaos.flatMap((x) => (x.a === de ? [x.b] : x.b === de ? [x.a] : []));
@@ -198,7 +205,10 @@
     const mapa = new Map(oficina.entradas);
     if (criada) mapa.set(criada.id, criada);
     const meus = paisDe(a.de);
-    const r = acrescentar(mapa, {
+    // escolhido na biblioteca, pode não ser personagem
+    const naArvore = mapa.get(quem)?.tipo === 'personagem';
+    const ligadas = a.lado === 'parente' && naArvore ? ligarEntradas(mapa, quem, a.de, { ...pedidoDaOpcao(a.parente), mestre: a.secreto }) : [];
+    const r = a.lado === 'parente' ? { mudam: ligadas, erro: !naArvore ? 'A árvore de família é só de personagens. Para o resto, use a aba “Relações”.' : ligadas.length ? undefined : `${mapa.get(quem)!.nome} já estava ligado assim.` } : acrescentar(mapa, {
       lado: a.lado, de: a.de, quem, adotivo: a.adotivo, par: a.tipo, secreto: a.secreto,
       pais: a.lado === 'filho' ? (a.com && a.com !== quem ? [a.com] : []) : a.lado === 'irmao' && meus.length ? (a.pais ? [a.pais] : meus) : undefined,
     });
@@ -226,15 +236,24 @@
       quadro?.centrar(quem, false);
     });
   }
-  const criar = (nome: string) => {
+  const criar = (nome: string, imagem?: string) => {
     const pasta = add ? (oficina.entradas.get(add.de)?.pasta ?? null) : null;
-    const e = novaEntrada(nome, 'personagem', pasta);
+    const e = { ...novaEntrada(nome, 'personagem', pasta), ...(imagem ? { imagem } : {}) };
     aplicar(e.id, e);
   };
+  let buscando = $state(false);
+  const naoGente = $derived(new Set([...oficina.vivas.filter((e) => e.tipo !== 'personagem').map((e) => `entrada:${e.id}`), ...[...fora].map((id) => `entrada:${id}`)]));
+  /** da biblioteca: um personagem, ou uma imagem que vira o retrato de alguém novo */
+  function achou([c]: Achado[]) {
+    buscando = false;
+    if (add) return void (c.tipo === 'imagem' ? criar(nomeDaImagem(c.caminho), c.caminho) : c.tipo === 'entrada' && aplicar(c.id));
+    if (c.tipo === 'imagem') return void (nova = { nome: nova?.nome.trim() || nomeDaImagem(c.caminho), imagem: c.caminho });
+    if (c.tipo === 'entrada') void verFamilia(c.id);
+  }
   function confirmarNova(ev: Event) {
     ev.preventDefault();
     if (!nova?.nome.trim()) return;
-    const e = novaEntrada(nova.nome, 'personagem');
+    const e = { ...novaEntrada(nova.nome, 'personagem'), ...(nova.imagem ? { imagem: nova.imagem } : {}) };
     oficina.fazer({ entradas: [e] });
     void verFamilia(e.id);
   }
@@ -317,6 +336,7 @@
 
 <div class="genealogia" bind:this={tela}>
   <div class="topo-gen">
+    {@render vistas?.()}
     <Escolher entradas={personagens} rotulo="Ver a família de" dica="Ver a família de…" {tipoNome} onescolher={(id) => verFamilia(id)} />
     {#if foco}
       <span class="mu-chip"><span class="nome">{nomeDe(foco)}</span><button type="button" class="x" aria-label="Ver todas as famílias" title="Ver todas as famílias" onclick={() => verFamilia(null)}><X size={11} /></button></span>
@@ -355,8 +375,8 @@
       {/if}
       {#if menuMais}
         <div class="menu-mais menu" role="menu" aria-label={`Acrescentar a ${nomeDe(menuMais.id)}`} style:left={`${menuMais.x + 10}px`} style:top={`${menuMais.y}px`}>
-          {#each [['pai', 'Pai ou mãe'], ['filho', 'Filho ou filha'], ['par', 'Par'], ['irmao', 'Irmão ou irmã']] as [lado, nome] (lado)}
-            <button type="button" role="menuitem" onclick={() => iniciar(lado as Lado, menuMais!.id)}>{nome}</button>
+          {#each [['pai', 'Pai ou mãe'], ['filho', 'Filho ou filha'], ['par', 'Par'], ['irmao', 'Irmão ou irmã'], ['parente', 'Outro parente']] as [lado, nome] (lado)}
+            <button type="button" role="menuitem" onclick={() => iniciar(lado as Lado | 'parente', menuMais!.id)}>{nome}</button>
           {/each}
         </div>
       {/if}
@@ -367,6 +387,8 @@
         <form class="bloco" aria-label="Nova pessoa" onsubmit={confirmarNova}>
           <h3>Nova pessoa</h3>
           <input type="text" maxlength="120" aria-label="Nome da pessoa" placeholder="Nome do personagem" use:focar bind:value={nova.nome} />
+          <FotoDoEvento titulo="Retrato" imagem={nova.imagem} onmudar={(c) => (nova!.imagem = c)} />
+          <button type="button" class="mu-b mini" onclick={() => (buscando = true)}><Library size={12} /> Buscar da biblioteca</button>
           <div class="botoes">
             <button type="button" class="mu-b mini" onclick={() => (nova = null)}>Cancelar</button>
             <button type="submit" class="mu-b mini pri" disabled={!nova.nome.trim()}>Criar</button>
@@ -376,7 +398,11 @@
         {@const meus = paisDe(add.de)}
         <div class="bloco" role="group" aria-label={`${TITULO[add.lado]} ${nomeDe(add.de)}`}>
           <h3>{TITULO[add.lado]} {nomeDe(add.de)}</h3>
-          {#if add.lado === 'par'}
+          {#if add.lado === 'parente'}
+            <label class="campo"><span class="mu-rotulo">Quem entra é</span>
+              <select aria-label="Parentesco" bind:value={add.parente}>{#each PARENTESCOS as o (o.valor)}<option value={o.valor}>{o.rotulo} {nomeDe(add.de)}</option>{/each}</select>
+            </label>
+          {:else if add.lado === 'par'}
             <label class="campo"><span class="mu-rotulo">São</span>
               <select aria-label="Tipo de par" bind:value={add.tipo}>
                 <option value="casado">casados</option>
@@ -411,7 +437,8 @@
           <label class="marca"><input type="checkbox" bind:checked={add.secreto} /> Só o mestre sabe</label>
           <div class="campo">
             <span class="mu-rotulo">Quem</span>
-            <Escolher entradas={personagens} {fora} rotulo="Quem" dica="Nome do personagem" {tipoNome} onescolher={(id) => aplicar(id)} oncriar={criar} />
+            <Escolher entradas={personagens} {fora} rotulo="Quem" dica="Nome do personagem" {tipoNome} onescolher={(id) => aplicar(id)} oncriar={(n) => criar(n)} />
+            <button type="button" class="mu-b mini buscar" onclick={() => (buscando = true)}><Library size={12} /> Buscar da biblioteca</button>
           </div>
           {#if add.erro}<p class="falha" role="alert">{add.erro}</p>{/if}
           <div class="botoes"><button type="button" class="mu-b mini" onclick={() => (add = null)}>Cancelar</button></div>
@@ -419,10 +446,10 @@
       {:else if sel}
         <div class="bloco" class:secreto={sel.soMestre} role="group" aria-label={`Pessoa ${sel.nome}`}>
           <div class="titulo">
-            {#if sel.imagem && urlBiblioteca(sel.imagem)}<img src={urlBiblioteca(sel.imagem)} alt="" />{/if}
             <h3>{#if sel.soMestre}<Lock size={13} aria-label="(secreto)" /> {/if}{sel.nome}</h3>
             <button type="button" class="mu-b ico mini solto" aria-label="Fechar o painel" onclick={() => selecionar(null)}><X size={13} /></button>
           </div>
+          <FotoDoEvento titulo={`Retrato de ${sel.nome}`} imagem={sel.imagem} onmudar={(imagem) => oficina.mudarEntrada(sel.id, { imagem })} />
           <div class="botoes">
             <button type="button" class="mu-b mini pri" onclick={() => onabrirentrada(sel.id)}>Abrir a entrada</button>
             {#if foco !== sel.id}<button type="button" class="mu-b mini" onclick={() => verFamilia(sel.id)}>Ver a família</button>{/if}
@@ -434,6 +461,7 @@
             <button type="button" class="mu-b mini" onclick={() => iniciar('filho', sel.id)}><Plus size={12} /> Filho</button>
             <button type="button" class="mu-b mini" onclick={() => iniciar('par', sel.id)}><Plus size={12} /> Par</button>
             <button type="button" class="mu-b mini" onclick={() => iniciar('irmao', sel.id)}><Plus size={12} /> Irmão</button>
+            <button type="button" class="mu-b mini" onclick={() => iniciar('parente', sel.id)}><Plus size={12} /> Outro parente</button>
           </div>
         </div>
         {#if lacos.length}
@@ -485,6 +513,7 @@
     </aside>
   </div>
 </div>
+{#if buscando}<BuscarDaBiblioteca {oficina} aceita={['entrada']} fora={naoGente} confirmar={add ? 'Pôr na árvore' : 'Ver a família'} onescolher={achou} onfechar={() => (buscando = false)} />{/if}
 
 <style>
   .genealogia { display: flex; flex-direction: column; height: 100%; min-height: 0; }
@@ -510,7 +539,7 @@
   p { margin: 0; }
   .titulo { display: flex; align-items: center; gap: 8px; }
   .titulo h3 { flex: 1; min-width: 0; }
-  .titulo img { width: 40px; height: 40px; flex: none; object-fit: cover; border-radius: var(--raio-p); }
+  .buscar { margin-top: 5px; align-self: flex-start; }
   .botoes { display: flex; flex-wrap: wrap; gap: 6px; }
   .campo { display: flex; flex-direction: column; gap: 2px; }
   .campo select { width: 100%; }

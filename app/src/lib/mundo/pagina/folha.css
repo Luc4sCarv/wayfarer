@@ -1,0 +1,55 @@
+/* O texto (livro e documento) e a folha de um documento. Vale na tela e dentro do PNG: nada aqui depende de outra folha de estilo. */
+.mu-corpo p { margin: 0 0 0.55em; }
+/* a numeração recomeça depois de qualquer parágrafo que não seja item numerado */
+.mu-corpo p:not([data-t='ol']) { counter-reset: list-item; }
+.mu-corpo p[data-t='ul'], .mu-corpo p[data-t='ol'] { display: list-item; margin: 0 0 0.15em 26px; }
+.mu-corpo p[data-t='ul'] { list-style: disc; }
+.mu-corpo p[data-t='ol'] { list-style: decimal; }
+.mu-corpo p[data-t='h1'] { margin-top: 0.8em; font-size: 24px; font-weight: 500; }
+.mu-corpo p[data-t='h2'] { margin-top: 0.6em; font-size: 20px; font-weight: 500; }
+.mu-corpo p[data-t='h3'] { margin-top: 0.5em; font-size: 18px; font-weight: 600; }
+.mu-corpo p[data-t='img'] { position: relative; margin: 0; line-height: 0; user-select: none; cursor: move; }
+.mu-corpo p[data-modo='esq'] { float: left; }
+.mu-corpo p[data-modo='dir'] { float: right; }
+.mu-corpo p[data-modo='meio'] { clear: both; }
+.mu-corpo p[data-modo='atras'], .mu-corpo p[data-modo='frente'] { height: 0; }
+.mu-corpo p[data-modo='atras'] .mu-caixa { z-index: -1; }
+.mu-corpo .pino { display: none; }
+.mu-corpo p[data-modo='atras'] .pino { display: block; position: absolute; z-index: 3; left: 0; top: 0; width: 13px; height: 13px; border: 2px solid var(--sage); border-radius: 50%; background: var(--bg); cursor: pointer; opacity: 0.75; }
+.mu-corpo p[data-modo='frente'] { z-index: 2; }
+.mu-corpo .mu-caixa { position: relative; display: block; }
+.mu-corpo p[data-modo='atras'] .mu-caixa, .mu-corpo p[data-modo='frente'] .mu-caixa { position: absolute; left: 0; top: 0; }
+.mu-corpo .mu-caixa img { position: absolute; left: 50%; top: 50%; height: auto; max-width: none; }
+.mu-corpo .mu-falta .mu-caixa { min-height: 60px; border: 1px dashed var(--borda); }
+.mu-corpo p[data-t='img'].mu-falta .mu-caixa::after { content: 'imagem não encontrada'; display: block; padding: 20px 8px; font-size: 12px; line-height: 1.4; text-align: center; color: var(--muted); }
+.mu-corpo p[data-mestre] { border-radius: var(--raio-p); background: color-mix(in srgb, var(--aviso) 11%, transparent); outline: 1px dashed var(--aviso); outline-offset: 2px; }
+.mu-corpo p:not([data-mestre]) + p[data-mestre]:not([data-t='img'])::before, .mu-corpo p[data-mestre]:first-child:not([data-t='img'])::before { content: 'Só do mestre'; display: block; font-family: var(--sans, sans-serif); font-size: 10.5px; font-weight: 600; line-height: 1.6; color: var(--aviso); user-select: none; }
+.mu-corpo p[data-letras]::after { content: ''; display: block; height: var(--escrita-h); margin-top: 4px; background: currentColor; -webkit-mask: var(--escrita) left top / var(--escrita-w) var(--escrita-h) no-repeat; mask: var(--escrita) left top / var(--escrita-w) var(--escrita-h) no-repeat; }
+.mu-corpo .mu-mencao { color: var(--sage); }
+/* a primeira letra gigante, com o texto ao lado */
+.mu-corpo p[data-letra]::first-letter { initial-letter: var(--letra); margin-right: 0.08em; font-family: var(--letra-fonte, inherit); color: var(--letra-cor, inherit); }
+
+.wf-folha { --serif: 'Lora', Georgia, serif; --sans: 'Inter', system-ui, sans-serif; --muted: currentColor; --borda: currentColor; --aviso: #a8641b; --raio-p: 6px; --sage: inherit; position: relative; box-sizing: border-box; isolation: isolate; transform-origin: 0 0; font-family: var(--serif); line-height: 1.5; font-weight: 400; text-align: left; }
+.wf-folha * { box-sizing: border-box; }
+.wf-papel { position: absolute; inset: 0; }
+.wf-papel svg { display: block; overflow: visible; }
+.wf-moldura { position: absolute; mask-size: 100% 100%; mask-repeat: no-repeat; }
+.wf-folha .mu-corpo { position: relative; z-index: 2; width: 100%; max-width: none; margin: 0; padding: var(--wf-t) var(--wf-m) var(--wf-m); min-height: var(--wf-h); font-family: inherit; font-size: inherit; line-height: inherit; white-space: pre-wrap; overflow-wrap: anywhere; outline: none !important; }
+.wf-folha .mu-corpo .mu-mencao { color: inherit; }
+.wf-folha .mu-corpo p[data-t='h1'] { font-size: 2em; line-height: 1.15; margin: 0 0 0.35em; }
+.wf-folha .mu-corpo p[data-t='h2'] { font-size: 1.45em; line-height: 1.2; margin: 0.2em 0 0.4em; }
+.wf-folha .mu-corpo p[data-t='h3'] { font-size: 1.12em; margin: 0.4em 0 0.3em; }
+.wf-folha .wf-colunas .mu-corpo { column-count: var(--wf-col); column-gap: 7mm; }
+.wf-colunas p[data-t='h1'], .wf-colunas p[data-t='h2'] { column-span: all; }
+/* em papel pautado cada linha do texto cai numa linha do papel */
+.wf-folha .wf-pautada .mu-corpo p:not([data-t='img']) { margin-top: 0; margin-bottom: 0; line-height: var(--wf-l); }
+.wf-peca { position: absolute; translate: -50% -50%; }
+.wf-peca img { display: block; width: 100%; }
+.wf-traco { display: block; width: 100%; mask-size: 100% 100%; mask-repeat: no-repeat; }
+.wf-solto { min-height: 1em; line-height: 1.25; white-space: pre-wrap; overflow-wrap: break-word; outline: none !important; cursor: inherit; }
+.wf-ef-sombra { text-shadow: 0.05em 0.07em 0.09em rgba(0, 0, 0, 0.45); }
+.wf-ef-relevo { text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55), 0 -1px 0 rgba(0, 0, 0, 0.45); opacity: 0.85; }
+.wf-ef-contorno { -webkit-text-stroke: 0.045em currentColor; -webkit-text-fill-color: transparent; }
+.wf-ef-brilho { text-shadow: 0 0 0.18em currentColor, 0 0 0.6em currentColor; }
+.wf-ef-carimbo { padding: 0.12em 0.4em; border: 0.09em double currentColor; border-width: 0.16em; border-radius: 0.18em; text-align: center; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.82; }
+.wf-falta { min-height: 30px; border: 1px dashed currentColor; opacity: 0.5; }

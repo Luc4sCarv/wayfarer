@@ -14,7 +14,7 @@
 </script>
 
 <label class="entrada">Em português
-  <textarea aria-label="Frase em português" rows="2" maxlength="600" placeholder="Ex.: os lobos não viram a lua" bind:value={texto}></textarea>
+  <textarea aria-label="Frase em português" rows="2" maxlength="600" placeholder="Ex.: quem é você? a minha espada está na casa de João" bind:value={texto}></textarea>
 </label>
 {#if pecas.length}
   <div class="saida" aria-label="Tradução">
@@ -23,7 +23,7 @@
   </div>
   <ul class="pecas" aria-label="Palavra por palavra">
     {#each pecas as p, i (i)}
-      <li class:falta={p.falta}><b>{p.falta ? '?' : p.palavra}</b><span>{p.portugues}</span>{#if p.marcas.length}<small>{p.marcas.join(', ')}</small>{/if}</li>
+      <li class:falta={p.falta} class:solta={p.solta}><b>{p.falta ? '?' : p.palavra}</b><span>{p.portugues}</span>{#if p.marcas.length}<small>{p.marcas.join(', ')}</small>{/if}</li>
     {/each}
   </ul>
   {#if t.faltam.length}
@@ -36,7 +36,7 @@
     </div>
   {/if}
 {:else}
-  <p class="mu-vazio">Escreva uma frase simples. Artigos (o, a, um) somem; plural, passado, futuro e “não” usam as regras da língua.</p>
+  <p class="mu-vazio">Escreva uma frase simples. Artigos (o, a, um) somem; plural, passado, futuro e “não” usam as regras da língua; nomes de gente e de lugar ficam como estão.</p>
 {/if}
 
 <style>
@@ -47,6 +47,7 @@
   .pecas { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
   .pecas li { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 10px; border: 1px solid var(--borda); border-radius: var(--raio-p); }
   .pecas li.falta { border-style: dashed; border-color: var(--erro); }
+  .pecas li.solta { border-color: transparent; }
   .pecas b { font-family: var(--serif); font-weight: 500; font-size: 17px; }
   .pecas span, .pecas small { color: var(--muted); font-size: 12px; }
   .faltam { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }

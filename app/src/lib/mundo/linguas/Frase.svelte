@@ -1,7 +1,7 @@
 <script lang="ts">
   // A ordem da frase: três cartões (Sujeito, Verbo, Objeto) que se arrastam, com um exemplo.
   import { ChevronLeft, ChevronRight, GripVertical } from 'lucide-svelte';
-  import { fraseExemplo, ordemDe, type Lingua } from '../../lingua/modelo';
+  import { adjetivoDe, fraseExemplo, ordemDe, palavraAtual, type Lingua } from '../../lingua/modelo';
   import type { Ordem } from '../../lingua/inspiracoes';
 
   let { l, mudar }: { l: Lingua; mudar: (n: Lingua, chave?: string) => void } = $props();
@@ -10,6 +10,8 @@
   type Papel = keyof typeof NOMES;
   const ordem = $derived([...ordemDe(l)] as Papel[]);
   const frase = $derived(fraseExemplo(l));
+  const lado = $derived(adjetivoDe(l));
+  const pedraGrande = $derived([palavraAtual(l, 'pedra', 'substantivo'), palavraAtual(l, 'grande', 'adjetivo')]);
 
   function por(papel: Papel, lugar: number) {
     const n = ordem.filter((p) => p !== papel);
@@ -53,6 +55,15 @@
     {#each frase as f (f.papel)}<span><b>{f.palavra}</b><small>{f.portugues}</small></span>{/each}
   </p>
 </div>
+<div class="adjetivo">
+  <label>O adjetivo vem
+    <select aria-label="Lugar do adjetivo" value={lado} onchange={(e) => mudar({ ...l, adjetivo: e.currentTarget.value as 'antes' | 'depois' })}>
+      <option value="depois">depois: pedra grande</option>
+      <option value="antes">antes: grande pedra</option>
+    </select>
+  </label>
+  <b aria-label="Exemplo do adjetivo">{(lado === 'depois' ? pedraGrande : [...pedraGrande].reverse()).join(' ')}</b>
+</div>
 
 <style>
   .ordem { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
@@ -66,5 +77,8 @@
   .pt { margin: 0; color: var(--muted); font-size: 13px; }
   .frase { display: flex; flex-wrap: wrap; gap: 18px; margin: 0; }
   .frase span { display: flex; flex-direction: column; align-items: center; }
+  .adjetivo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; font-size: 13px; }
+  .adjetivo label { display: flex; align-items: center; gap: 8px; }
+  .adjetivo b { font-family: var(--serif); font-weight: 500; font-size: 19px; }
   .frase b { font-family: var(--serif); font-weight: 500; font-size: 24px; }
 </style>

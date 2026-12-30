@@ -3,13 +3,16 @@
 // tamanho, e a importação sempre cria um mundo novo.
 import { nomeUnico } from '../arquivos';
 import type { Disco } from './disco';
+import type { CoisaNoQuadro } from '../diario/modelo';
 import { ErroLeitura, deJson, idValido, lerCalendario, lerEntrada, lerMundo, lerMural, novoId, objeto, paraJson, type Entrada, type Mundo, type Mural, lerGrafo, type LugaresGrafo } from './modelo';
 import { imagensDoMapa, lerMapa, semSegredos, trocarImagensDoMapa, type Mapa } from './mapa';
 import { temNevoa } from './nevoa';
 import { caminhos, listarMundos, type MundoCarregado } from './mundos';
 import type { Calendario } from './tempo';
 import { lerLingua, type Lingua } from '../lingua/modelo';
-import { capitulosVivos, lerCapitulo, lerLivro, livroSemSegredos, semMestreNoTexto, type Livro, type TextoCapitulo } from './livro';
+import { capitulosVivos, documentoSecreto, imagensDoLivro, trocarImagensDoLivro, lerCapitulo, lerLivro, livroSemSegredos, semMestreNoTexto, type Livro, type TextoCapitulo } from './livro';
+
+import { imagensDoTexto, trocarImagensDoTexto } from './texto';
 
 export const FORMATO = 'wayfarer-mundo';
 export const VERSAO_PACOTE = 1;
@@ -51,18 +54,20 @@ export function tipoDaImagem(b: Uint8Array): 'png' | 'jpg' | 'gif' | 'webp' | nu
 }
 
 /** As imagens que o mundo usa. */
-export function imagensDe(meta: Mundo, entradas: Iterable<Entrada>, murais: Iterable<Mural>, mapas: Iterable<Mapa> = []): string[] {
+export function imagensDe(meta: Mundo, entradas: Iterable<Entrada>, murais: Iterable<Mural>, mapas: Iterable<Mapa> = [], textos: Iterable<TextoCapitulo> = [], livros: Iterable<Livro> = []): string[] {
   const r = new Set<string>();
   if (meta.capa) r.add(meta.capa);
   for (const i of meta.icones ?? []) r.add(i.imagem);
   for (const e of entradas) if (e.imagem) r.add(e.imagem);
   for (const m of murais) for (const n of m.nos) if (n.img) r.add(n.img);
   for (const m of mapas) for (const c of imagensDoMapa(m)) r.add(c);
+  for (const t of textos) for (const c of imagensDoTexto(t.texto)) r.add(c);
+  for (const l of livros) for (const c of imagensDoLivro(l)) r.add(c);
   return [...r];
 }
 
 /** Troca (ou tira) cada caminho de imagem do mundo. */
-export function trocarImagens(meta: Mundo, entradas: Entrada[], murais: Mural[], para: (c: string) => string | null, mapas: Mapa[] = []) {
+export function trocarImagens(meta: Mundo, entradas: Entrada[], murais: Mural[], para: (c: string) => string | null, mapas: Mapa[] = [], textos: TextoCapitulo[] = [], livros: Livro[] = []) {
   const troca = <T extends object>(o: T, k: keyof T): T => {
     const atual = o[k] as string | undefined;
     if (!atual) return o;
@@ -89,6 +94,11 @@ export function trocarImagens(meta: Mundo, entradas: Entrada[], murais: Mural[],
       return nos.some((n, i) => n !== m.nos[i]) ? { ...m, nos } : m;
     }),
     mapas: mapas.map((m) => trocarImagensDoMapa(m, para)),
+    livros: livros.map((l) => trocarImagensDoLivro(l, para)),
+    textos: textos.map((t) => {
+      const texto = trocarImagensDoTexto(t.texto, para);
+      return texto === t.texto ? t : { ...t, texto };
+    }),
   };
 }
 
@@ -106,6 +116,11 @@ function semCartoesDe(m: Mural, ids: ReadonlySet<string>): Mural {
     ligacoes: m.ligacoes.filter((l) => !fora.has(l.a) && !fora.has(l.b)),
   };
 }
+/** Tira os cartões que mostram um mapa, texto, língua... que não vai junto (e as setas deles). */
+function semCoisasFora(m: Mural, vai: (c: CoisaNoQuadro) => boolean): Mural {
+  const fora = new Set(m.nos.filter((n) => n.coisa && !vai(n.coisa)).map((n) => n.id));
+  return fora.size ? { ...m, nos: m.nos.filter((n) => !fora.has(n.id)), ligacoes: m.ligacoes.filter((l) => !fora.has(l.a) && !fora.has(l.b)) } : m;
+}
 const semMarcadoresDe = (m: Mapa, ids: ReadonlySet<string>): Mapa => (ids.size ? { ...m, itens: m.itens.filter((i) => !(i.tipo === 'marcador' && i.entrada && ids.has(i.entrada))) } : m);
 
 export interface Exportado {
@@ -121,12 +136,24 @@ export type CobrirImagem = (bytes: Uint8Array, mapa: Mapa) => Promise<Uint8Array
 export async function exportarMundo(m: MundoCarregado, lerImagem: (caminho: string) => Promise<Uint8Array>, semMestre = false, cobrirImagem?: CobrirImagem): Promise<Exportado> {
   // sem segredos, as entradas só do mestre (eventos secretos) não vão, nem o que aponta para elas
   const secretas = new Set(semMestre ? [...m.entradas.values()].filter((e) => e.soMestre).map((e) => e.id) : []);
-  const entradas = [...m.entradas.values()].filter((e) => !e.apagadaEm && !secretas.has(e.id)).map((e) => (semMestre ? { ...e, mestre: '', relacoes: e.relacoes.filter((r) => !r.mestre && !secretas.has(r.para)) } : e));
-  const murais = [...m.murais.values()].filter((x) => !x.apagadoEm).map((x) => (secretas.size ? semCartoesDe(x, secretas) : x));
+  let entradas = [...m.entradas.values()].filter((e) => !e.apagadaEm && !secretas.has(e.id)).map((e) => (semMestre ? { ...e, mestre: '', relacoes: e.relacoes.filter((r) => !r.mestre && !secretas.has(r.para)) } : e));
+  let murais = [...m.murais.values()].filter((x) => !x.apagadoEm).map((x) => (secretas.size ? semCartoesDe(x, secretas) : x));
   // sem segredos: saem as camadas do mestre, com tudo o que está nelas (e as imagens usadas só ali não vão junto)
   const mapas = [...m.mapas.values()].filter((x) => !x.apagadoEm).map((x) => (semMestre ? semMarcadoresDe(semSegredos(x), secretas) : x));
   const linguas = [...m.linguas.values()].filter((x) => !x.apagadaEm && !(semMestre && x.soMestre));
-  const livros = [...m.livros.values()].filter((x) => !x.apagadoEm).map((x) => (semMestre ? livroSemSegredos(x, m.textos) : { ...x, capitulos: capitulosVivos(x) }));
+  const livros = [...m.livros.values()].filter((x) => !x.apagadoEm && !(semMestre && documentoSecreto(x, m.textos))).map((x) => (semMestre ? livroSemSegredos(x, m.textos) : { ...x, capitulos: capitulosVivos(x) }));
+  if (semMestre) {
+    // um cartão não pode contar que existe um mapa, texto ou língua que ficou
+    const vao = new Set([...mapas, ...linguas, ...livros, ...murais].map((x) => x.id));
+    const vai = (c: { tipo: string; id: string }) => c.tipo === 'visao' || vao.has(c.id);
+    murais = murais.map((x) => semCoisasFora(x, vai));
+    entradas = entradas.map((e) => {
+      if (!e.coisas || e.coisas.every(vai)) return e;
+      const { coisas, ...resto } = e;
+      const ficam = coisas.filter(vai);
+      return ficam.length ? { ...resto, coisas: ficam } : resto;
+    });
+  }
   // só o texto dos capítulos que vão; para um amigo, sem os trechos do mestre
   const textos = livros.flatMap((l) => l.capitulos.flatMap((c) => {
     const t = m.textos.get(c.id);
@@ -156,7 +183,7 @@ export async function exportarMundo(m: MundoCarregado, lerImagem: (caminho: stri
     // a mesma imagem num mapa sem névoa é pública lá; só a citada fora dos mapas troca junto
     for (const c of new Set(mapas.flatMap(imagensDoMapa))) trocas.delete(c);
   }
-  const fora = trocarImagens(carimbo, entradas, murais, (c) => (trocas.has(c) ? trocas.get(c)! : c));
+  const fora = trocarImagens(carimbo, entradas, murais, (c) => (trocas.has(c) ? trocas.get(c)! : c), [], textos, livros);
   const meta = fora.meta;
   const ler = async (c: string) => cobertas.get(c) ?? lerImagem(c);
   // "Meus ícones": para um amigo, só os que aparecem na parte pública de algum mapa
@@ -164,9 +191,16 @@ export async function exportarMundo(m: MundoCarregado, lerImagem: (caminho: stri
     const usados = new Set(mapas.flatMap(imagensDoMapa));
     meta.icones = meta.icones.filter((i) => usados.has(i.imagem));
   }
+  if (semMestre) {
+    // o nome de uma relação guardada (ou de uma árvore) também pode ser um segredo: só vai o que se vê no que vai
+    const usadas = new Set(entradas.flatMap((e) => e.relacoes.map((r) => r.tipo)));
+    const foram = new Set(entradas.map((e) => e.id));
+    if (meta.relacoes) meta.relacoes = meta.relacoes.filter((r) => usadas.has(r.id));
+    if (meta.arvores) meta.arvores = meta.arvores.filter((a) => foram.has(a.raiz)).map((a) => ({ ...a, fora: a.fora.filter((t) => !t.startsWith('propria:') && !t.startsWith('r-') || usadas.has(t)), abertos: a.abertos.filter((x) => foram.has(x)), fechados: a.fechados.filter((x) => foram.has(x)), lugares: Object.fromEntries(Object.entries(a.lugares).filter(([k]) => foram.has(k))) }));
+  }
   const imagens: ImagemDoPacote[] = [];
   let faltaram = semImagem;
-  for (const caminho of imagensDe(meta, fora.entradas, fora.murais, mapas)) {
+  for (const caminho of imagensDe(meta, fora.entradas, fora.murais, mapas, fora.textos, fora.livros)) {
     try {
       const bytes = await ler(caminho);
       if (bytes.length > LIMITES.imagem || !tipoDaImagem(bytes)) throw new Error('fora do limite');
@@ -178,7 +212,7 @@ export async function exportarMundo(m: MundoCarregado, lerImagem: (caminho: stri
   // onde os pontos do grafo foram arrastados (só das entradas que vão)
   const vao = new Set(entradas.map((e) => e.id));
   const grafo = { lugares: Object.fromEntries(Object.entries(m.grafo?.lugares ?? {}).filter(([k]) => vao.has(k))) };
-  const texto = JSON.stringify({ formato: FORMATO, versao: VERSAO_PACOTE, mundo: meta, entradas: fora.entradas, murais: fora.murais, mapas, linguas, livros, textos, calendario: m.calendario, grafo, imagens });
+  const texto = JSON.stringify({ formato: FORMATO, versao: VERSAO_PACOTE, mundo: meta, entradas: fora.entradas, murais: fora.murais, mapas, linguas, livros: fora.livros, textos: fora.textos, calendario: m.calendario, grafo, imagens });
   if (texto.length > LIMITES.arquivo) throw new ErroLeitura('O mundo passa de 150 MB com as imagens. Use imagens menores.');
   return { texto, faltaram };
 }
@@ -267,15 +301,15 @@ export async function importarMundo(d: Disco, bruto: string, salvarImagem: (past
   const trocas = new Map<string, string>();
   for (const i of p.imagens) trocas.set(i.caminho, await salvarImagem(pasta, i.nome, i.bytes));
   // caminho que não veio com imagem nenhuma é descartado: nada aponta para fora do que acabou de ser gravado
-  const r = trocarImagens({ ...p.meta, id, nome }, p.entradas, p.murais, (c) => trocas.get(c) ?? null, p.mapas);
+  const r = trocarImagens({ ...p.meta, id, nome }, p.entradas, p.murais, (c) => trocas.get(c) ?? null, p.mapas, p.textos, p.livros);
   delete r.meta.apagadoEm;
   try {
     for (const e of r.entradas) await d.gravar(caminhos.entrada(id, e.id), paraJson(e));
     for (const m of r.murais) await d.gravar(caminhos.mural(id, m.id), paraJson(m));
     for (const m of r.mapas) await d.gravar(caminhos.mapa(id, m.id), JSON.stringify(m));
     for (const l of p.linguas) await d.gravar(caminhos.lingua(id, l.id), JSON.stringify(l));
-    for (const l of p.livros) await d.gravar(caminhos.livro(id, l.id), paraJson(l));
-    for (const t of p.textos) await d.gravar(caminhos.texto(id, t.id), JSON.stringify(t));
+    for (const l of r.livros) await d.gravar(caminhos.livro(id, l.id), paraJson(l));
+    for (const t of r.textos) await d.gravar(caminhos.texto(id, t.id), JSON.stringify(t));
     if (p.calendario) await d.gravar(caminhos.calendario(id), paraJson(p.calendario));
     if (p.grafo && Object.keys(p.grafo.lugares).length) await d.gravar(caminhos.grafo(id), paraJson(p.grafo));
     await d.gravar(caminhos.mundo(id), paraJson(r.meta));

@@ -14,6 +14,8 @@ export interface Enviado {
   mime: string;
   /** quem recebeu (o nome fica para a lista quando a pessoa está fora) */
   para: { id: string; nome: string }[];
+  /** documento do Mundos entregue: mundo/documento */
+  doc?: string;
 }
 export interface Liberado { id: string; nome: string }
 
@@ -39,7 +41,7 @@ export function enviadosDeJson(v: unknown): Enviado[] {
     const marca = texto(o.marca, 64);
     if (!idOk(o.id) || !mime || caminho.includes('..') || !/^[0-9a-f]{64}$/.test(marca)) return [];
     const bytes = typeof o.bytes === 'number' && o.bytes >= 0 ? o.bytes : 0;
-    return [{ id: o.id, caminho, marca, bytes, nome: texto(o.nome, 80), mime, para: pessoas(o.para) }];
+    return [{ id: o.id, caminho, marca, bytes, nome: texto(o.nome, 80), mime, para: pessoas(o.para), ...(typeof o.doc === 'string' && o.doc ? { doc: texto(o.doc, 140) } : {}) }];
   });
 }
 

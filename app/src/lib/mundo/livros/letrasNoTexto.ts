@@ -1,6 +1,6 @@
 // Um parágrafo escrito nas letras de uma língua: um desenho (SVG) mostrado embaixo dele, na cor do texto.
 import type { Traco } from '../../lingua/modelo';
-import { caminhoDoTraco, letraDe } from '../linguas/letras';
+import { caminhoDoTraco, partirNasLetras } from '../linguas/letras';
 
 const ALTO = 30;
 const LARGO = ALTO * 0.72;
@@ -12,20 +12,21 @@ export function escritaEmSvg(texto: string, letras: Record<string, Traco[]>, lar
   let y = 0;
   let desenho = '';
   for (const palavra of texto.split(/\s+/).filter(Boolean)) {
-    const tam = [...palavra].length * LARGO;
+    const sons = partirNasLetras(palavra, letras);
+    const tam = sons.length * LARGO;
     if (x && x + tam > largura) {
       x = 0;
       y += ALTO * 1.25;
     }
-    for (const c of palavra) {
+    for (const c of sons) {
       // palavra maior que a linha quebra no meio
       if (x + LARGO > largura && x) {
         x = 0;
         y += ALTO * 1.25;
       }
-      const tracos = letras[letraDe(c)];
+      const tracos = letras[c.forma];
       if (tracos?.length) desenho += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${ALTO / 100}) translate(-14 0)" fill="none" stroke="#000" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">${tracos.map((t) => `<path d="${caminhoDoTraco(t)}"/>`).join('')}</g>`;
-      else desenho += `<text x="${(x + LARGO / 2).toFixed(1)}" y="${(y + ALTO * 0.78).toFixed(1)}" font-family="serif" font-size="${ALTO * 0.85}" text-anchor="middle">${escapar(c)}</text>`;
+      else desenho += `<text x="${(x + LARGO / 2).toFixed(1)}" y="${(y + ALTO * 0.78).toFixed(1)}" font-family="serif" font-size="${ALTO * 0.85}" text-anchor="middle">${escapar(c.texto)}</text>`;
       x += LARGO;
     }
     x += ESPACO;

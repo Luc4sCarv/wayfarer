@@ -29,7 +29,7 @@
   import type { Pagina } from './paginas';
   import type { VistaMapa } from './mapa';
   import { iconeDaCondicao } from './condicoesIcones';
-  import { BARRAS_MOLDURA, BARRAS_PADRAO, MOLDURA_ESCALA, urlMoldura } from './moldurasSvg';
+  import { MOLDURA_ESCALA, barrasDaMoldura, urlMoldura } from './moldurasSvg';
   import type { MolduraId } from '../regras/molduras';
   import { CAMADAS_TOKEN, ehToken, escalaDaCategoria, fracaoBarra, ordemDeDesenho, type Retangulo, type Token } from './tokens';
   import { ehRecorte, type Recorte } from './recortes';
@@ -99,11 +99,12 @@
     return [o.videoWidth ?? o.width ?? 0, o.videoHeight ?? o.height ?? 0];
   };
 
-  function imagemDe(url: string, uso: 'token' | 'mapa' = 'token'): CanvasImageSource | null {
+  function imagemDe(url: string, uso: 'token' | 'mapa' = 'token', fixar = false): CanvasImageSource | null {
     const c = cache.get(url);
     if (c !== undefined) {
       if (!(c && c.complete && c.naturalWidth > 0)) return null;
-      const limite = limiteDaImagem($configMesa.resolucao, uso);
+      // moldura: um desenho (SVG com filtros) que o navegador refaria a cada quadro; fica pintada uma vez só
+      const limite = fixar ? Math.min(limiteDaImagem($configMesa.resolucao, uso) ?? 479, 479) : limiteDaImagem($configMesa.resolucao, uso);
       if (limite === null) return c;
       const chave = uso === 'token' ? url : `mapa|${url}`;
       let r = reduzidas.get(chave);
@@ -173,7 +174,7 @@
     }
     // moldura (ou a borda colorida); uma marca no "norte" do token mostra para onde ele está virado
     const moldura = molduraDe(t);
-    const desenho = moldura ? imagemDe(urlMoldura(moldura, t.forma)) : null;
+    const desenho = moldura ? imagemDe(urlMoldura(moldura, t.forma), 'token', true) : null;
     if (desenho) ctx.drawImage(desenho, -r * MOLDURA_ESCALA, -r * MOLDURA_ESCALA, s * MOLDURA_ESCALA, s * MOLDURA_ESCALA);
     // com moldura, a borda só aparece no tracejado (camada Mestre, origem do arrasto)
     if (!desenho || estilo.tracejado) {
@@ -231,7 +232,7 @@
     ctx.textBaseline = 'middle';
     // barras de PV e PM acima do token (altura fixa na tela), no estilo da moldura
     const moldura = molduraDe(t);
-    const estiloBarra = moldura ? BARRAS_MOLDURA[moldura] : BARRAS_PADRAO;
+    const estiloBarra = barrasDaMoldura(moldura);
     let topo = y - r * fora(t) - 3 / z;
     const barras = barrasEscondidas ? [] : [t.barras.pm ? ['pm', t.barras.pm] : null, t.barras.pv ? ['pv', t.barras.pv] : null].filter(Boolean) as ['pm' | 'pv', { v: number; max: number }][];
     for (const [k, b] of barras.reverse()) {

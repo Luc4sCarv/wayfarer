@@ -75,7 +75,7 @@ function ataqueDeJson(v: unknown): AtaqueAmeaca | null {
   // ameaça gerada de ficha antes da 0.2 guardou crítico vazio nas armas sem crítico; no livro só a rede é assim
   const critico = txt(v.critico, 12) || (/^rede$/i.test(nome) ? '–' : '');
   const tipoDano = tiposDeTexto(txt(v.tipoDano, 60)).join(', ');
-  const extra = ehObj(v.extra) ? danoExtra(v.extra.fixo, v.extra.dados) : undefined;
+  const extra = ehObj(v.extra) ? danoExtra(v.extra.fixo, v.extra.dados, v.extra.tipoDados) : undefined;
   const pericia = txt(v.pericia, 60).trim();
   const x = { nome, bonus, dano, critico, ...(extra ? { extra } : {}), ...(pericia ? { pericia } : {}) };
   return { ...x, texto: textoDoAtaque(x), ...(tipoDano ? { tipoDano } : {}) };

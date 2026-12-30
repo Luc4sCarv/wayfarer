@@ -1,15 +1,9 @@
-// As letras desenhadas: que letras a língua usa e como um traço vira desenho.
-import type { Lingua, Traco } from '../../lingua/modelo';
+// As letras desenhadas: como um texto se parte nelas e como um traço vira desenho.
+import { partir, type Pedaco } from '../../lingua/alfabeto';
+import type { Traco } from '../../lingua/modelo';
 
-/** a letra que um caractere usa: maiúscula e minúscula são a mesma */
-export const letraDe = (c: string) => c.toLocaleLowerCase('pt');
-
-/** As letras que aparecem nas palavras da língua, na ordem do alfabeto. */
-export function letrasUsadas(l: Pick<Lingua, 'palavras' | 'letras'>, extra = ''): string[] {
-  const r = new Set<string>(Object.keys(l.letras));
-  for (const t of [...l.palavras.map((p) => p.palavra), extra]) for (const c of letraDe(t.normalize('NFC'))) if (/[\p{L}'ʻ]/u.test(c)) r.add(c);
-  return [...r].sort((a, b) => a.localeCompare(b, 'pt'));
-}
+/** O texto partido nos sons que têm desenho ("sh" é um só); o que não tem sai como está. */
+export const partirNasLetras = (palavra: string, letras: Record<string, Traco[]>): Pedaco[] => partir(palavra, (f) => !!letras[f]?.length);
 
 export function caminhoDoTraco(t: Traco): string {
   if (t.length < 2) return '';

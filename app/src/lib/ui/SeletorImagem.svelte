@@ -3,7 +3,9 @@
   // Montado uma vez em main.ts; quem precisa de uma imagem chama `escolherImagem()` (lib/seletorImagem.ts).
   import { onMount, tick } from 'svelte';
   import { fade, scale } from 'svelte/transition';
-  import { ChevronDown, ChevronRight, Folder, FolderOpen, ImagePlus, Monitor, Search, X } from 'lucide-svelte';
+  import { ChevronDown, ChevronRight, Crop, Folder, FolderOpen, ImagePlus, Monitor, Search, WandSparkles, X } from 'lucide-svelte';
+  import { daParaFiltrar, filtrarImagem } from '../filtro/filtro';
+  import { recortarImagem } from '../recorte/recorte';
   import { dur } from '../anim';
   import { arquivosDisponivel, urlBiblioteca } from '../arquivos';
   import { acharNo, buscarItens, lerTudo, nomeDaPasta, pastaPai, raizDe, separarCaminho, trilha, type Item, type NoPasta } from '../biblioteca';
@@ -89,6 +91,19 @@
     pedido = null;
     arrastandoSO = false;
     p.resolver(caminho);
+  }
+  /** a imagem filtrada é um arquivo novo: aparece na pasta Filtros, já escolhida */
+  const filtrar = () => trocarPor(filtrarImagem);
+  /** o recorte também: pasta Recortes */
+  const recortar = () => trocarPor(recortarImagem);
+  async function trocarPor(como: (caminho: string) => Promise<string | null>) {
+    const nova = await como(selecionado);
+    if (!nova) return;
+    await recarregar();
+    selecionado = nova;
+    irPara(separarCaminho(nova).pasta);
+    await tick();
+    caixa?.focus();
   }
   const salvar = () => selecionado && fechar(selecionado);
 
@@ -180,7 +195,8 @@
   const BORDAS: Borda[] = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
 
   function teclas(e: KeyboardEvent) {
-    if (!pedido) return;
+    // com os filtros ou o recorte por cima, as teclas são deles
+    if (!pedido || document.querySelector('.filtro, .recorte')) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -282,6 +298,7 @@
 
       <footer>
         <span class="escolha" title={selecionado}>{selecionado ? separarCaminho(selecionado).nome : 'Nenhuma imagem escolhida'}</span>
+        {#if selecionado && daParaFiltrar(selecionado)}<button type="button" class="sec filtrar" onclick={() => void filtrar()}><WandSparkles size={14} /> Filtros</button><button type="button" class="sec recortar" onclick={() => void recortar()}><Crop size={14} /> Recortar</button>{/if}
         <button type="button" class="sec cancelar" onclick={() => fechar(null)}>Cancelar</button>
         <button type="button" class="pri salvar" disabled={!selecionado} onclick={salvar}>Salvar</button>
       </footer>

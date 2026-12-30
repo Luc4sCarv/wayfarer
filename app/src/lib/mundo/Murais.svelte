@@ -6,7 +6,10 @@
   import { LIMITES_CANVAS, doCanvas } from '../diario/canvas';
   import { MODELOS, doModelo } from '../diario/fluxo';
   import { buscarDiarios, novoDiario, type Diario, type Vinculo } from '../diario/modelo';
-  import type { MundoDoQuadro } from '../diario/mundoDoQuadro';
+  import type { AchadoNoQuadro, MundoDoQuadro } from '../diario/mundoDoQuadro';
+  import BuscarDaBiblioteca from './BuscarDaBiblioteca.svelte';
+  import { acharCoisa, type Coisa } from './coisas';
+  import Previa from './Previa.svelte';
   import { gravador } from './disco';
   import { CORES_ETIQUETA, agoraIso, muralDe, novaEntrada, tipoPorId } from './modelo';
   import type { Oficina } from './oficina.svelte';
@@ -14,8 +17,9 @@
   import { textoPlano } from './texto';
 
   type Nomeado = { id: string; nome: string };
-  let { oficina, fluxo = false, personagens, campanhas, erroSalvar, aberto, onabrir, onaviso, onabrirentrada }: {
+  let { oficina, fluxo = false, personagens, campanhas, erroSalvar, aberto, onabrir, onaviso, onabrirentrada, onabrircoisa }: {
     oficina: Oficina;
+    onabrircoisa: (c: Pick<Coisa, 'tipo' | 'id'>) => void;
     /** a aba Fluxograma (a mesma tela, com formas, modelos e conectores) */
     fluxo?: boolean;
     onabrirentrada: (id: string) => void;
@@ -34,7 +38,18 @@
   const um = $derived(fluxo ? 'fluxograma' : 'mural');
 
   // ---------- o que o quadro precisa saber do mundo ----------
+  let responder = $state.raw<((l: AchadoNoQuadro[]) => void) | null>(null);
+  function achou(l: AchadoNoQuadro[]) {
+    responder?.(l);
+    responder = null;
+  }
   const mundo: MundoDoQuadro = {
+    buscar: () => new Promise((ok) => { responder?.([]); responder = ok; }),
+    coisa(c) {
+      const x = acharCoisa(oficina, c.tipo, c.id);
+      return x && { nome: x.nome, sub: x.sub };
+    },
+    abrirCoisa: (c) => onabrircoisa(c),
     entrada(id) {
       const e = oficina.entradas.get(id);
       if (!e || e.apagadaEm) return null;
@@ -53,6 +68,10 @@
       return oficina.vivas.map((e) => ({ id: e.id, nome: e.nome, tipo: e.tipo, tipoNome: tipoPorId(oficina.meta, e.tipo).nome }));
     },
     relacoes: (a, b) => (oficina.relacoes.get(a) ?? []).filter((p) => p.outro.id === b).map((p) => p.rotulo),
+    get relacoesSalvas() {
+      return oficina.meta.relacoes;
+    },
+    guardarRelacao: (r) => oficina.guardarRelacao(r),
     relacionar(a, b, p) {
       const mudadas = ligarEntradas(oficina.entradas, a, b, p);
       if (!mudadas.length) return false;
@@ -202,8 +221,13 @@
 {:else}
   <!-- um quadro por mural: seleção, desfazer e vista começam do zero ao trocar -->
   {#key d.id}
-    <Quadro {d} diarios={murais} {personagens} {campanhas} {erroSalvar} {voltaPara} {gravar} {salvar} bind:arrastando onvoltar={voltar} onabrirnota={abrirNota} {criarDiario} {mundo} recemCriado={recemCriado === d.id} />
+    <Quadro {d} diarios={murais} {personagens} {campanhas} {erroSalvar} {voltaPara} {gravar} {salvar} bind:arrastando onvoltar={voltar} onabrirnota={abrirNota} {criarDiario} {mundo} recemCriado={recemCriado === d.id}>
+      {#snippet previa(c, l, a)}<Previa {oficina} coisa={c} {l} {a} />{/snippet}
+    </Quadro>
   {/key}
+  {#if responder}
+    <BuscarDaBiblioteca {oficina} varios confirmar="Pôr no mural" fora={new Set([`mural:${d.id}`])} onescolher={achou} onfechar={() => achou([])} />
+  {/if}
 {/if}
 
 <style>

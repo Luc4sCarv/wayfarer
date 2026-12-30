@@ -100,7 +100,7 @@ export const ATAQUE_OCULTO = 'Ataque oculto';
 function ataqueNeutro(a: AtaqueDeclarado): AtaqueDeclarado {
   const r = a.rolagem;
   const d20 = r.ameaca ? 20 : 10;
-  return { chave: 'oculto', arma: ATAQUE_OCULTO, dano: '', critico: '', tipos: a.tipos, qualidades: a.qualidades, rolagem: { d20, bonus: 0, total: d20, margem: 20, mult: 2, ameaca: r.ameaca, danoNormal: r.danoNormal, danoCritico: r.danoCritico, detalhe: '' } };
+  return { chave: 'oculto', arma: ATAQUE_OCULTO, dano: '', critico: '', tipos: a.tipos, qualidades: a.qualidades, rolagem: { d20, bonus: 0, total: d20, margem: 20, mult: 2, ameaca: r.ameaca, danoNormal: r.danoNormal, danoCritico: r.danoCritico, detalhe: '', ...(r.parte ? { parte: r.parte } : {}) } };
 }
 
 export type Efeito =
@@ -143,7 +143,7 @@ export function livroDeJson(texto: string | null): LivroCombate {
 /** Mesmo atacante + mesma arma + mesmos modificadores. */
 export function chaveAutomatico(p: Pick<PedidoAtaque, 'atacanteId' | 'ataque'>): string {
   const a = p.ataque;
-  return JSON.stringify([p.atacanteId, a.chave, a.rolagem.bonus, a.dano, a.critico, a.tipos, a.qualidades]);
+  return JSON.stringify([p.atacanteId, a.chave, a.rolagem.bonus, a.dano, a.critico, a.tipos, a.qualidades, ...(a.rolagem.parte ? [a.rolagem.parte.tipo] : [])]);
 }
 
 const emAberto = (a: Acao) => a.estado === 'aguardando_mestre' || a.estado === 'aguardando_jogador' || a.desfazerPendente;

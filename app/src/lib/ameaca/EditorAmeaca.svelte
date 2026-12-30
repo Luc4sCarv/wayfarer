@@ -7,7 +7,7 @@
   import { normalizarAmeaca, type AmeacaMestre } from '../mesa/ameacas';
   import { catalogo } from '../conteudo';
   import { textoDoAtaque, type AtaqueAmeaca } from '../regras/ameaca';
-  import { dadosExtra, danoExtra } from '../dados';
+  import { dadosExtra, danoExtra, type TipoExtra } from '../dados';
 
   let { ameaca, onsalvar, onimagem }: { ameaca: AmeacaMestre; onsalvar: (a: AmeacaMestre) => void; onimagem?: (a: AmeacaMestre) => void } = $props();
   const a = $derived(ameaca);
@@ -41,7 +41,7 @@
       return;
     }
     dadosRuins = '';
-    mudarAtaque(a, lista, i, { extra: danoExtra(at.extra?.fixo, t) });
+    mudarAtaque(a, lista, i, { extra: danoExtra(at.extra?.fixo, t, at.extra?.tipoDados) });
   }
 
   /** linhas de perícia em que o nome é escrito à mão ("Outra…") */
@@ -129,8 +129,15 @@
           <button class="peq tira-atq" aria-label="Remover ataque" onclick={() => mudarDados(a, { [lista]: a.dados[lista].filter((_, k) => k !== i) })}><X size={12} /></button>
         </div>
         <div class="linha do-ataque">
-          <label title="Soma ao dano e não multiplica no crítico">Dano extra <input class="c" type="number" step="1" placeholder="0" value={at.extra?.fixo ?? ''} onchange={(e) => mudarAtaque(a, lista, i, { extra: danoExtra(e.currentTarget.value, at.extra?.dados) })} /></label>
-          <label title="Soma ao dano e não multiplica no crítico">Dados extra <input class="c" type="text" placeholder="2d6" value={at.extra?.dados ?? ''} onchange={(e) => mudarDadosExtra(a, lista, i, e.currentTarget)} /></label>
+          <span class="dados-extra">
+            <label title="Soma ao dano e não multiplica no crítico">Dados extra <input class="c" type="text" placeholder="2d6" value={at.extra?.dados ?? ''} onchange={(e) => mudarDadosExtra(a, lista, i, e.currentTarget)} /></label>
+            <select aria-label="Tipo dos dados extras" title={at.extra?.dados ? 'Tipo de dano só dos dados extras' : 'Escreva os dados extras para escolher o tipo deles'} disabled={!at.extra?.dados} value={at.extra?.tipoDados ?? ''} onchange={(e) => mudarAtaque(a, lista, i, { extra: danoExtra(at.extra?.fixo, at.extra?.dados, (e.currentTarget.value || undefined) as TipoExtra | undefined) })}>
+              <option value="">Mesmo tipo do ataque</option>
+              <option value="nenhum">Físico (sem tipo)</option>
+              {#each TIPOS_DANO as t (t)}<option value={t}>{NOME_TIPO_DANO[t]}</option>{/each}
+            </select>
+          </span>
+          <label title="Soma ao dano e não multiplica no crítico">Dano extra <input class="c" type="number" step="1" placeholder="0" value={at.extra?.fixo ?? ''} onchange={(e) => mudarAtaque(a, lista, i, { extra: danoExtra(e.currentTarget.value, at.extra?.dados, at.extra?.tipoDados) })} /></label>
           <label class="per">Perícia
             <select value={at.pericia ?? periciaDeCostume(lista)} onchange={(e) => mudarAtaque(a, lista, i, { pericia: e.currentTarget.value === periciaDeCostume(lista) ? undefined : e.currentTarget.value })}>
               {#if at.pericia && !nomesDePericia.includes(at.pericia)}<option value={at.pericia}>{at.pericia}</option>{/if}
@@ -185,6 +192,10 @@
   .do-ataque { gap: 4px 8px; margin-bottom: 4px; }
   .do-ataque label { flex-direction: row; align-items: center; gap: 4px; }
   .do-ataque .per { min-width: 0; }
+  /* o tipo não se separa dos dados extras */
+  .dados-extra { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+  .dados-extra label { flex: none; }
+  .linha .dados-extra select { flex: 0 1 auto; min-width: 0; }
   .pericia select { flex: 1; min-width: 0; }
   h5 { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; font-size: 11.5px; font-weight: 600; color: var(--muted); }
   .ruim { color: var(--aviso); }

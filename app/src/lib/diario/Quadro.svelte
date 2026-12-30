@@ -3,8 +3,8 @@
   // barra de criar embaixo, controles à direita e ações da seleção por cima dela.
   // A vista anda separada dos diários: arrastar e dar zoom mexem só no transform e na grade; o diário a recebe
   // quando o gesto acaba. Um desenho por quadro da tela.
-  import { onDestroy, onMount, tick } from 'svelte';
-  import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowLeft, BookUser, ChevronDown, ChevronUp, CircleQuestionMark, Copy, Download, ExternalLink, FileText, Group, Image as IconeImagem, Lightbulb, Link2, Link2Off, MapPin, Maximize, Minus, Network, Plus, Redo2, RotateCcw, Search, Settings, Spline, StickyNote, Trash2, Type, Undo2, User } from 'lucide-svelte';
+  import { onDestroy, onMount, tick, type Snippet } from 'svelte';
+  import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowLeft, BookUser, ChevronDown, ChevronUp, CircleQuestionMark, Copy, Download, ExternalLink, FileText, Group, Image as IconeImagem, Library, Lightbulb, Link2, Link2Off, MapPin, Maximize, Minus, Network, Plus, Redo2, RotateCcw, Search, Settings, Spline, StickyNote, Trash2, Type, Undo2, User } from 'lucide-svelte';
   import IconeTipo from '../mundo/IconeTipo.svelte';
   import FormRelacao from '../mundo/FormRelacao.svelte';
   import { paraCanvas } from './canvas';
@@ -20,16 +20,18 @@
     CATEGORIAS, FORMAS, MAX_LADO, MAX_PASSOS, ZOOM_MAX, ZOOM_MIN, agrupar, alinhar, apagar, buscarNos, categorizar, centrarEm,
     comOConteudo, deslocarLivre, distribuir, duplicar, enquadrar, ligar, maximoDe, mover, nomeDaSaida, nomearLigacao, novoNo,
     paraMundo, primeiraVista, tamanho, trocarNo, zoomEm,
-    type Alinhamento, type Categoria, type Diario, type Forma, type Lado, type NoDiario, type Quadro, type Vinculo, type Vista,
+    type Alinhamento, type Categoria, type CoisaNoQuadro, type Diario, type Forma, type Lado, type NoDiario, type Quadro, type Vinculo, type Vista,
   } from './modelo';
   import GradePontos from './GradePontos.svelte';
   import { LADOS, fatorDaRoda, inclinacao, ladoOposto, lerRoda, lugarDaBarra, meioDoLado, nosNaArea, pousarPeloLado, seta, setaSolta, type Aparelho, type Seta } from './quadro';
 
   type Nomeado = { id: string; nome: string };
-  type Tipo = 'texto' | 'nota' | 'imagem' | 'grupo' | 'entrada' | Forma;
+  type Tipo = 'biblioteca' | 'texto' | 'nota' | 'imagem' | 'grupo' | 'entrada' | Forma;
   type Ponto = { x: number; y: number };
 
-  let { d, diarios, personagens, campanhas, erroSalvar, voltaPara, gravar, salvar, arrastando = $bindable(false), onvoltar, onabrirnota, criarDiario, mundo, recemCriado = false }: {
+  let { d, diarios, personagens, campanhas, erroSalvar, voltaPara, gravar, salvar, arrastando = $bindable(false), onvoltar, onabrirnota, criarDiario, mundo, previa, recemCriado = false }: {
+    /** o pedacinho de um mapa, texto, língua... dentro do cartão (largura e altura em unidades do quadro) */
+    previa?: Snippet<[CoisaNoQuadro, number, number]>;
     d: Diario;
     diarios: Diario[];
     personagens: Nomeado[];
@@ -295,6 +297,10 @@
         linha = null;
         void editarNo(inserirLigado(emForma(forma, ligado.ponto), ligado));
       } else inserir(emForma(forma, ponto ?? centroVisivel()), true, !!ponto);
+    } else if (tipo === 'biblioteca') {
+      if (ligado) linha = { de: ligado.de, lado: ligado.lado, ...ligado.ponto };
+      await daBiblioteca(ponto, ligado);
+      linha = null;
     } else if (tipo === 'grupo') {
       inserir(novoNo('grupo', ponto ?? centroVisivel(), { w: 360, h: 260 }), true, true);
     } else if (tipo === 'entrada') {
@@ -336,6 +342,45 @@
   }
   const notaDe = (id: string) => diarios.find((x) => x.id === id);
 
+  // ---------- buscar da biblioteca ----------
+  const cartaoDaEntrada = (id: string, nome: string, centro: Ponto) => {
+    const c = mundo?.entrada(id);
+    return novoNo('texto', centro, { entrada: id, texto: nome, w: 250, h: c?.imagem ? 260 : c?.resumo || c?.etiquetas.length ? 150 : 96 });
+  };
+  /** põe no quadro tudo o que foi escolhido, um do lado do outro, num passo só de desfazer */
+  async function daBiblioteca(ponto?: Ponto, ligado?: Ligado) {
+    const achados = (await mundo?.buscar()) ?? [];
+    if (!achados.length || !quadroEl) return;
+    const centro = ligado?.ponto ?? ponto ?? centroVisivel();
+    const novos: NoDiario[] = [];
+    // em volta do lugar escolhido, em fileiras de até quatro
+    const colunas = Math.min(4, achados.length);
+    const fileiras = Math.ceil(achados.length / colunas);
+    for (const [i, x] of achados.entries()) {
+      const em = { x: centro.x + ((i % colunas) - (colunas - 1) / 2) * 280, y: centro.y + (Math.floor(i / colunas) - (fileiras - 1) / 2) * 240 };
+      novos.push(
+        x.tipo === 'imagem' ? await cartaoDeImagem(x.caminho, em)
+        : x.tipo === 'entrada' ? cartaoDaEntrada(x.id, x.nome, em)
+        : x.tipo === 'mural' ? cartaoDeNota(x.id, x.nome, em)
+        : novoNo('texto', em, { coisa: { tipo: x.tipo, id: x.id }, texto: x.nome, w: 260, h: x.tipo === 'documento' ? 320 : 200 }),
+      );
+    }
+    if (!quadroEl) return;
+    if (ligado && novos.length === 1) return void inserirLigado(novos[0], ligado);
+    const nos = [...d.nos];
+    const postos = novos.map((n, i) => {
+      const p = ponto && novos.length === 1 ? n : deslocarLivre(nos.filter((q) => q.tipo !== 'grupo'), n);
+      nos.push(p);
+      return p.id;
+    });
+    fazer({ nos, ligacoes: d.ligacoes });
+    selecao = new Set(postos);
+    quadroEl.focus({ preventScroll: true });
+    // vários de uma vez podem não caber na tela
+    const v = medida();
+    if (postos.length > 1 && nos.filter((n) => selecao.has(n.id)).some((n) => { const x = n.x * d.vista.z + d.vista.x, y = n.y * d.vista.z + d.vista.y; return x < 0 || y < 0 || x + n.w * d.vista.z > v.width - 60 || y + n.h * d.vista.z > v.height - 60; })) verTudo();
+  }
+
   // ---------- entradas ----------
   /** escolher uma entrada: para um cartão novo, ou (`apontar`) para uma forma que já existe */
   let escolha = $state.raw<{ ponto?: Ponto; ligado?: Ligado; apontar?: string; onde: Ponto } | null>(null);
@@ -356,8 +401,7 @@
     if (e.apontar) fazer(trocarNo(quadroAtual(), e.apontar, { entrada: id }));
     else {
       const centro = e.ligado?.ponto ?? e.ponto ?? centroVisivel();
-      const c = mundo?.entrada(id);
-      const no = fluxo ? emForma('passo', centro, { texto: nome, entrada: id }) : novoNo('texto', centro, { entrada: id, texto: nome, w: 250, h: c?.imagem ? 260 : c?.resumo || c?.etiquetas.length ? 150 : 96 });
+      const no = fluxo ? emForma('passo', centro, { texto: nome, entrada: id }) : cartaoDaEntrada(id, nome, centro);
       if (e.ligado) inserirLigado(no, e.ligado);
       else inserir(no, false, !!e.ponto);
     }
@@ -435,6 +479,10 @@
     if (n.ref) {
       const x = notaDe(n.ref);
       return { titulo: x?.titulo ?? 'Nota que não existe mais', texto: x ? resumoDaNota(x) : '' };
+    }
+    if (n.coisa) {
+      const c = mundo?.coisa(n.coisa);
+      return { titulo: c?.nome ?? n.texto, sub: c?.sub ?? 'Não existe mais', texto: '' };
     }
     if (n.forma) return { texto: n.texto, sub: cartaoDe(n)?.nome };
     return { texto: n.texto, imagem: n.img ? urlBiblioteca(n.img) || undefined : undefined };
@@ -536,6 +584,7 @@
     const n = porId.get(id);
     if (n?.ref) { if (notaDe(n.ref)) onabrirnota(n.ref); }
     else if (n && ehEntrada(n)) { if (cartaoDe(n)) mundo!.abrir(n.entrada!); }
+    else if (n?.coisa) { if (mundo?.coisa(n.coisa)) mundo.abrirCoisa(n.coisa); }
     else void editarNo(id);
   }
 
@@ -562,6 +611,7 @@
 
   // ---------- criar arrastando da barra ----------
   const barraDeCriar: [Tipo, string][] = $derived([
+    ...(mundo && !fluxo ? [['biblioteca', 'Buscar da biblioteca'] as [Tipo, string]] : []),
     ...(fluxo ? FORMAS.map((f): [Tipo, string] => [f.id, f.nome]) : [['texto', 'Novo cartão'] as [Tipo, string]]),
     ...(mundo ? [['entrada', 'Entrada'] as [Tipo, string]] : []),
     ...(fluxo ? [] : [['nota', 'Outro mural'] as [Tipo, string], ['imagem', 'Imagem'] as [Tipo, string]]),
@@ -951,7 +1001,8 @@
 <svelte:window onkeydown={tecla} onkeyup={soltouTecla} onblur={() => (espaco = false)} onpaste={colou} onpagehide={guardarOQueFalta} onpointerdown={apertouFora} />
 
 {#snippet icone(tipo: Tipo, t: number)}
-  {#if tipo === 'texto'}<StickyNote size={t} />
+  {#if tipo === 'biblioteca'}<Library size={t} />
+  {:else if tipo === 'texto'}<StickyNote size={t} />
   {:else if tipo === 'nota'}<FileText size={t} />
   {:else if tipo === 'imagem'}<IconeImagem size={t} />
   {:else if tipo === 'entrada'}<BookUser size={t} />
@@ -1013,7 +1064,7 @@
         </svg>
         {#each ordenados as n (n.id)}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
-          <div class="dj-no {n.forma ? `forma f-${n.forma}` : n.entrada ? 'entrada' : n.ref ? 'nota' : n.tipo}{n.cat ? ` cat-${n.cat}` : ''}" class:sel={selecao.has(n.id)} class:achado={achadoIds.has(n.id)} class:atual={atual?.id === n.id} class:apagada={achados.length > 0 && !achadoIds.has(n.id)} data-no={n.id} tabindex="0" role="group"
+          <div class="dj-no {n.forma ? `forma f-${n.forma}` : n.entrada ? 'entrada' : n.ref || n.coisa ? 'nota' : n.tipo}{n.cat ? ` cat-${n.cat}` : ''}" class:sel={selecao.has(n.id)} class:achado={achadoIds.has(n.id)} class:atual={atual?.id === n.id} class:apagada={achados.length > 0 && !achadoIds.has(n.id)} data-no={n.id} tabindex="0" role="group"
             aria-label={(n.cat ? `${nomeCat(n.cat)}: ` : '') + (n.tipo === 'grupo' ? `Grupo ${n.texto}` : n.ref ? `Nota ${notaDe(n.ref)?.titulo ?? 'que não existe mais'}` : (ehEntrada(n) ? (cartaoDe(n)?.nome ?? n.texto) : n.texto.slice(0, 60)) || (n.forma ? FORMAS.find((f) => f.id === n.forma)!.nome : n.tipo === 'imagem' ? 'Imagem' : 'Cartão vazio'))}
             onfocus={(e) => { if (e.currentTarget.matches(':focus-visible')) focouPeloTeclado(n); }}
             style:left={`${n.x}px`} style:top={`${n.y}px`} style:width={`${n.w}px`} style:height={`${n.h}px`}>
@@ -1068,6 +1119,13 @@
                 {#if x}<button type="button" class="dj-nota-abrir" aria-label={`Abrir a nota ${x.titulo}`} title="Abrir a nota (duplo clique)" onclick={() => onabrirnota(x.id)}><ExternalLink size={13} /></button>{/if}
               </div>
               {#if x}<div class="dj-nota-corpo">{resumoDaNota(x)}</div>{/if}
+            {:else if n.coisa}
+              {@const x = mundo?.coisa(n.coisa)}
+              <div class="dj-nota-cab"><Library size={14} /><strong>{x?.nome ?? n.texto}</strong>
+                {#if x}<button type="button" class="dj-nota-abrir" aria-label={`Abrir ${x.nome}`} title={`${x.sub} (duplo clique abre)`} onclick={() => mundo?.abrirCoisa(n.coisa!)}><ExternalLink size={13} /></button>{/if}
+              </div>
+              {#if x}<div class="dj-coisa">{@render previa?.(n.coisa, n.w - 2, Math.max(20, n.h - 40))}</div>
+              {:else}<div class="dj-nota-corpo">Não existe mais (ou está na lixeira).</div>{/if}
             {:else}
               {#if n.tipo === 'imagem'}
                 {@const url = n.img ? urlBiblioteca(n.img) : ''}
@@ -1201,6 +1259,7 @@
           <button type="button" onclick={() => void criar('imagem', undefined, undefined, oferta!)}><IconeImagem size={15} /> Imagem</button>
         {/if}
         {#if mundo}<button type="button" onclick={() => void criar('entrada', undefined, oferta!.onde, oferta!)}><BookUser size={15} /> Entrada</button>{/if}
+        {#if mundo && !fluxo}<button type="button" onclick={() => void criar('biblioteca', undefined, undefined, oferta!)}><Library size={15} /> Da biblioteca…</button>{/if}
       </div>
     {/if}
     {#if escolha}
@@ -1222,7 +1281,7 @@
       {@const p = perguntar}
       <div class="dj-flutua dj-painel dj-escolher-nota dj-relacao" role="group" aria-label="Gravar a relação" style={preso(p.onde, 300, 230)}>
         <p>Gravar isto como relação na Biblioteca?</p>
-        <FormRelacao de={cartaoDe(p.a)?.nome ?? p.a.texto} para={cartaoDe(p.b)?.nome ?? p.b.texto} confirmar="Gravar relação" cancelar="Só a seta"
+        <FormRelacao de={cartaoDe(p.a)?.nome ?? p.a.texto} para={cartaoDe(p.b)?.nome ?? p.b.texto} meus={mundo?.relacoesSalvas} onguardar={mundo?.guardarRelacao} confirmar="Gravar relação" cancelar="Só a seta"
           onligar={(x) => { if (!mundo!.relacionar(p.a.entrada!, p.b.entrada!, x)) erro = 'As duas já têm essa relação.'; perguntar = null; quadroEl?.focus({ preventScroll: true }); }}
           oncancelar={() => { perguntar = null; quadroEl?.focus({ preventScroll: true }); }} />
       </div>
@@ -1322,6 +1381,7 @@
   .dj-nota-cab strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dj-nota-abrir { flex: none; width: 24px; height: 22px; padding: 0; border: 0; background: none; }
   .dj-nota-corpo { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 10px; font-size: 12.5px; line-height: 1.45; color: var(--texto-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .dj-coisa { flex: 1; min-height: 0; overflow: hidden; }
 
   /* alças: área de pegar maior que o desenho, sempre do mesmo tamanho na tela */
   .dj-porta { position: absolute; width: calc(18px / var(--z)); height: calc(18px / var(--z)); cursor: crosshair; }

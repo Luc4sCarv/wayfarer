@@ -10,7 +10,8 @@ export interface EstadoLateral {
   recolhida: boolean;
 }
 
-export const lateralPadrao = (): EstadoLateral => ({ largura: LARGURA_PADRAO, recolhida: false });
+/** começa pequena: só os ícones */
+export const lateralPadrao = (): EstadoLateral => ({ largura: LARGURA_PADRAO, recolhida: true });
 
 export const larguraEfetiva = (e: EstadoLateral) => (e.recolhida ? LARGURA_MIN : e.largura);
 
@@ -23,6 +24,7 @@ export function aplicarArraste(e: EstadoLateral, pedida: number): EstadoLateral 
 export const alternarLateral = (e: EstadoLateral): EstadoLateral => ({ ...e, recolhida: !e.recolhida });
 
 export function lateralDeJson(txt: string | null): EstadoLateral {
+  if (!txt) return lateralPadrao();
   try {
     const v = JSON.parse(txt ?? '');
     const largura = Number.isFinite(v?.largura) ? Math.min(LARGURA_MAX, Math.max(LIMIAR, Math.round(v.largura))) : LARGURA_PADRAO;

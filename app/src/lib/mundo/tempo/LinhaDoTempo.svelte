@@ -2,6 +2,7 @@
   // A linha do tempo, desenhada num canvas para aguentar mil eventos em PC fraco: a roda aproxima no ponteiro, arrastar
   // anda, a régua de cima cria período. Os nomes são espalhados em linhas para não se amontoarem.
   import { onMount, untrack } from 'svelte';
+  import type { CoisaLigada } from '../modelo';
   import { arrumar, dataEm, deAbsoluto, diasNoAno, escreverAno, escreverData, faixaDe, GERAL, intervaloDoQuando, precisaoPara, tracos, type Arrumado, type Calendario, type Posto, type Quando } from '../tempo';
 
   export interface Evento {
@@ -9,6 +10,9 @@
     nome: string;
     quando: Quando;
     secreto: boolean;
+    imagem?: string;
+    /** o mapa, texto... que está junto (a primeira coisa) */
+    coisa?: CoisaLigada;
   }
   /** onde a pessoa estava olhando: o dia no meio e os pixels por dia */
   export interface Vista {

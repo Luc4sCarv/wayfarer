@@ -9,8 +9,9 @@
 //   calendario.json       o calendário do mundo (formato em tempo.ts); sem ele vale o calendário pronto
 // Todo arquivo leva `versao`; campo que esta versão não conhece é preservado. Arquivo fora do formato não é lido
 // nem regravado (a tela lista como "não abriu" e ele fica como está no disco).
-import { lerDiarios, novoId, type Diario } from '../diario/modelo';
+import { lerDiarios, novoId, type CoisaNoQuadro, type Diario } from '../diario/modelo';
 import type { Calendario, DataMundo, Lua, Marco, Mes, Quando } from './tempo';
+import { lerEstilos, type Estilo } from './pagina/estilos';
 
 export { novoId };
 export const VERSAO = 1;
@@ -71,6 +72,8 @@ export interface Mundo {
   nome: string;
   /** caminho na galeria */
   capa?: string;
+  /** o livro na estante: cor do couro e símbolo (estante/capas.ts) */
+  livro?: LivroDoMundo;
   criadoEm: string;
   editadoEm: string;
   apagadoEm?: string;
@@ -82,7 +85,47 @@ export interface Mundo {
   ultimo?: { tipo: 'entrada' | 'mural' | 'mapa' | 'lingua' | 'capitulo' | 'tempo' | 'genealogia'; id: string };
   /** "Meus ícones" do mapa: imagens da Galeria */
   icones?: MeuIcone[];
+  /** estilos de texto criados (ou prontos que foram mudados) */
+  estilos?: Estilo[];
+  /** relações criadas pela pessoa e guardadas para usar de novo */
+  relacoes?: RelacaoSalva[];
+  /** árvores de relações guardadas */
+  arvores?: ArvoreSalva[];
 }
+
+export interface LivroDoMundo {
+  cor: number;
+  emblema: string;
+}
+
+export const TRACOS_DE_RELACAO = [['cheia', 'Linha cheia'], ['tracejada', 'Tracejada'], ['pontilhada', 'Pontilhada']] as const;
+export type TracoDeRelacao = (typeof TRACOS_DE_RELACAO)[number][0];
+export interface RelacaoSalva {
+  id: string;
+  /** "X <de> Y" */
+  de: string;
+  /** "Y <inverso> X" (igual a `de` = vale para os dois lados) */
+  inverso: string;
+  /** índice em CORES_ETIQUETA */
+  cor: number;
+  traco: TracoDeRelacao;
+}
+/** Como uma árvore de relações se mostra. Quem está nela sai das relações das entradas. */
+export interface ArvoreSalva {
+  id: string;
+  nome: string;
+  raiz: string;
+  /** até quantos laços do centro */
+  passos: number;
+  /** tipos de relação que não aparecem */
+  fora: string[];
+  /** abertos além dos passos, e fechados antes deles */
+  abertos: string[];
+  fechados: string[];
+  /** quanto cada cartão foi arrastado do lugar */
+  lugares: Record<string, [number, number]>;
+}
+export const LIMITES_RELACOES = { salvas: 100, arvores: 60, nome: 60 } as const;
 
 export interface MeuIcone {
   id: string;
@@ -127,10 +170,17 @@ export interface Entrada {
   vida?: { nascimento?: DataMundo; morte?: DataMundo };
   /** a entrada inteira é só do mestre: não vai no mundo dado a um amigo */
   soMestre?: true;
+  /** mapas, textos, murais... que estão junto dela */
+  coisas?: CoisaLigada[];
   criadaEm: string;
   editadaEm: string;
   apagadaEm?: string;
 }
+export interface CoisaLigada {
+  tipo: 'mural' | CoisaNoQuadro['tipo'];
+  id: string;
+}
+const COISAS_LIGADAS: readonly string[] = ['mural', 'mapa', 'fluxo', 'texto', 'documento', 'lingua', 'visao'] satisfies CoisaLigada['tipo'][];
 
 export type Mural = Diario & { versao: number; apagadoEm?: string };
 
@@ -198,6 +248,7 @@ export function lerMundo(bruto: string, id: string): Mundo {
     id,
     nome: o.nome as string,
     capa: opc(o.capa, 'capa'),
+    livro: lerLivroDoMundo(o.livro),
     criadoEm: str(o.criadoEm, 'data'),
     editadoEm: str(o.editadoEm, 'data'),
     apagadoEm: opc(o.apagadoEm, 'data'),
@@ -215,7 +266,24 @@ export function lerMundo(bruto: string, id: string): Mundo {
     }),
     ultimo: u && (u.tipo === 'entrada' || u.tipo === 'mural' || u.tipo === 'mapa' || u.tipo === 'lingua' || u.tipo === 'capitulo' || u.tipo === 'tempo' || u.tipo === 'genealogia') && typeof u.id === 'string' ? { tipo: u.tipo, id: u.id } : undefined,
     icones: o.icones === undefined ? undefined : lerMeusIcones(o.icones),
-  }, 'capa', 'apagadoEm', 'ultimo', 'icones') as Mundo;
+    estilos: o.estilos === undefined ? undefined : lerEstilos(o.estilos),
+    relacoes: o.relacoes === undefined ? undefined : lista(o.relacoes, 'relações').slice(0, LIMITES_RELACOES.salvas).map((v) => {
+      const r = objeto(v, 'relações');
+      const de = str(r.de, 'relações').slice(0, LIMITES_RELACOES.nome);
+      return { ...r, id: str(r.id, 'relações'), de, inverso: str(r.inverso, 'relações', de).slice(0, LIMITES_RELACOES.nome), cor: typeof r.cor === 'number' && r.cor >= 0 ? Math.floor(r.cor) % CORES_ETIQUETA.length : 0, traco: TRACOS_DE_RELACAO.some(([t]) => t === r.traco) ? r.traco : 'cheia' };
+    }),
+    arvores: o.arvores === undefined ? undefined : lista(o.arvores, 'árvores').slice(0, LIMITES_RELACOES.arvores).map((v) => {
+      const a = objeto(v, 'árvores');
+      const lugares = Object.entries(a.lugares === undefined ? {} : objeto(a.lugares, 'árvores')).filter(([, p]) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === 'number' && Math.abs(n) < 100_000));
+      return { ...a, id: str(a.id, 'árvores'), nome: str(a.nome, 'árvores'), raiz: str(a.raiz, 'árvores'), passos: typeof a.passos === 'number' ? Math.max(1, Math.min(4, Math.round(a.passos))) : 2, fora: textos(a.fora, 'árvores'), abertos: textos(a.abertos, 'árvores'), fechados: textos(a.fechados, 'árvores'), lugares: Object.fromEntries(lugares) };
+    }),
+  }, 'capa', 'livro', 'apagadoEm', 'ultimo', 'icones', 'estilos', 'relacoes', 'arvores') as Mundo;
+}
+
+/** só enfeite: o que vier torto volta à capa de costume, sem impedir o mundo de abrir */
+function lerLivroDoMundo(v: unknown): LivroDoMundo | undefined {
+  const l = v as Partial<LivroDoMundo> | null | undefined;
+  return l && typeof l === 'object' && Number.isInteger(l.cor) && l.cor! >= 0 && l.cor! < 10 && typeof l.emblema === 'string' ? { cor: l.cor!, emblema: l.emblema.slice(0, 20) } : undefined;
 }
 
 function lerMeusIcones(v: unknown): MeuIcone[] {
@@ -258,7 +326,9 @@ export function lerEntrada(bruto: string, id: string): Entrada {
     quando: o.quando === undefined ? undefined : lerQuando(o.quando),
     soMestre: o.soMestre === true ? true : undefined,
     vida: o.vida === undefined ? undefined : lerVida(o.vida),
-  }, 'imagem', 'apagadaEm', 'quando', 'soMestre', 'vida') as Entrada;
+    // um tipo que esta versão não conhece fica de fora sem estragar a entrada
+    coisas: o.coisas === undefined ? undefined : lista(o.coisas, 'coisas').slice(0, 60).flatMap((v) => { const c = objeto(v, 'coisas'); return COISAS_LIGADAS.includes(c.tipo as string) ? [{ tipo: c.tipo as CoisaLigada['tipo'], id: str(c.id, 'coisas') }] : []; }),
+  }, 'imagem', 'apagadaEm', 'quando', 'soMestre', 'vida', 'coisas') as Entrada;
 }
 
 // ---------- tempo ----------
@@ -339,7 +409,7 @@ export function lerMural(bruto: string, id: string): Mural {
     ...o,
     ...d,
     versao: typeof o.versao === 'number' ? o.versao : VERSAO,
-    nos: casar(d.nos, o.nos as unknown[], ['img', 'cat', 'ref', 'forma', 'entrada']),
+    nos: casar(d.nos, o.nos as unknown[], ['img', 'cat', 'ref', 'forma', 'entrada', 'coisa']),
     ligacoes: casar(d.ligacoes, (o.ligacoes ?? []) as unknown[], ['la', 'lb', 'nome']),
     apagadoEm: opc(o.apagadoEm, 'data'),
     fluxo: d.fluxo,
@@ -350,22 +420,21 @@ export function lerMural(bruto: string, id: string): Mural {
 export interface LugaresGrafo {
   versao: number;
   lugares: Record<string, [number, number]>;
+  /** onde o desenho pôs quem ninguém arrastou (não prende o ponto) */
+  soltos?: Record<string, [number, number]>;
 }
 export function lerGrafo(bruto: string): LugaresGrafo {
   const o = deJson(bruto);
-  const lugares = o.lugares === undefined ? {} : objeto(o.lugares, 'lugares');
   const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e6 ? v : falhou('lugar'));
-  return {
-    ...o,
-    versao: typeof o.versao === 'number' ? o.versao : VERSAO,
-    lugares: Object.fromEntries(
-      Object.entries(lugares).map(([k, v]) => {
+  const ler = (de: unknown) =>
+    Object.fromEntries(
+      Object.entries(de === undefined ? {} : objeto(de, 'lugares')).map(([k, v]) => {
         if (!idValido(k) || !Array.isArray(v) || v.length !== 2) falhou('lugar');
         const [x, y] = v as unknown[];
         return [k, [n(x), n(y)] as [number, number]];
       }),
-    ),
-  };
+    );
+  return { ...o, versao: typeof o.versao === 'number' ? o.versao : VERSAO, lugares: ler(o.lugares), ...(o.soltos === undefined ? {} : { soltos: ler(o.soltos) }) };
 }
 
 export const paraJson = (o: unknown) => JSON.stringify(o, null, 2);

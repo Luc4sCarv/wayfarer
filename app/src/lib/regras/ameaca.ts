@@ -3,7 +3,7 @@
 // que também serve às fichas de ameaça/NPC do mestre (basta montar um `DadosAmeaca`).
 import { nomeSentido, nomeTamanho, quadradosDe } from '../fichaUi';
 import { comSinal } from './formato';
-import { textoExtra, type DanoExtra } from '../dados';
+import { textoExtraComTipo, type DanoExtra } from '../dados';
 import { semCritico } from '../rolagens';
 import { tiposDeTexto, type Defesas } from './defesas';
 import { ATRIBUTOS, type AtributoId, type Derivados, type Ficha } from './tipos';
@@ -26,7 +26,7 @@ export interface AtaqueAmeaca {
 }
 /** "Espada +8 (1d8+6, extra +2d6, 19/x3)": a linha do ataque no bloco. */
 export const textoDoAtaque = (a: Pick<AtaqueAmeaca, 'nome' | 'bonus' | 'dano' | 'critico' | 'extra' | 'pericia'>) =>
-  `${a.nome} ${a.bonus}${a.pericia ? ` em ${a.pericia}` : ''} (${[a.dano, a.extra ? `extra ${textoExtra(a.extra)}` : '', semCritico(a.critico) ? 'sem crítico' : a.critico].filter(Boolean).join(', ')})`;
+  `${a.nome} ${a.bonus}${a.pericia ? ` em ${a.pericia}` : ''} (${[a.dano, a.extra ? `extra ${textoExtraComTipo(a.extra)}` : '', semCritico(a.critico) ? 'sem crítico' : a.critico].filter(Boolean).join(', ')})`;
 export interface HabilidadeAmeaca {
   nome: string;
   descricao: string;

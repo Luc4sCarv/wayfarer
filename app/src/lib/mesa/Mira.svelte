@@ -2,6 +2,7 @@
   // Modo mira: uma camada sobre o mapa destaca os alvos (o clique num token ataca; clicar no vazio sai). O jogador tem um
   // popup pequeno com o ataque e a lista de alvos; o mestre usa o menu lateral (MenuAtaque), e o mapa já aceita o clique
   // no alvo. Esc (ou botão direito) cancela. O zoom e o arrasto continuam.
+  import { movel } from '../ui/mover';
   import { cantoLivre } from './combateTela';
   import { X, Dices } from 'lucide-svelte';
   import type { ControleCombate, Atacante } from './combateControle.svelte';
@@ -86,7 +87,7 @@
     {/each}
   </div>
   {#if !ehMestre}
-  <div class="popup-mira flutua {canto}" bind:offsetHeight={alturaPopup} role="dialog" aria-label="Escolher o alvo">
+  <div class="popup-mira flutua {canto}" bind:offsetHeight={alturaPopup} role="dialog" aria-label="Escolher o alvo" use:movel={{ id: 'mira', alca: 'header' }}>
     <header><strong>Escolha o alvo</strong><button type="button" class="fechar" aria-label="Cancelar o ataque (Esc)" title="Cancelar (Esc)" onclick={() => ctrl.cancelarMira()}><X size={13} /></button></header>
     {#if atacante}
       <div class="quem">{atacante.nome}</div>

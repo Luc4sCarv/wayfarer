@@ -1,5 +1,6 @@
 import { mount } from 'svelte';
 import './app.css';
+import { iniciarAbas } from './lib/animaAbas';
 import { aplicarPreferencias, sincronizarEntreJanelas } from './lib/preferencias';
 import { iniciarConfigMesa } from './lib/configMesa';
 import App from './App.svelte';
@@ -12,6 +13,8 @@ import JanelaFicha from './JanelaFicha.svelte';
 import JanelaAmeaca from './JanelaAmeaca.svelte';
 import DialogoApp from './lib/ui/DialogoApp.svelte';
 import SeletorImagem from './lib/ui/SeletorImagem.svelte';
+import FiltroImagem from './lib/filtro/FiltroImagem.svelte';
+import RecorteImagem from './lib/recorte/RecorteImagem.svelte';
 import HomebrewHost from './lib/ui/HomebrewHost.svelte';
 import AvisoLegal from './lib/ui/AvisoLegal.svelte';
 import { abrirComCopia } from './abrirComCopia.svelte';
@@ -25,11 +28,21 @@ document.documentElement.dataset.sistema = SISTEMA_ATIVO_ID;
 // tema/cantos: aplica ao abrir e acompanha mudanças feitas em outra janela
 aplicarPreferencias();
 sincronizarEntreJanelas();
+iniciarAbas();
 iniciarConfigMesa(); // animações, sombras e rolagem de contraste valem para o app inteiro
 
 // o menu nativo do WebView (Voltar, Atualizar, Salvar como...) não serve ao app: só em campos de texto (copiar/colar)
 document.addEventListener('contextmenu', (e) => {
   if (!permiteMenuNativo(e.target as Element | null)) e.preventDefault();
+});
+
+// numa barra com meio (giro, ângulo...), dois cliques voltam ao zero
+document.addEventListener('dblclick', (e) => {
+  const el = e.target;
+  if (!(el instanceof HTMLInputElement) || el.type !== 'range' || !(Number(el.min) < 0) || el.valueAsNumber === 0) return;
+  el.value = '0';
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
 });
 
 const alvo = document.getElementById('app')!;
@@ -82,6 +95,14 @@ mount(DialogoApp, { target: alvoDialogo });
 const alvoSeletor = document.createElement('div');
 document.body.appendChild(alvoSeletor);
 mount(SeletorImagem, { target: alvoSeletor });
+
+// filtros de imagem: quem quer filtrar chama filtrarImagem()
+const alvoFiltro = document.createElement('div');
+document.body.appendChild(alvoFiltro);
+mount(FiltroImagem, { target: alvoFiltro });
+const alvoRecorte = document.createElement('div');
+document.body.appendChild(alvoRecorte);
+mount(RecorteImagem, { target: alvoRecorte });
 
 // biblioteca e editor de homebrew (A5); abre por abrirHomebrew() — vale também na janela de ficha
 const alvoHomebrew = document.createElement('div');

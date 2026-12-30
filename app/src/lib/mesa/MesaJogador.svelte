@@ -12,6 +12,7 @@
   import {
     CloudFog, Menu, MousePointer2, Hand, Paintbrush, Type, Ruler, Dices, WandSparkles, Sparkles, GripVertical, LogOut,
     Eye, EyeOff, Flame, Lightbulb, DoorOpen, DoorClosed, Blinds, Slash, Pencil, Eraser, RotateCcw, KeyRound, Plus, Minus, Crosshair, MessagesSquare, Image, BookOpen, Music, Blocks, Settings, Users, Swords, WifiOff, ChevronDown, Skull, ImagePlus, Scissors, CirclePlus, Lock, LockOpen, SquareDashedMousePointer, List, ArrowLeft, CircleQuestionMark, MapPlus, UserPlus,
+    ScrollText,
   } from 'lucide-svelte';
   import ChatPainel from './ChatPainel.svelte';
   import Diario from './Diario.svelte';
@@ -29,6 +30,10 @@
   import GaleriaJogador from './GaleriaJogador.svelte';
   import PlaylistJogador from './PlaylistJogador.svelte';
   import EnviarModal from './EnviarModal.svelte';
+  import { salvarItem } from '../biblioteca';
+  import DocumentoRecebido from './DocumentoRecebido.svelte';
+  import type { Entrega } from './EntregarDocumento.svelte';
+  import { ehDocumento, juntarPaginas, paginaDoNome, primeiroDaFila, marcarDocumento, novoIdDeDocumento, carregarVistos } from './documentos';
   import { carregarEnviados, carregarLiberados, cabeNoServidor, mimeDoEnvio, marcaDe, salvarEnviados, salvarLiberados, type Enviado } from './envios';
   import { MAX_BYTES_ENVIO, type ComandoPlaylist } from '../rede/protocolo';
   import GavetaArtes from './GavetaArtes.svelte';
@@ -75,6 +80,8 @@
   import Mira from './Mira.svelte';
   import PainelCombate from './PainelCombate.svelte';
   import LancarMagia from './LancarMagia.svelte';
+  import ResolverMagia from './ResolverMagia.svelte';
+  import { movel } from '../ui/mover';
   import { ControleCombate, type Atacante } from './combateControle.svelte';
   import type { DadoNoTexto } from '../regras/magias/ameaca';
   import { ameacaDoToken, ataqueRolavelPorId, contaDaAmeaca, idAtaqueAmeaca, podeTrocarPainel } from './combateTela';
@@ -1690,7 +1697,7 @@
     const antigo = enviados.find((e) => e.caminho === a.caminho && e.marca === marca);
     // quem estava fora e já tinha recebido continua recebendo
     const fora = (antigo?.para ?? []).filter((p) => !redeSt.jogadores.some((j) => j.id === p.id));
-    const e: Enviado = { id: antigo?.id ?? `e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`, caminho: a.caminho, marca, bytes: conteudo.length, nome: rotuloDaArte(a), mime, para: [...fora, ...para] };
+    const e: Enviado = { id: antigo?.id ?? `e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`, caminho: a.caminho, marca, bytes: conteudo.length, nome: rotuloDaArte(a), mime, para: [...fora, ...para], ...(antigo?.doc ? { doc: antigo.doc } : {}) };
     // recusa antes de mexer no que já está lá: o envio antigo de um arquivo trocado continua valendo
     if (conteudo.length > MAX_BYTES_ENVIO) return void (avisoEnvio = `"${e.nome}" passa de 20 MB: não dá para enviar.`);
     if (!cabeNoServidor(enviados, e)) return avisarCheio(e, enviados);
@@ -1701,6 +1708,72 @@
     if (!(await mandarArquivo(e))) {
       guardarEnviados(antes);
       avisoEnvio ||= 'Não deu para enviar: a mesa precisa estar aberta em rede.';
+    }
+  }
+  // documentos do Mundos: a imagem pronta vai como arquivo enviado e abre na tela de quem recebe
+  let entregando = $state(false);
+  async function porNoLugar(antigo: Enviado | undefined, novo: Enviado): Promise<string> {
+    const resto = enviados.filter((x) => x.id !== antigo?.id);
+    if (novo.bytes > MAX_BYTES_ENVIO) return `"${novo.nome}" passa de 20 MB: não dá para entregar.`;
+    if (!cabeNoServidor(resto, novo)) return 'Os arquivos já enviados ocupam o espaço todo. Tire algum da lista "Enviados aos jogadores" e tente de novo.';
+    if (!online) return 'A mesa precisa estar aberta em rede.';
+    const antes = enviados;
+    guardarEnviados([...resto, novo]);
+    if (antigo && antigo.id !== novo.id) rede?.apagarEnvio(antigo.id);
+    if (await mandarArquivo(novo)) return '';
+    guardarEnviados(antes);
+    return avisoEnvio || 'Não deu para entregar: a mesa precisa estar aberta em rede.';
+  }
+  async function entregar(d: Entrega): Promise<string> {
+    avisoEnvio = '';
+    const marca = await marcaDe(d.bytes);
+    const antigo = enviados.find((e) => e.doc === d.doc);
+    const igual = antigo?.marca === marca && antigo.nome === d.nome;
+    let caminho = antigo?.caminho ?? '';
+    if (!igual) {
+      try {
+        caminho = (await salvarItem('Documentos', `${d.nome}.webp`, d.bytes)).caminho;
+        avisarMudancaGaleria();
+      } catch (e) {
+        return `Não deu para guardar o documento: ${e instanceof Error ? e.message : e}`;
+      }
+    }
+    const fora = (antigo?.para ?? []).filter((p) => !redeSt.jogadores.some((j) => j.id === p.id));
+    // só mais gente para o mesmo documento: não abre de novo na tela de quem já tem
+    return porNoLugar(antigo, { id: igual ? antigo.id : novoIdDeDocumento(), caminho, marca, bytes: d.bytes.length, nome: d.nome, mime: 'image/webp', para: [...fora, ...d.para], doc: d.doc });
+  }
+  async function mostrarDeNovo(e: Enviado) {
+    avisoEnvio = await porNoLugar(e, { ...e, id: novoIdDeDocumento() });
+  }
+
+  // jogador: o documento que chega abre uma vez e fica na galeria do computador dele
+  let chegaram = $state.raw<{ id: string; nome: string }[]>([]);
+  const naTela = $derived(chegaram.filter((e) => redeSt.arquivos[e.id]));
+  $effect(() => {
+    const { envios, arquivos, meuId } = redeSt;
+    if (ehMestre || !meuId) return;
+    untrack(() => {
+      const vistos = carregarVistos(meuId).ids;
+      for (const e of envios) {
+        if (!ehDocumento(e.id) || vistos.includes(e.id)) continue;
+        if (!arquivos[e.id]) rede?.pedirEnvio(e.id);
+        else if (marcarDocumento(meuId, 'ids', e.id)) {
+          chegaram = [...chegaram, { id: e.id, nome: e.nome }];
+          void guardarDocumento(meuId, e.nome, arquivos[e.id]);
+        }
+      }
+    });
+  });
+  async function guardarDocumento(perfilId: string, nome: string, url: string) {
+    try {
+      const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
+      const marca = await marcaDe(bytes);
+      if (carregarVistos(perfilId).marcas.includes(marca)) return;
+      await salvarItem('Documentos', `${nome}.webp`, bytes);
+      marcarDocumento(perfilId, 'marcas', marca);
+      avisarMudancaGaleria();
+    } catch {
+      /* sem biblioteca: continua em "Do mestre" enquanto a mesa existir */
     }
   }
   // as duas seções recolhíveis (lembradas enquanto a mesa está aberta, mesmo trocando de aba)
@@ -3195,6 +3268,7 @@
       paginaFx = id;
     });
   });
+  const resolvendoAMao = $derived(ehMestre ? combate.acaoResolvendo() : null);
   const combateNoChat = ehMestre ? { podeDesfazer: (id: string) => combate.podeDesfazer(id), naFila: (id: string) => combate.naFila(id), desfazer: (id: string) => combate.desfazer(id), podeResolver: (id: string) => combate.podeResolver(id), resolver: (id: string, dado?: DadoNoTexto) => combate.resolver(id, dado), podeEncerrar: (id: string) => combate.podeEncerrar(id), encerrar: (id: string) => combate.encerrar(id) } : undefined;
   // mestre sem rede: o fim do combate é o da iniciativa local
   let iniLocalAntes = false;
@@ -4159,7 +4233,7 @@
       </section>
     {/if}
     {#if ajudaAberta}
-      <section class="ajuda-mesa flutua" role="dialog" aria-label="Ajuda da mesa">
+      <section class="ajuda-mesa flutua" role="dialog" aria-label="Ajuda da mesa" use:movel={{ id: 'ajuda', alca: 'h2' }}>
         <h2>Ajuda da mesa</h2>
         <ul>
           <li><strong>Botão direito</strong> no mapa ou num token abre o menu de ações.</li>
@@ -4218,7 +4292,7 @@
       </div>
     {/if}
     {#if minhaVez && minhaQueda && (minhaQueda.testar || testeTexto || minhaQueda.morto)}
-      <div class="caixa-queda" role="dialog" aria-label="Seu personagem está caído">
+      <div class="caixa-queda" role="dialog" aria-label="Seu personagem está caído" use:movel={{ id: 'caido' }}>
         <strong>Seu personagem está caído ({minhaQueda.pv} PV)</strong>
         {#if minhaQueda.morto}
           <p>Morreu: os PV chegaram ao limite de morte.</p>
@@ -4229,7 +4303,7 @@
       </div>
     {/if}
     {#if queimando.length}
-      <div class="caixa-queda chamas" class:abaixo={!!ladoCaido && ladoDispensado !== ladoCaido} role="group" aria-label="Em chamas">
+      <div class="caixa-queda chamas" class:abaixo={!!ladoCaido && ladoDispensado !== ladoCaido} role="group" aria-label="Em chamas" use:movel={{ id: 'chamas' }}>
         {#each queimando as t (t.id)}
           <strong>{t.nome || 'Criatura'} está em chamas</strong>
           {#if combate.podeQueimar(t.id)}
@@ -4246,7 +4320,7 @@
       </div>
     {/if}
     {#if ladoCaido && ladoDispensado !== ladoCaido}
-      <div class="caixa-queda" role="alertdialog" aria-label="Fim do combate?">
+      <div class="caixa-queda" role="alertdialog" aria-label="Fim do combate?" use:movel={{ id: 'fim-combate' }}>
         <strong>{ladoCaido === 'ameacas' ? 'Todas as ameaças estão caídas.' : 'Todos os personagens estão caídos.'}</strong>
         <div class="linha">
           <button type="button" class="pri" onclick={() => acaoIniciativa('encerrar')}>Encerrar combate</button>
@@ -4278,6 +4352,11 @@
       <MiraFx ctrl={fx} {vista} celulaPx={pagina.celulaPx} tokens={() => todosTokens(paginaVista).filter((x) => ehMestre || x.camada !== 'mestre').map((x) => x.token)} oncancelar={() => (painel = null)} />
     {/if}
     <Mira ctrl={combate} {vista} celulaPx={pagina.celulaPx} {ehMestre} onrolar={rolarSemAlvo} />
+    {#if resolvendoAMao}
+      <JanelaFlutuante id="resolver" titulo="Resolver: {resolvendoAMao.magiaNome}" usuario={nomeUsuario} {areaL} {areaA} largPadrao={330} altPadrao={470} yPadrao={52} z={6} onfechar={() => (combate.resolvendo = null)}>
+        {#key resolvendoAMao.id}<ResolverMagia ctrl={combate} acao={resolvendoAMao} />{/key}
+      </JanelaFlutuante>
+    {/if}
     {#if combate.lancando}<LancarMagia ctrl={combate} {vista} pagina={ehMestre ? pagina : paginaVista} />{/if}
     {#if mostrarPedido && !pedidoFechado}
       <JanelaFlutuante id="pedido-iniciativa" titulo="Rolar iniciativa" usuario={nomeUsuario} {areaL} {areaA} largPadrao={300} altPadrao={170} yPadrao={110} redimensionavel={false} onfechar={() => (pedidoFechado = true)}>
@@ -4358,7 +4437,7 @@
       ondblclick={larguraPadrao}
       onkeydown={tecladoPainel}
     ></div>
-    <div class="abas" role="tablist" aria-label="Painel da mesa">
+    <div class="abas" role="tablist" aria-label="Painel da mesa" data-corpo=".conteudo-aba">
       {#each abas as a (a.id)}
         <button role="tab" class="aba" class:ativa={aba === a.id} aria-selected={aba === a.id} title={a.nome} aria-label={a.nome} onclick={() => (aba = a.id)}><a.icone size={18} />{#if a.id === 'chat' && !chatAVista && naoLidasTotal > 0}<span class="selo-aba" role="status" aria-label="{naoLidasTotal} sussurro(s) não lido(s)">{naoLidasTotal}</span>{/if}</button>
       {/each}
@@ -4453,17 +4532,20 @@
           <h3>Artes</h3>
           {#if ehMestre}
             <p class="dica-artes">Clique numa imagem para colocá-la no centro do mapa, ou arraste até o ponto. Botão direito para mais opções (inclusive criar uma página nova com ela).</p>
+            <button type="button" class="entregar" disabled={!usandoRede} title={usandoRede ? 'Carta, cartaz, mapa: abre na tela dos jogadores' : 'Abra a mesa aos jogadores para entregar'} onclick={() => (entregando = true)}><ScrollText size={15} /> Entregar um documento do Mundos</button>
             <ColocarComo valor={comoColocar} onescolher={escolherComo} />
             <GaleriaArtes onadicionar={(a, sh) => void usarArte(a, undefined, sh)} onenviada={(a) => void usarArte(a, undefined, false)} onsoltar={soltarArte} onmenu={(a, x, y) => (menuArte = { x, y, arte: a, pdf: false })} onmenupdf={(a, x, y) => (menuArte = { x, y, arte: a, pdf: true })} envio={(a) => (mimeDoEnvio(a.caminho) ? (usandoRede ? 'sim' : 'sem-mesa') : null)} onenviarjogadores={(a) => (enviando = a)} dica="Clique: no centro do mapa. Arraste: onde soltar. Shift = fundo. Botão direito: opções." />
             {#if avisoEnvio}<p class="dica-artes envio-erro" role="alert">{avisoEnvio}</p>{/if}
             {#if enviados.length}
               <details class="enviados" aria-label="Enviados aos jogadores" bind:open={enviadosAberto}>
-                <summary>Enviados aos jogadores <small>{enviados.length} · {mb(enviados.reduce((s, x) => s + x.bytes, 0))}</small></summary>
+                <summary>Enviados aos jogadores <small>{juntarPaginas(enviados).length} · {mb(enviados.reduce((s, x) => s + x.bytes, 0))}</small></summary>
                 <ul>
-                  {#each enviados as e (e.id)}
+                  {#each juntarPaginas(enviados) as g (g.itens[0].id)}
+                    {@const e = g.itens[0]}
                     <li>
-                      <span class="env-txt" title={`${e.nome}: ${e.para.map((p) => p.nome).join(', ')}`}><strong>{e.nome}</strong><small>{mb(e.bytes)} · {e.para.map((p) => p.nome).join(', ')}</small></span>
-                      <button title="Tirar dos jogadores" aria-label={`Tirar ${e.nome} dos jogadores`} onclick={() => tirarEnvio(e.id)}>Tirar</button>
+                      <span class="env-txt" title={`${g.nome}: ${e.para.map((p) => p.nome).join(', ')}`}><strong>{g.nome}</strong><small>{g.itens.length > 1 ? `${g.itens.length} páginas · ` : ''}{mb(g.itens.reduce((s, x) => s + x.bytes, 0))} · {e.para.map((p) => p.nome).join(', ')}</small></span>
+                      {#if e.doc && usandoRede}<button title="Abrir de novo na tela de quem recebeu" aria-label={`Mostrar ${g.nome} de novo`} onclick={async () => { for (const x of g.itens) await mostrarDeNovo(x); }}>Mostrar</button>{/if}
+                      <button title="Tirar dos jogadores" aria-label={`Tirar ${g.nome} dos jogadores`} onclick={() => g.itens.forEach((x) => tirarEnvio(x.id))}>Tirar</button>
                     </li>
                   {/each}
                 </ul>
@@ -4555,6 +4637,17 @@
     <PlaylistJogador listas={redeSt.playlistListas} audio={audio?.estado ?? null} oncomando={(c) => rede?.comandoPlaylist(c)} />
   {/if}
 {/snippet}
+
+{#if entregando}
+  {#await import('./EntregarDocumento.svelte') then m}
+    <m.default jogadores={redeSt.jogadores.filter((j) => j.papel === 'jogador')} entregues={enviados} onentregar={entregar} onfechar={() => (entregando = false)} />
+  {/await}
+{/if}
+{#if naTela.length}
+  {@const lote = primeiroDaFila(naTela)}
+  {@const p = paginaDoNome(lote[0].nome)}
+  {#key `${p.base}|${p.de}|${p.de > 1 ? '' : lote[0].id}`}<DocumentoRecebido paginas={lote.map((e) => ({ id: e.id, url: redeSt.arquivos[e.id] }))} titulo={p.base} total={p.de} mais={naTela.length - lote.length} onfechar={() => (chegaram = chegaram.filter((x) => !lote.some((y) => y.id === x.id)))} />{/key}
+{/if}
 
 {#if menuArte}
   <!-- botão direito numa arte (aba Artes ou gaveta); na aba há também "Criar página nova" -->
@@ -4697,6 +4790,9 @@
   .env-txt small { color: var(--muted); }
   .enviados button { padding: 3px 8px; border: 1px solid var(--borda); border-radius: var(--raio-p); background: var(--superf); color: var(--texto); cursor: pointer; font-size: 12px; }
   .envio-erro { color: var(--erro); }
+  .entregar { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 7px 10px; border: 1px solid var(--borda); border-radius: var(--raio-p); background: var(--superf); color: var(--texto); cursor: pointer; font: inherit; font-size: 12.5px; }
+  .entregar:hover:not(:disabled) { background: var(--hover); border-color: var(--sage); }
+  .entregar:disabled { opacity: 0.5; cursor: default; }
   .aba-artes { height: 100%; box-sizing: border-box; padding: 12px; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
   .aba-artes h3 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 19px; }
   .dica-artes { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }

@@ -2,16 +2,20 @@
   // A aba Mundos: abre na lista (capa, nome, "Criar mundo"); dentro de um mundo é a TelaMundo.
   // Ao abrir, os diários de antes viram murais (uma vez). Nada daqui vai pela rede.
   import { onMount } from 'svelte';
-  import { Anvil, ImagePlus, Plus, RotateCcw, Trash2, Upload, X } from 'lucide-svelte';
-  import { lerArquivoBiblioteca, urlBiblioteca } from '../arquivos';
+  import { Anvil, Plus, RotateCcw, Trash2, Upload, X } from 'lucide-svelte';
+  import { dur } from '../anim';
+  import { lerArquivoBiblioteca } from '../arquivos';
   import { salvarItem } from '../biblioteca';
-  import { escolherImagem } from '../seletorImagem';
   import { confirmar } from '../ui/confirmar';
   import { registrarGuarda } from '../ui/guardaSaida';
   import { abrirDisco, gravador, type EstadoGravacao } from './disco';
   import { galeriaEmDia } from './galeria';
   import { migrarDiarios } from './migracao';
-  import { agoraIso } from './modelo';
+  import AbrirLivro from './estante/AbrirLivro.svelte';
+  import CapaDeLivro from './estante/CapaDeLivro.svelte';
+  import EscolherCapa from './estante/EscolherCapa.svelte';
+  import { livroDe } from './estante/capas';
+  import { agoraIso, type LivroDoMundo } from './modelo';
   import { apagarMundoDeVez, carregarMundo, criarMundo, listarMundos, mudarMundo, type ResumoMundo } from './mundos';
   import { Oficina } from './oficina.svelte';
   import { cobrirImagem } from './arte/nevoa';
@@ -80,6 +84,18 @@
       oficina = new Oficina(await carregarMundo(await abrirDisco(), id));
     }, 'O mundo não abriu (os arquivos continuam como estavam)');
   }
+  /** o livro que está saindo da estante; o mundo é lido enquanto ele voa */
+  let voo = $state.raw<{ id: string; nome: string; livro: LivroDoMundo; capa?: string; de: DOMRect } | null>(null);
+  let lida = $state.raw<Oficina | null>(null);
+  async function abrirLivro(m: { id: string; nome: string; livro?: LivroDoMundo; capa?: string }, onde: Element | null | undefined) {
+    if (voo) return;
+    if (!onde || !dur(1)) return void (await abrir(m.id));
+    lida = null;
+    nota = '';
+    voo = { id: m.id, nome: m.nome, livro: livroDe(m), capa: m.capa, de: onde.getBoundingClientRect() };
+    await tentar(async () => void (lida = new Oficina(await carregarMundo(await abrirDisco(), m.id))), 'O mundo não abriu (os arquivos continuam como estavam)');
+    if (!lida) voo = null;
+  }
   async function voltar() {
     await gravador.descarregar();
     oficina = null;
@@ -89,19 +105,23 @@
   let criando = $state(false);
   let nome = $state('');
   let capa = $state('');
-  async function escolherCapa() {
-    const c = await escolherImagem({ titulo: 'Capa do mundo', atual: capa });
-    if (c) capa = c;
+  let livro = $state.raw<LivroDoMundo>({ cor: 0, emblema: 'letra' });
+  function novo() {
+    // a primeira cor que ainda não está na estante
+    const usadas = new Set(vivos.map((m) => livroDe(m).cor));
+    livro = { cor: Math.max(0, [0, 1, 2, 3, 4, 5, 6, 7, 8].findIndex((i) => !usadas.has(i))), emblema: 'letra' };
+    criando = true;
   }
   async function criar(ev: Event) {
     ev.preventDefault();
     if (!nome.trim() || ocupado) return;
     ocupado = 'Criando…';
     await tentar(async () => {
-      const m = await criarMundo(await abrirDisco(), nome, capa || undefined);
+      const m = await criarMundo(await abrirDisco(), nome, capa || undefined, livro);
+      const abrindo = abrirLivro(m, document.querySelector('[data-livro-novo]'));
       criando = false;
       nome = capa = '';
-      await abrir(m.id);
+      await abrindo;
     }, 'Não foi possível criar o mundo');
   }
   async function apagar(id: string, nomeDele: string) {
@@ -189,7 +209,7 @@
             {#if vivos.length}
               <div class="acoes">
                 <label class="mu-b arquivo"><Upload size={14} /> Importar<input type="file" accept={`${EXTENSAO},.json`} aria-label="Importar um mundo" onchange={importar} /></label>
-                <button type="button" class="mu-b pri" onclick={() => (criando = true)}><Plus size={14} /> Criar mundo</button>
+                <button type="button" class="mu-b pri" onclick={novo}><Plus size={14} /> Criar mundo</button>
               </div>
             {/if}
           </header>
@@ -200,22 +220,21 @@
             <div class="vazio">
               <Anvil size={40} />
               <p>Nenhum mundo ainda. Comece dando um nome ao seu.</p>
-              <button type="button" class="mu-b pri" onclick={() => (criando = true)}><Plus size={14} /> Criar mundo</button>
+              <button type="button" class="mu-b pri" onclick={novo}><Plus size={14} /> Criar mundo</button>
               <label class="mu-b solto arquivo"><Upload size={14} /> Importar um arquivo<input type="file" accept={`${EXTENSAO},.json`} aria-label="Importar um mundo" onchange={importar} /></label>
             </div>
           {:else}
             <ul class="cartoes">
-              {#each vivos as m (m.id)}
-                <li>
+              {#each vivos as m, i (m.id)}
+                <li style:--i={Math.min(i, 12)}>
                   {#if m.quebrado}
                     <div class="quebrado" role="note">
                       <strong>Um mundo não abriu</strong>
                       <span>{m.quebrado}. A pasta <code>mundos/{m.id}</code> continua como estava.</span>
                     </div>
                   {:else}
-                    <button type="button" class="cartao" onclick={() => abrir(m.id)}>
-                      <span class="capa">{#if m.capa && urlBiblioteca(m.capa)}<img src={urlBiblioteca(m.capa)} alt="" />{:else}<span class="letra" aria-hidden="true">{m.nome.trim().charAt(0).toLocaleUpperCase('pt-BR')}</span>{/if}</span>
-                      <strong>{m.nome}</strong>
+                    <button type="button" class="cartao" class:fora={voo?.id === m.id} title={m.nome} onclick={(e) => abrirLivro(m, e.currentTarget.querySelector('.livro'))}>
+                      <span class="livro"><CapaDeLivro nome={m.nome} livro={livroDe(m)} capa={m.capa} /></span>
                     </button>
                   {/if}
                 </li>
@@ -243,16 +262,14 @@
 {#if criando}
   <div class="mu">
     <div class="mu-fundo" role="presentation">
-      <div class="mu-modal" role="dialog" aria-modal="true" aria-label="Criar mundo" tabindex="-1" onkeydown={(e) => { if (e.key === 'Escape') { e.preventDefault(); criando = false; } }}>
+      <div class="mu-modal largo" role="dialog" aria-modal="true" aria-label="Criar mundo" tabindex="-1" onkeydown={(e) => { if (e.key === 'Escape') { e.preventDefault(); criando = false; } }}>
       <form onsubmit={criar}>
         <h2>Criar mundo</h2>
-        <label class="campo">Nome do mundo
-          <input type="text" maxlength="80" placeholder="Ex.: Arton" bind:value={nome} use:foco />
-        </label>
-        <div class="capa-nova">
-          <button type="button" class="mu-b" onclick={escolherCapa}><ImagePlus size={14} /> {capa ? 'Trocar a capa' : 'Capa (se quiser)'}</button>
-          {#if capa && urlBiblioteca(capa)}<img src={urlBiblioteca(capa)} alt="Capa escolhida" />{/if}
-        </div>
+        <EscolherCapa {nome} bind:livro bind:capa>
+          <label class="campo">Nome do mundo
+            <input type="text" maxlength="80" placeholder="Ex.: Arton" bind:value={nome} use:foco />
+          </label>
+        </EscolherCapa>
         <div class="mu-botoes">
           <button type="button" class="mu-b" onclick={() => (criando = false)}>Cancelar</button>
           <button type="submit" class="mu-b pri" disabled={!nome.trim()}>Criar</button>
@@ -262,6 +279,7 @@
     </div>
   </div>
 {/if}
+{#if voo}<AbrirLivro nome={voo.nome} livro={voo.livro} capa={voo.capa} de={voo.de} carregado={!!lida} onaberto={() => (oficina = lida)} onfim={() => { voo = null; lida = null; }} />{/if}
 
 <style>
   .mundos-tela { display: flex; flex-direction: column; height: 100%; min-height: 0; }
@@ -279,15 +297,18 @@
   .arquivo:focus-within { outline: 2px solid var(--sage); }
   .vazio { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 48px 16px; text-align: center; color: var(--muted); }
   .vazio p { margin: 0; color: var(--texto); }
-  .cartoes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
-  .cartao, .quebrado { width: 100%; height: 100%; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--borda); border-radius: var(--raio); background: var(--superf); color: var(--texto); font: inherit; padding: 0; box-shadow: var(--elev-1); }
-  .cartao { cursor: pointer; text-align: left; }
-  .cartao:hover { border-color: var(--sage); }
-  .capa { display: grid; place-items: center; aspect-ratio: 16 / 9; background: linear-gradient(135deg, var(--arte-a), var(--arte-b)); overflow: hidden; }
-  .capa img { width: 100%; height: 100%; object-fit: cover; }
-  .letra { font-family: var(--serif); font-size: 42px; color: var(--muted); }
-  .cartao strong { padding: 10px 12px; font-family: var(--serif); font-weight: 500; font-size: 16px; overflow-wrap: anywhere; }
-  .quebrado { padding: 12px; gap: 6px; border-color: var(--erro); font-size: 12.5px; }
+  .cartoes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, 172px); gap: 30px 28px; padding: 8px 4px; }
+  .cartao { display: block; width: 100%; aspect-ratio: 2 / 3; padding: 0; border: 0; border-radius: 3px 7px 7px 3px; background: none; font: inherit; cursor: pointer; perspective: 900px; }
+  .cartao:focus-visible { outline: 2px solid var(--sage); outline-offset: 5px; }
+  .cartao.fora { visibility: hidden; }
+  /* os livros chegam à estante um depois do outro */
+  .cartoes li { animation: chega 0.26s cubic-bezier(0.25, 0.1, 0.2, 1) backwards; animation-delay: calc(var(--i) * 28ms); }
+  @keyframes chega { from { opacity: 0; translate: 0 14px; } }
+  .livro { position: relative; display: block; width: 100%; height: 100%; transform-origin: 0 50%; transition: transform 180ms ease; }
+  /* o miolo: as folhas que aparecem à direita e embaixo da capa */
+  .livro::before { content: ''; position: absolute; z-index: -1; inset: 3px -5px -5px 3px; border-radius: 2px 5px 5px 2px; background: repeating-linear-gradient(90deg, #e9dfc6 0 1px, #c9bb97 1px 2px); box-shadow: 3px 5px 10px rgba(0, 0, 0, 0.35); }
+  .cartao:hover .livro { transform: translateY(-5px) rotateY(-9deg); }
+  .quebrado { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; border: 1px solid var(--borda); border-radius: var(--raio); background: var(--superf); padding: 12px; gap: 6px; border-color: var(--erro); font-size: 12.5px; }
   .quebrado code { overflow-wrap: anywhere; }
   .apagados summary { cursor: pointer; color: var(--muted); font-size: 13px; }
   .apagados ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -295,6 +316,4 @@
   .apagados li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   form { display: flex; flex-direction: column; gap: 12px; }
   .campo { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
-  .capa-nova { display: flex; align-items: center; gap: 10px; }
-  .capa-nova img { width: 96px; height: 54px; object-fit: cover; border-radius: var(--raio-p); }
 </style>

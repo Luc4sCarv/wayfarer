@@ -63,8 +63,9 @@ export const backendDeArquivos = (): Promise<BackendFs> => fs();
 async function fs(): Promise<BackendFs> {
   if (backend) return backend;
   if (!arquivosDisponivel()) throw new ErroArquivos('Disponível só no aplicativo.');
-  backend = await backendTauri();
-  return backend;
+  const b = await backendTauri();
+  // quem chegou enquanto ele carregava fica: trocar aqui desfaria a escolha
+  return (backend ??= b);
 }
 
 async function backendTauri(): Promise<BackendFs> {

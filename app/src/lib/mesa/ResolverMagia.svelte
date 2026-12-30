@@ -1,8 +1,9 @@
 <script lang="ts">
   // O mestre aplica à mão o que a magia faz (as manuais, a parte manual das parciais e a habilidade fora do livro):
   // o texto, os dados dele para rolar, o que aplicar (dano, cura, PV temporários ou condição), em quem e o Aplicar.
+  // Mora numa janela sobre o mapa (JanelaFlutuante, no MesaJogador), com uma rolagem só.
   // Cada aplicação vira um cartão com Desfazer; desfazer a magia desfaz as aplicações junto.
-  import { X, Dices, Check, Hand } from 'lucide-svelte';
+  import { Dices, Check } from 'lucide-svelte';
   import { catalogo } from '../conteudo';
   import { NOME_TIPO_DANO, TIPOS_DANO, type TipoDano } from '../regras/defesas';
   import type { DadoNoTexto } from '../regras/magias/ameaca';
@@ -121,10 +122,6 @@
 </script>
 
 <section class="combate resolver" aria-label="Resolver magia">
-  <header>
-    <strong><Hand size={13} /> {acao.magiaNome}</strong>
-    <button type="button" class="fechar" aria-label="Fechar o painel de resolver" title="Fechar" onclick={() => (ctrl.resolvendo = null)}><X size={13} /></button>
-  </header>
   <div class="quem">{acao.pedido.nome}{acao.efeito.resistencia ? ` · ${NOME_RESISTENCIA[acao.efeito.resistencia.pericia]} CD ${acao.cd}` : ''}</div>
   {#if acao.ameaca?.texto || acao.descricao}
     <details open={!inicio.dados.length}>
@@ -201,13 +198,12 @@
 </section>
 
 <style>
-  .resolver { flex: none; max-height: 56vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 9px 12px; border-bottom: 1px solid var(--borda-forte); background: var(--superf); color: var(--texto); font-size: 12.5px; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
-  header strong { display: inline-flex; align-items: center; gap: 6px; }
+  .resolver > :global(*) { flex: none; }
+  .resolver { box-sizing: border-box; height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 9px 12px; background: var(--superf); color: var(--texto); font-size: 12.5px; }
   .quem { color: var(--muted); font-size: 11.5px; }
   details { font-size: 11.5px; color: var(--texto-2); }
   summary { cursor: pointer; color: var(--texto); }
-  details p { margin: 3px 0 0; white-space: pre-wrap; max-height: 110px; overflow-y: auto; }
+  details p { margin: 3px 0 0; white-space: pre-wrap; }
   .aviso { color: var(--aviso); font-size: 11.5px; }
   .dados { display: flex; flex-wrap: wrap; gap: 4px; }
   .dado { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border: 1px solid var(--borda-forte); border-radius: var(--raio-p); background: none; color: var(--texto); font: inherit; font-size: 11.5px; cursor: pointer; }
@@ -223,7 +219,7 @@
   .valor { width: 76px; }
   .cd { width: 54px; }
   .teste label { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; }
-  .alvos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; max-height: 150px; overflow-y: auto; flex: none; }
+  .alvos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
   .alvos li { display: flex; align-items: center; gap: 6px; padding: 2px 6px; border: 1px solid var(--borda); border-radius: var(--raio-p); }
   .alvos label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; cursor: pointer; }
   .alvos label input { flex: none; margin: 0; }
@@ -235,12 +231,10 @@
   .nao { color: var(--aviso); }
   .mais { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--texto-2); font: inherit; font-size: 11.5px; text-decoration: underline; cursor: pointer; }
   .ok { font-size: 11.5px; color: var(--sage); }
-  .botoes { display: flex; gap: 8px; position: sticky; bottom: -9px; margin-bottom: -9px; padding: 6px 0 9px; background: var(--superf); }
+  .botoes { display: flex; gap: 8px; position: sticky; bottom: -9px; margin: auto 0 -9px; padding: 6px 0 9px; background: var(--superf); }
   .pri, .sec { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: var(--raio); font-size: 12.5px; font-weight: 600; cursor: pointer; }
   .pri { background: var(--sage); border: 1px solid var(--sage); color: var(--sobre-sage); }
   .sec { background: none; border: 1px solid var(--borda-forte); color: var(--texto); }
   .sec:hover { background: var(--hover); }
   .pri:disabled, .sec:disabled { opacity: 0.45; cursor: default; }
-  .fechar { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--raio-p); background: none; color: var(--texto); cursor: pointer; }
-  .fechar:hover { background: var(--hover); }
 </style>

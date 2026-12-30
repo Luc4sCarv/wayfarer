@@ -1,14 +1,20 @@
 <script lang="ts">
   // Os textos de um mundo: a lista de livros e, dentro de um, os capítulos, o editor e o painel dos nomes.
   import { tick, untrack } from 'svelte';
-  import { ArrowLeft, Download, FileText, GripVertical, Maximize2, Minimize2, PanelRight, Plus, Trash2 } from 'lucide-svelte';
+  import { ArrowLeft, Copy, Download, FileText, GripVertical, Maximize2, Minimize2, PanelRight, Plus, Trash2 } from 'lucide-svelte';
   import { gravador } from '../disco';
-  import { LIMITES_LIVRO, capitulosVivos, exportarLivro, novoCapitulo, novoLivro, palavrasNasLinhas, type Capitulo, type Livro } from '../livro';
+  import { LIMITES_LIVRO, arrumarPaginas, capitulosVivos, exportarLivro, novoCapitulo, novoLivro, paginasDe, palavrasNasLinhas, type Capitulo, type Livro } from '../livro';
   import { agoraIso } from '../modelo';
+  import Documento from '../pagina/Documento.svelte';
+  import type { Folha } from '../pagina/folha';
+  import Miniatura from '../pagina/Miniatura.svelte';
+  import Modelos from '../pagina/Modelos.svelte';
   import { caminhos } from '../mundos';
   import type { Oficina } from '../oficina.svelte';
   import Editor from './Editor.svelte';
   import Lateral from './Lateral.svelte';
+  import Titulo from './Titulo.svelte';
+  import type { FormaTitulo } from './titulo';
 
   let { oficina, aberto, onabrir, onaviso, onabrirentrada }: {
     oficina: Oficina;
@@ -24,10 +30,12 @@
   const letradas = $derived(oficina.linguas.filter((l) => Object.keys(l.letras).length));
   const quebrado = $derived(!!capitulo && oficina.naoAbriu(caminhos.texto(oficina.id, capitulo.id)));
 
+  const NENHUM: never[] = [];
   let editor = $state<ReturnType<typeof Editor>>();
   let linhas = $state.raw<string[]>([]);
   let foco = $state(false);
-  let painel = $state(true);
+  // numa janela pequena o texto fica com o espaço; o botão mostra o painel
+  let painel = $state(innerWidth >= 1100);
   let menu = $state(false);
   let completa = $state(false);
 
@@ -57,11 +65,27 @@
     oficina.fazer({ livros: [l] });
     void abrirEFocar(l.id, l.capitulos[0].id);
   }
+  // ---------- documentos (um livro em que cada capítulo é uma página) ----------
+  let modelos = $state(false);
+  const livros = $derived(oficina.livros.filter((l) => !l.folha));
+  const documentos = $derived(oficina.livros.filter((l): l is Livro & { folha: Folha } => !!l.folha));
+  const textoDo = (l: Livro) => oficina.textos.get(capitulosVivos(l)[0]?.id ?? '')?.texto ?? '';
+  function criarDocumento(titulo: string, paginas: { folha: Folha; texto: string }[]) {
+    const nomes = new Set(documentos.map((d) => d.titulo));
+    let nome = titulo;
+    for (let i = 2; nomes.has(nome); i++) nome = `${titulo} ${i}`;
+    const l = arrumarPaginas({ ...novoLivro(nome), folha: paginas[0].folha, capitulos: paginas.map((p, i) => ({ ...novoCapitulo(paginas.length > 1 ? `Página ${i + 1}` : 'Texto'), folha: p.folha })) });
+    oficina.fazer({ livros: [l] });
+    for (const [i, p] of paginas.entries()) oficina.guardarTexto(l.capitulos[i].id, p.texto);
+    modelos = false;
+    onabrir(l.id);
+  }
+  const duplicar = (l: Livro & { folha: Folha }) => criarDocumento(l.titulo, paginasDe(l).map(({ c, folha }) => ({ folha, texto: oficina.textos.get(c.id)?.texto ?? '' })));
   const mudarLivro = (l: Livro, chave?: string) => oficina.fazer({ livros: [{ ...l, editadoEm: agoraIso() }] }, chave && `${chave}:${l.id}`);
   function excluirLivro(l: Livro) {
     mudarLivro({ ...l, apagadoEm: agoraIso() });
     onabrir(null);
-    onaviso(`O livro “${l.titulo}” foi para a lixeira.`);
+    onaviso(`${l.folha ? 'O documento' : 'O livro'} “${l.titulo}” foi para a lixeira.`);
   }
 
   // ---------- capítulos ----------
@@ -72,6 +96,11 @@
     void abrirEFocar(livro.id, c.id);
   }
   const trocar = (c: Capitulo, parte: Partial<Capitulo>, chave?: string) => livro && mudarLivro({ ...livro, capitulos: livro.capitulos.map((x) => (x.id === c.id ? { ...x, ...parte } : x)) }, chave);
+  function mudarForma(c: Capitulo, f: FormaTitulo, soAqui: boolean) {
+    if (!livro) return;
+    const { forma: _, ...sem } = c;
+    mudarLivro({ ...livro, ...(soAqui ? {} : { titulos: f }), capitulos: livro.capitulos.map((x) => (x.id === c.id ? (soAqui ? { ...c, forma: f } : sem) : x)) }, 'forma');
+  }
   function excluirCapitulo(c: Capitulo) {
     if (!livro) return;
     editor?.salvar();
@@ -127,7 +156,7 @@
     const l = livro;
     if (!l) return;
     await gravador.descarregar();
-    const texto = exportarLivro(l.titulo, capitulosVivos(l).map((c) => ({ titulo: c.titulo, texto: oficina.textos.get(c.id)?.texto ?? '' })), formato, completa);
+    const texto = exportarLivro(l.titulo, capitulosVivos(l).map((c) => ({ titulo: (c.forma ?? l.titulos)?.fora ? '' : c.titulo, texto: oficina.textos.get(c.id)?.texto ?? '' })), formato, completa);
     const url = URL.createObjectURL(new Blob([texto], { type: formato === 'md' ? 'text/markdown' : 'text/plain' }));
     const a = document.createElement('a');
     a.href = url;
@@ -149,6 +178,7 @@
     if (!livro) foco = false;
   });
   function tecla(ev: KeyboardEvent) {
+    if (livro?.folha) return;
     if (ev.key !== 'Escape' || ev.defaultPrevented || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
     if (menu) menu = false;
     else if (foco) foco = false;
@@ -157,22 +187,37 @@
 
 <svelte:window onkeydown={tecla} onpointerdown={(ev) => { if (menu && !(ev.target as Element).closest?.('.exporta')) menu = false; }} />
 
+{#snippet conta()}<span class="conta" aria-label="Palavras no capítulo">{n(noCapitulo)}</span>{/snippet}
+
 {#if !livro}
   <div class="lista-livros">
     <header>
       <h2><FileText size={20} /> Textos</h2>
-      <p class="mu-vazio">Escreva as histórias do mundo em livros com capítulos. Os nomes da Biblioteca viram ligações sozinhos.</p>
+      <p class="mu-vazio">Escreva as histórias do mundo em livros com capítulos, ou faça documentos numa folha só: cartas, cartazes, jornais, mapas.</p>
     </header>
-    <p><button type="button" class="mu-b pri" onclick={criarLivro}><Plus size={14} /> Novo livro</button></p>
+    <p><button type="button" class="mu-b pri" onclick={criarLivro}><Plus size={14} /> Novo livro</button> <button type="button" class="mu-b" onclick={() => (modelos = true)}><Plus size={14} /> Novo documento</button></p>
     <ul>
-      {#each oficina.livros as l (l.id)}
+      {#each livros as l (l.id)}
         <li>
           <button type="button" class="abrir" onclick={() => onabrir(l.id)}><FileText size={20} /><span><strong>{l.titulo}</strong><small>{capitulosVivos(l).length} {capitulosVivos(l).length === 1 ? 'capítulo' : 'capítulos'} · {n(doLivro(l))}</small></span></button>
           <button type="button" class="mu-b ico" aria-label={`Excluir ${l.titulo}`} title="Mandar para a lixeira" onclick={() => excluirLivro(l)}><Trash2 size={15} /></button>
         </li>
       {/each}
     </ul>
+    {#if documentos.length}
+      <h3>Documentos</h3>
+      <div class="documentos">
+        {#each documentos as l (l.id)}
+          <div class="documento">
+            <button type="button" class="abrir-doc" onclick={() => onabrir(l.id)}><Miniatura folha={l.folha} texto={textoDo(l)} paginas={capitulosVivos(l).length} estilos={oficina.meta.estilos ?? NENHUM} l={150} a={170} /><strong>{l.titulo}</strong></button>
+            <span><button type="button" class="mu-b ico mini solto" aria-label={`Duplicar ${l.titulo}`} title="Duplicar" onclick={() => duplicar(l)}><Copy size={13} /></button><button type="button" class="mu-b ico mini solto" aria-label={`Excluir ${l.titulo}`} title="Mandar para a lixeira" onclick={() => excluirLivro(l)}><Trash2 size={13} /></button></span>
+          </div>
+        {/each}
+      </div>
+    {/if}
   </div>
+{:else if livro.folha}
+  {#key livro.id}<Documento {oficina} livro={livro as Livro & { folha: Folha }} pagina={aberto?.capitulo ?? null} onpagina={(id) => onabrir(livro.id, id)} onvoltar={() => onabrir(null)} onexcluir={() => excluirLivro(livro)} onduplicar={() => duplicar(livro as Livro & { folha: Folha })} {onaviso} {onabrirentrada} />{/key}
 {:else}
   <div class="livro" class:foco class:sem-painel={!painel}>
     <header class="topo-livro">
@@ -180,6 +225,7 @@
       <input type="text" class="titulo-livro" maxlength={LIMITES_LIVRO.titulo} aria-label="Título do livro" value={livro.titulo}
         oninput={(e) => mudarLivro({ ...livro, titulo: e.currentTarget.value }, 'titulo')} onblur={(e) => { if (!e.currentTarget.value.trim()) mudarLivro({ ...livro, titulo: 'Sem título' }, 'titulo'); }} />
       <span class="folga"></span>
+      {#if capitulo && !foco}{@render conta()}{/if}
       <div class="exporta">
         <button type="button" class="mu-b" aria-haspopup="menu" aria-expanded={menu} onclick={() => { menu = !menu; completa = false; }}><Download size={14} /> Exportar</button>
         {#if menu}
@@ -214,18 +260,16 @@
 
     <div class="escrever">
       {#if capitulo}
-        <div class="cabeca">
-          <input type="text" class="titulo-cap" maxlength={LIMITES_LIVRO.titulo} aria-label="Título do capítulo" placeholder="Título do capítulo" value={capitulo.titulo}
-            oninput={(e) => trocar(capitulo, { titulo: e.currentTarget.value }, `capitulo:${capitulo.id}`)}
-            onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); editor?.focar(); } }} />
-          <span class="conta" aria-label="Palavras no capítulo">{n(noCapitulo)}</span>
-          {#if foco}<button type="button" class="mu-b mini" onclick={() => (foco = false)}><Minimize2 size={12} /> Sair (Esc)</button>{/if}
-        </div>
+        {#snippet titulo()}
+          <Titulo titulo={capitulo!.titulo} doLivro={livro!.titulos} propria={capitulo!.forma} linguas={letradas} onnome={(t) => trocar(capitulo!, { titulo: t }, `capitulo:${capitulo!.id}`)} onforma={(f, s) => mudarForma(capitulo!, f, s)} onentrar={() => editor?.focar()} />
+        {/snippet}
+        {#if foco}<div class="cantinho">{@render conta()}<button type="button" class="mu-b mini" onclick={() => (foco = false)}><Minimize2 size={12} /> Sair (Esc)</button></div>{/if}
         {#if quebrado}
+          {@render titulo()}
           <p class="mu-erro" role="alert">O arquivo deste capítulo não abriu. Ele ficou como estava no disco, e nada é escrito por cima.</p>
         {:else}
           {#key capitulo.id}
-            <Editor bind:this={editor} capitulo={capitulo.id} texto={untrack(() => oficina.textos.get(capitulo.id)?.texto ?? '')} reconhecedor={oficina.reconhecedor} linguas={letradas}
+            <Editor bind:this={editor} topo={titulo} capitulo={capitulo.id} texto={untrack(() => oficina.textos.get(capitulo.id)?.texto ?? '')} reconhecedor={oficina.reconhecedor} linguas={letradas} estilos={oficina.meta.estilos ?? NENHUM} onestilos={(e) => oficina.mudarMeta({ estilos: e }, 'estilos')} {onaviso}
               onsalvar={(id, t) => oficina.guardarTexto(id, t)} onlinhas={(l) => (linhas = l)} {onabrirentrada} />
           {/key}
         {/if}
@@ -238,6 +282,8 @@
   </div>
 {/if}
 
+{#if modelos}<Modelos onescolher={(m) => criarDocumento(m.nome, [{ folha: m.folha, texto: m.texto }])} onfechar={() => (modelos = false)} />{/if}
+
 <style>
   .lista-livros { height: 100%; overflow-y: auto; box-sizing: border-box; width: 100%; max-width: 760px; margin: 0 auto; padding: 22px 32px; display: flex; flex-direction: column; gap: 14px; }
   h2 { display: flex; align-items: center; gap: 10px; margin: 0; font-family: var(--serif); font-weight: 400; font-size: 22px; }
@@ -248,6 +294,12 @@
   .abrir:hover { background: var(--hover); }
   .abrir :global(svg) { flex: none; color: var(--sage); }
   .abrir span { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+  h3 { margin: 10px 0 0; font-size: 14px; font-weight: 600; }
+  .documentos { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+  .documento { display: flex; flex-direction: column; border: 1px solid var(--borda); border-radius: var(--raio-p); background: var(--superf); }
+  .documento > span { display: flex; justify-content: flex-end; padding: 0 4px 4px; }
+  .abrir-doc { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; padding: 12px 6px 4px; border: 0; background: none; color: var(--texto); font: inherit; font-size: 13px; cursor: pointer; }
+  .abrir-doc strong { max-width: 100%; overflow-wrap: anywhere; }
   small { color: var(--muted); font-size: 12px; }
 
   .livro { display: grid; grid-template-columns: 190px minmax(0, 1fr) 232px; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; }
@@ -271,9 +323,7 @@
   li:hover .apaga, li:focus-within .apaga, li.atual .apaga { visibility: visible; }
   .capitulos p { margin: 0; font-size: 12px; }
   .escrever { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 6px 16px 0; }
-  .cabeca { display: flex; align-items: center; gap: 10px; }
-  .titulo-cap { flex: 1; min-width: 0; border-color: transparent; background: none; font-family: var(--serif); font-size: 22px; }
-  .titulo-cap:hover, .titulo-cap:focus { border-color: var(--borda); }
+  .cantinho { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
   .conta { font-size: 12px; color: var(--muted); white-space: nowrap; }
   .nada { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 60px 20px; }
 

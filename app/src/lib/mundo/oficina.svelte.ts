@@ -1,7 +1,7 @@
 // O mundo aberto na tela: o que mudou é gravado sozinho, e as ações têm desfazer e refazer.
 import { gravador } from './disco';
 import { ajustarMurais, aplicar, registrar, vazia, type Estado, type Mudanca, type Passo } from './historico';
-import { agoraIso, paraJson, type Entrada, type Mundo, type LugaresGrafo } from './modelo';
+import { LIMITES_RELACOES, agoraIso, novoId, paraJson, type Entrada, type Mundo, type LugaresGrafo, type RelacaoSalva } from './modelo';
 import type { Mapa } from './mapa';
 import type { Lingua } from '../lingua/modelo';
 import type { Livro, TextoCapitulo } from './livro';
@@ -22,6 +22,8 @@ export class Oficina {
   /** onde ficam os pontos arrastados no grafo; `null` = o arquivo não abriu e não é regravado */
   private grafo: LugaresGrafo | null;
   fixos = $state.raw<ReadonlyMap<string, readonly [number, number]>>(new Map());
+  /** onde o desenho pôs quem ninguém arrastou, para o grafo abrir sempre igual */
+  soltos: ReadonlyMap<string, readonly [number, number]> = new Map();
   /** como o grafo foi deixado (lugares, câmera, filtros): volta igual ao trocar de aba */
   naMemoria: unknown = null;
   /** onde se estava olhando em cada mapa */
@@ -33,6 +35,8 @@ export class Oficina {
   vistaTempo: unknown = null;
   /** como a árvore genealógica foi deixada */
   vistaArvore: unknown = null;
+  vistaRelacoes: unknown = null;
+  qualArvore: 'familia' | 'relacoes' = 'familia';
   entradas = $derived(this.estado.entradas);
   /** fora da lixeira */
   vivas = $derived([...this.estado.entradas.values()].filter((e) => !e.apagadaEm).sort((a, b) => ordem.compare(a.nome, b.nome)));
@@ -60,10 +64,11 @@ export class Oficina {
     this.textos = c.textos;
     this.grafo = c.grafo;
     this.fixos = new Map(Object.entries(c.grafo?.lugares ?? {}));
+    this.soltos = new Map(Object.entries(c.grafo?.soltos ?? {}));
   }
 
   carregado(): MundoCarregado {
-    return { meta: this.meta, entradas: new Map(this.estado.entradas), murais: new Map(this.estado.murais), mapas: new Map(this.estado.mapas), linguas: new Map(this.estado.linguas), livros: new Map(this.estado.livros), textos: new Map(this.textos), calendario: this.calendario, naoAbriram: this.naoAbriram, grafo: this.grafo && { ...this.grafo, lugares: Object.fromEntries(this.fixos) as LugaresGrafo['lugares'] } };
+    return { meta: this.meta, entradas: new Map(this.estado.entradas), murais: new Map(this.estado.murais), mapas: new Map(this.estado.mapas), linguas: new Map(this.estado.linguas), livros: new Map(this.estado.livros), textos: new Map(this.textos), calendario: this.calendario, naoAbriram: this.naoAbriram, grafo: this.grafo && { ...this.grafo, lugares: Object.fromEntries(this.fixos) as LugaresGrafo['lugares'], soltos: Object.fromEntries(this.soltos) as LugaresGrafo['lugares'] } };
   }
 
   /** Guarda onde pontos do grafo foram deixados (`null` solta). Fora do desfazer. */
@@ -74,7 +79,30 @@ export class Oficina {
       else f.delete(id);
     }
     this.fixos = f;
-    if (this.grafo) gravador.gravar(caminhos.grafo(this.id), paraJson({ ...this.grafo, lugares: Object.fromEntries(f) }));
+    this.gravarGrafo();
+  }
+  private gravarGrafo() {
+    if (this.grafo) gravador.gravar(caminhos.grafo(this.id), paraJson({ ...this.grafo, lugares: Object.fromEntries(this.fixos), soltos: Object.fromEntries(this.soltos) }));
+  }
+  /** `null` esquece todos (o "Reorganizar"). Só grava quando algum lugar mudou de verdade. */
+  guardarSoltos(lugares: Iterable<readonly [string, readonly [number, number]]> | null) {
+    if (!lugares) {
+      this.soltos = new Map();
+      return;
+    }
+    const s = new Map([...this.soltos].filter(([id]) => this.estado.entradas.has(id) && !this.fixos.has(id)));
+    let mudou = s.size !== this.soltos.size;
+    for (const [id, [x, y]] of lugares) {
+      if (this.fixos.has(id)) continue;
+      const p = s.get(id);
+      const n = [Math.round(x * 10) / 10, Math.round(y * 10) / 10] as const;
+      if (p && p[0] === n[0] && p[1] === n[1]) continue;
+      s.set(id, n);
+      mudou = true;
+    }
+    if (!mudou) return;
+    this.soltos = s;
+    this.gravarGrafo();
   }
 
   private gravar(m: Mudanca) {
@@ -153,6 +181,17 @@ export class Oficina {
   }
   mudarMeta(parte: Partial<Mundo>, chave?: string) {
     this.fazer({ meta: { ...this.meta, ...parte } }, chave);
+  }
+
+  /** Guarda uma relação da pessoa para usar de novo (a que já existe igual é reaproveitada). */
+  guardarRelacao(r: Omit<RelacaoSalva, 'id'>): RelacaoSalva {
+    const todas = this.meta.relacoes ?? [];
+    const [de, inverso] = [r.de.trim(), r.inverso.trim() || r.de.trim()];
+    const ja = todas.find((x) => x.de === de && x.inverso === inverso);
+    if (ja) return ja;
+    const nova: RelacaoSalva = { ...r, id: `r-${novoId()}`, de, inverso };
+    if (todas.length < LIMITES_RELACOES.salvas) this.mudarMeta({ relacoes: [...todas, nova] });
+    return nova;
   }
 
   /** Some de vez (não tem desfazer: o histórico é esquecido). Ligações para o que sumiu são limpas. */

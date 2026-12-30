@@ -41,6 +41,7 @@ pub const VERSAO: u32 = 30;
 const SISTEMA_PADRAO: &str = "tormenta20";
 /// molduras de token que o app sabe desenhar (`lib/regras/molduras.ts`)
 const MOLDURAS: [&str; 8] = ["ouro", "prata", "ferro", "madeira", "runas", "espinhos", "folhas", "pedra"];
+const MAX_MOLDURA_PROPRIA: usize = 2400;
 const MAX_HISTORIA_RESUMO: usize = 2000;
 mod combate;
 mod livros;
@@ -794,8 +795,13 @@ fn categoria_valida(c: Option<&str>) -> &'static str {
   }
 }
 
+/// Moldura feita pela pessoa (`lib/regras/molduraPropria.ts`): o app confere campo a campo antes de desenhar; aqui, o tamanho e as
+/// letras (nada que feche um atributo ou abra uma marca).
+fn moldura_propria(m: &str) -> bool {
+  m.len() <= MAX_MOLDURA_PROPRIA && m.strip_prefix("p1:").is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b';' | b',' | b'|')))
+}
 fn moldura_valida(v: Option<&Value>) -> Option<&str> {
-  v.and_then(Value::as_str).filter(|m| MOLDURAS.contains(m))
+  v.and_then(Value::as_str).filter(|m| MOLDURAS.contains(m) || moldura_propria(m))
 }
 
 /// As anotações são só do dono: se vierem na ficha, não são guardadas nem repassadas (nem ao mestre).
@@ -2754,8 +2760,13 @@ mod testes {
   fn token_guarda_so_moldura_conhecida() {
     let base = json!({ "tipo": "token", "id": "t1", "x": 0, "y": 0, "moldura": "runas" });
     assert_eq!(filtrar_token(&base).unwrap()["moldura"], "runas");
-    let ruim = json!({ "tipo": "token", "id": "t1", "x": 0, "y": 0, "moldura": "javascript:1" });
-    assert!(filtrar_token(&ruim).unwrap()["moldura"].is_null());
+    let propria = format!("p1:metal;c9973a;fff0b8;3b2a08;9;dentro;ffe9a0;gemas;4;100;0;b3262e;0;ffd76a;b3262e,4,8,1,{}", "a0b1".repeat(20));
+    let t = json!({ "tipo": "token", "id": "t1", "x": 0, "y": 0, "moldura": propria });
+    assert_eq!(filtrar_token(&t).unwrap()["moldura"], propria.as_str());
+    for ruim in ["javascript:1".to_string(), "p1:".into(), "p1:\"/><script>".into(), format!("p1:{}", "a".repeat(2400))] {
+      let ruim = json!({ "tipo": "token", "id": "t1", "x": 0, "y": 0, "moldura": ruim });
+      assert!(filtrar_token(&ruim).unwrap()["moldura"].is_null());
+    }
   }
 
   #[test]

@@ -6,6 +6,7 @@
   import { PORTA_PADRAO } from '../rede/protocolo';
   import { carregarPorta, portaValida, salvarPorta } from '../rede/porta';
 
+  import Creditos from '../ui/Creditos.svelte';
   import TextoLegal from '../ui/TextoLegal.svelte';
   import ListaLivros from '../ui/ListaLivros.svelte';
   import { carregarLivrosPadrao, salvarLivrosPadrao } from '../livros/preferencias';
@@ -13,7 +14,7 @@
   import PerfilForm from './PerfilForm.svelte';
   import type { Perfil } from '../perfil';
 
-  let { perfil, urlArte = () => '', onperfil, onlivros }: { perfil: Perfil; urlArte?: (rel: string) => string; onperfil: (nome: string, avatar: string) => void; onlivros?: (ids: string[]) => void } = $props();
+  let { perfil, menuPequeno = true, onmenu, urlArte = () => '', onperfil, onlivros }: { menuPequeno?: boolean; onmenu?: (pequeno: boolean) => void; perfil: Perfil; urlArte?: (rel: string) => string; onperfil: (nome: string, avatar: string) => void; onlivros?: (ids: string[]) => void } = $props();
   let tema = $state<TemaApp>(carregarTemaApp());
   let raio = $state(carregarRaio());
   let cores = $state(carregarCores());
@@ -90,6 +91,19 @@
         <button type="button" role="radio" aria-checked={tema === 'claro'} class:ativo={tema === 'claro'} onclick={() => escolherTema('claro')}><Sun size={14} /> Claro</button>
       </div>
     </div>
+    {#if onmenu}
+      <div class="linha">
+        <div class="txt">
+          <span class="rot" id="rot-menu">Menu lateral</span>
+          <span class="dica">Pequeno mostra só os ícones. O botão no pé do menu faz a mesma troca.</span>
+        </div>
+        <div class="seg" role="radiogroup" aria-labelledby="rot-menu">
+          {#each [true, false] as v (v)}
+            <button type="button" role="radio" aria-checked={menuPequeno === v} class:ativo={menuPequeno === v} onclick={() => onmenu(v)}>{v ? 'Pequeno' : 'Expandido'}</button>
+          {/each}
+        </div>
+      </div>
+    {/if}
     <div class="cores" role="group" aria-label="Cores do tema {tema}">
       <div class="txt">
         <span class="rot">Cores do tema {tema}</span>
@@ -162,6 +176,7 @@
     <h2>Sobre</h2>
     <div class="sobre">
       <TextoLegal menor />
+      <Creditos />
       {#if avisoOculto}
         <button type="button" class="abrir" onclick={verAvisoDeNovo}>Ver o aviso de novo ao abrir</button>
       {:else if ocultoAoAbrir}

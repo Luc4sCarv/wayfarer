@@ -2,6 +2,7 @@
   // Lançar magia: primeiro os aprimoramentos, com o texto de cada um e o PM total; depois a mira, com o mapa escurecido,
   // a área e quem vai ser atingido (aliados e você incluídos) antes de confirmar. A do jogador não gasta nada aqui: o PM
   // só sai quando o mestre aplica. A da ameaça (mestre) sai direto. Esc, botão direito sobre o mapa e o × cancelam.
+  import { movel } from '../ui/mover';
   import { X, Minus, Plus, Wand2 } from 'lucide-svelte';
   import { NOME_TIPO_DANO } from '../regras/defesas';
   import { ehDirecional, escolheNaArea, maximoDeAlvos, modoDaMira, precisaDeToken, rotuloArea, rotuloResistencia } from '../regras/magias/lancamento';
@@ -204,7 +205,7 @@
 {/if}
 
 {#if l}
-  <div class="painel-magia flutua {canto}" bind:offsetHeight={alturaPainel} role="dialog" aria-label={l.item ? 'Usar item' : 'Lançar magia'}>
+  <div class="painel-magia flutua {canto}" bind:offsetHeight={alturaPainel} role="dialog" aria-label={l.item ? 'Usar item' : 'Lançar magia'} use:movel={{ id: 'magia', alca: 'header' }}>
     <header>
       <strong><Wand2 size={13} /> {ameaca ? `${ameaca.nome}: ` : ''}{titulo}</strong>
       <button type="button" class="fechar" aria-label="Cancelar a magia (Esc)" title="Cancelar (Esc)" onclick={() => ctrl.cancelarMagia()}><X size={13} /></button>
@@ -362,12 +363,13 @@
   .painel-magia { position: absolute; z-index: 4; left: 10px; top: 52px; width: 290px; max-width: calc(100% - 20px); max-height: calc(100% - 114px); overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--borda); border-radius: var(--raio); background: color-mix(in srgb, var(--painel) 96%, transparent); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4); color: var(--texto); font-size: 12.5px; cursor: default; }
   .painel-magia.direita { left: auto; right: 10px; }
   .painel-magia.baixo { top: auto; bottom: 62px; }
-  header { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  /* uma rolagem só: o título e os botões ficam à vista */
+  .painel-magia > :global(*) { flex: none; }
+  header { position: sticky; top: -8px; z-index: 1; margin: -8px -10px 0; padding: 8px 10px 4px; background: var(--painel); display: flex; justify-content: space-between; align-items: center; gap: 6px; }
   header strong { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
   .resumo, .dica, .nota, .vazio { color: var(--muted); font-size: 11.5px; }
   .restricao { color: var(--aviso); }
   ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
-  .aprimoramentos { overflow-y: auto; min-height: 0; max-height: 260px; flex: 0 1 auto; }
   .aprimoramentos li { display: flex; gap: 6px; align-items: flex-start; padding: 4px 6px; border: 1px solid var(--borda); border-radius: var(--raio-p); color: var(--texto-2); font-size: 11.5px; line-height: 1.35; }
   .aprimoramentos li.marcado { border-color: var(--sage); background: var(--sel); color: var(--texto); }
   .aprimoramentos li.travado { opacity: 0.6; }
@@ -379,9 +381,9 @@
   output { min-width: 16px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
   .vezes button, .alvos button { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 1px solid var(--borda); border-radius: var(--raio-p); background: var(--painel); color: var(--texto); cursor: pointer; }
   .vezes button:disabled { opacity: 0.4; cursor: default; }
-  .alvos { max-height: 150px; overflow-y: auto; min-height: 24px; }
+  .alvos { min-height: 24px; }
   .alvos li { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 2px 4px; }
-  .escolher { display: flex; flex-wrap: wrap; gap: 4px; max-height: 96px; overflow-y: auto; }
+  .escolher { display: flex; flex-wrap: wrap; gap: 4px; }
   .escolher button { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border: 1px solid var(--borda); border-radius: var(--raio-p); background: var(--painel); color: var(--texto); font-size: 11.5px; cursor: pointer; }
   .escolher button:hover { border-color: var(--sage); background: var(--sel); }
   .custo { font-variant-numeric: tabular-nums; }
@@ -392,11 +394,11 @@
   .da-ameaca select, .cd { padding: 2px 4px; border: 1px solid var(--borda); border-radius: var(--raio-p); background: var(--campo); color: var(--texto); font: inherit; max-width: 170px; }
   .cd { width: 52px; }
   .oculto-op input { margin: 0; }
-  .texto-magia { font-size: 11.5px; color: var(--texto-2); white-space: pre-wrap; max-height: 120px; overflow-y: auto; flex: none; }
+  .texto-magia { font-size: 11.5px; color: var(--texto-2); white-space: pre-wrap; }
   .texto-magia summary { cursor: pointer; color: var(--texto); }
   .aviso { color: var(--aviso); font-size: 11.5px; }
   .aviso.erro { padding: 4px 6px; border: 1px solid var(--aviso); border-radius: var(--raio-p); }
-  .botoes { display: flex; flex-wrap: wrap; gap: 6px; }
+  .botoes { position: sticky; bottom: -8px; margin: 0 -10px -8px; padding: 6px 10px 8px; background: var(--painel); display: flex; flex-wrap: wrap; gap: 6px; }
   .pri, .sec { padding: 6px 11px; border-radius: var(--raio); font-size: 12.5px; font-weight: 600; cursor: pointer; }
   .pri { background: var(--sage); border: 1px solid var(--sage); color: var(--sobre-sage); }
   .pri:disabled { opacity: 0.45; cursor: default; }

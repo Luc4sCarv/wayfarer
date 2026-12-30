@@ -36,10 +36,8 @@
     /** citações escritas em "Só do mestre" também viram linha (desligado ao abrir o mundo) */
     segredos: boolean;
     lista: boolean;
-    /** quantas linhas o mundo tinha: se mudou, o desenho se ajeita de novo */
-    linhas: number | null;
   }
-  const memoria = untrack(() => (oficina.naMemoria as Memoria | null) ?? { lugares: new Map(), camera: null, filtro: SEM_FILTRO, mencoes: true, segredos: false, lista: false, linhas: null });
+  const memoria = untrack(() => (oficina.naMemoria as Memoria | null) ?? { lugares: new Map(), camera: null, filtro: SEM_FILTRO, mencoes: true, segredos: false, lista: false });
 
   let filtro = $state.raw<Filtro>(memoria.filtro);
   let mencoes = $state(memoria.mencoes);
@@ -116,7 +114,6 @@
   let presenca: Float32Array | null = null;
   let nascimento: { ordem: number[]; t0: number; cada: number } | null = null;
   let quadros = 0;
-  let linhasVistas = memoria.linhas;
   const parado = () => !sim || sim.parada;
   const menos = () => dur(1) === 0;
 
@@ -142,14 +139,17 @@
     if (!sim || !pintor) return;
     let mais = false;
     if (!sim.parada) {
-      if (menos() && !arrastando) {
+      // arrumar não se vê: o desenho aparece pronto e fica parado (só quem é puxado pela mão se mexe na tela)
+      if (arrumando) {
         const fim = performance.now() + 30;
         while (!sim.parada && performance.now() < fim) sim.passo();
       } else sim.passo();
       if (automatica) enquadrar(false);
       if (sim.parada) {
+        if (arrumando) soltarOsPresos();
         arrumando = false;
         guardarLugares();
+        gravarSoltos();
         if (automatica) enquadrar(false);
       }
       mais = !sim.parada;
@@ -171,13 +171,29 @@
     const s = sim;
     desenhado.nos.forEach((n, i) => lugares.set(n.id, [s.x[i], s.y[i]]));
   }
+  /** o lugar de quem ninguém arrastou também fica guardado: o grafo abre como foi visto, mesmo com gente nova */
+  function gravarSoltos() {
+    if (sim && desenhado) oficina.guardarSoltos(desenhado.nos.map((n, i) => [n.id, [sim!.x[i], sim!.y[i]]]));
+  }
+  /** quem está preso só enquanto os outros se arrumam */
+  let presos: number[] = [];
+  function prender(quem: (i: number) => boolean) {
+    soltarOsPresos();
+    sim!.x.forEach((_, i) => {
+      if (sim!.fixo[i] || !quem(i)) return;
+      sim!.fixo[i] = 1;
+      presos.push(i);
+    });
+  }
+  function soltarOsPresos() {
+    for (const i of presos) if (sim) sim.fixo[i] = 0;
+    presos = [];
+  }
   function reconstruir(novo: Grafo) {
     if (!pintor) return;
-    const mudaram = linhasVistas !== null && linhasVistas !== inteiro.arestas.length;
-    linhasVistas = inteiro.arestas.length;
     guardarLugares();
     pararNascimento();
-    const conhecidas = new Map(lugares);
+    const conhecidas = new Map<string, Posicao>([...oficina.soltos, ...lugares]);
     for (const [id, p] of oficina.fixos) conhecidas.set(id, p);
     const { x, y, novos } = posicoesIniciais(novo, conhecidas);
     sim = new Simulacao(novo, x, y);
@@ -185,19 +201,20 @@
     desenhado = novo;
     sobre = null;
     puxando = null;
-    if (!novos) {
-      sim.parar();
-      // ligação nova ou desfeita: quem mudou se aproxima ou se afasta
-      if (mudaram) sim.aquecer(0.2);
-    } else if (novos < novo.nos.length) {
-      // entrou gente nova: os outros só se ajeitam um pouco
-      sim.alfa = 0.25;
-    } else {
-      // os primeiros passos saem de uma vez, para não começar num bolo
-      const fim = performance.now() + (menos() ? 0 : 45);
-      for (let i = 0; i < 60 && performance.now() < fim; i++) sim.passo();
+    presos = [];
+    if (!novos) sim.parar();
+    else {
+      // entrou gente nova: ela acha o lugar dela, e quem já estava não sai de onde está
+      if (novos < novo.nos.length) prender((i) => conhecidas.has(novo.nos[i].id));
+      const fim = performance.now() + 45;
+      while (!sim.parada && performance.now() < fim) sim.passo();
+      if (sim.parada) {
+        soltarOsPresos();
+        guardarLugares();
+        gravarSoltos();
+      }
     }
-    arrumando = menos() && !sim.parada;
+    arrumando = !sim.parada;
     if (automatica) enquadrar(false);
     pintar();
     pedir();
@@ -321,13 +338,18 @@
       camera = { z: camera.z, x: gs.cx - (sx - gs.px) / camera.z, y: gs.cy - (sy - gs.py) / camera.z };
     } else if (gs.tipo === 'no') {
       cursor = 'grabbing';
-      arrastando = true;
+      if (!arrastando) {
+        arrastando = true;
+        arrumando = false;
+        // só os vizinhos diretos acompanham a mão; o resto do mundo não sai do lugar
+        const perto = new Set(desenhado.ligadas[gs.i].flatMap((k) => [desenhado!.arestas[k].a, desenhado!.arestas[k].b]));
+        prender((i) => i !== gs.i && !perto.has(i));
+      }
       const [wx, wy] = pintor.paraGrafo(camera, sx, sy);
       sim.fixo[gs.i] = 1;
       sim.x[gs.i] = wx;
       sim.y[gs.i] = wy;
       sobre = gs.i;
-      // os vizinhos acompanham
       if (!menos()) {
         sim.aquecer(0.12);
         pedir();
@@ -343,6 +365,13 @@
   function soltou(ev: PointerEvent) {
     const gs = gesto;
     gesto = null;
+    if (arrastando) {
+      // soltou: tudo para na hora
+      sim?.parar();
+      soltarOsPresos();
+      guardarLugares();
+      gravarSoltos();
+    }
     arrastando = false;
     cursor = 'grab';
     if (!gs || !sim || !desenhado) return;
@@ -475,6 +504,7 @@
     if (oficina.fixos.size && !(await confirmar({ titulo: 'Reorganizar o grafo', texto: 'Os pontos que você arrastou voltam a se arrumar sozinhos.', confirmar: 'Reorganizar' }))) return;
     oficina.fixar([...oficina.fixos.keys()].map((id) => [id, null]));
     lugares.clear();
+    oficina.guardarSoltos(null);
     desenhado = null;
     sim = null;
     automatica = true;
@@ -485,7 +515,9 @@
     const i = desenhado?.indice.get(id);
     if (sim && i !== undefined) {
       sim.fixo[i] = 0;
-      sim.aquecer(0.2);
+      prender((k) => k !== i);
+      sim.aquecer(0.4);
+      arrumando = true;
       pedir();
     }
   }
@@ -552,7 +584,7 @@
       if (quadro) cancelAnimationFrame(quadro);
       quadro = 0;
       guardarLugares();
-      oficina.naMemoria = { lugares, camera: automatica ? null : camera, filtro, mencoes, segredos, lista, linhas: linhasVistas } satisfies Memoria;
+      oficina.naMemoria = { lugares, camera: automatica ? null : camera, filtro, mencoes, segredos, lista } satisfies Memoria;
     };
   });
   /** liga o pintor ao canvas e acompanha o tamanho dele */
@@ -768,7 +800,7 @@
 
       {#if ligando}
         <div class="painel ligar" role="dialog" aria-label="Criar relação" tabindex="-1" style:left={`${ligando.x}px`} style:top={`${ligando.y}px`} onkeydown={(e) => { if (e.key === 'Escape') { e.preventDefault(); ligando = null; } }}>
-          <FormRelacao de={nomeDe(ligando.de)} para={nomeDe(ligando.para)} onligar={ligar} oncancelar={() => (ligando = null)} />
+          <FormRelacao de={nomeDe(ligando.de)} para={nomeDe(ligando.para)} meus={oficina.meta.relacoes} onguardar={(r) => oficina.guardarRelacao(r)} onligar={ligar} oncancelar={() => (ligando = null)} />
         </div>
       {/if}
     {/if}

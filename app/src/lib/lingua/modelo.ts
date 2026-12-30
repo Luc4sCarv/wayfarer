@@ -2,6 +2,8 @@
 // Enquanto a pessoa não grava uma palavra ou uma regra, ela é calculada a partir dos sons (sempre igual); o que foi
 // gravado não muda mais, mesmo que os sons mudem.
 import { ErroLeitura, VERSAO, deJson, idValido, novoId } from '../mundo/modelo';
+import { acrescentar, alfabetoPronto, ehVogal, emOrdem, escritaDe, formaDe, iguais, limparEscrita, partirNoAlfabeto, qualDe, semMarca, tipoDe, unidades, type Som } from './alfabeto';
+import { pecasDeTracos, tracosDe, type Forma, type Peca, type Traco } from './desenho';
 import { comMaiuscula, escolher, fonoDe, gerarPalavra, nomeDeLugar, sorteador, type Fono, type Sons } from './gerar';
 import { INSPIRACOES, inspiracao, type Ordem } from './inspiracoes';
 
@@ -27,8 +29,7 @@ export interface Marca {
   som: string;
 }
 
-/** Um traço de uma letra desenhada: x0, y0, x1, y1… de 0 a 100. */
-export type Traco = number[];
+export type { Traco } from './desenho';
 
 export interface Lingua {
   versao: number;
@@ -44,21 +45,30 @@ export interface Lingua {
   /** língua secreta: fica fora do exportar "sem o que é só do mestre" */
   soMestre?: true;
   ordem?: Ordem;
+  /** onde fica o adjetivo: "casa grande" ou "grande casa" */
+  adjetivo?: 'antes' | 'depois';
+  /** os sons dela; ausente = os que vêm com a inspiração */
+  alfabeto?: Som[];
   gramatica: Partial<Record<Regra, Marca>>;
   palavras: Palavra[];
+  /** os traços de cada som desenhado (a chave é a forma: "a", "sh", "a" + marca) */
   letras: Record<string, Traco[]>;
+  /** as peças de onde os traços saíram, para mexer nos pontos depois */
+  moldes?: Record<string, Peca[]>;
   criadaEm: string;
   editadaEm: string;
   apagadaEm?: string;
 }
 
-export const LIMITES_LINGUA = { nome: 80, palavra: 60, significado: 120, palavras: 5000, letras: 80, tracos: 40, pontos: 800 };
+export const LIMITES_LINGUA = { nome: 80, palavra: 60, significado: 120, palavras: 5000, letras: 140, tracos: 40, pontos: 800, leitura: 40 };
 
 /** as palavras que o construtor mostra uma a uma */
 export const BASICAS: readonly [string, Classe][] = [['água', 'substantivo'], ['fogo', 'substantivo'], ['pedra', 'substantivo'], ['gente', 'substantivo'], ['lua', 'substantivo'], ['árvore', 'substantivo'], ['montanha', 'substantivo'], ['caminho', 'substantivo'], ['ver', 'verbo']];
 const lista = (classe: Classe, s: string): [string, Classe][] => s.split(' ').map((x) => [x, classe]);
 /** as do dia a dia, que entram no dicionário quando a língua fica pronta */
 export const EXTRAS: readonly [string, Classe][] = [
+  ...lista('pronome', 'meu seu nosso este esse aquele quem'),
+  ...lista('particula', 'que onde quando como por sem mas ou sim dois três quatro cinco seis sete oito nove dez cem mil'),
   ...lista('substantivo', 'sol noite dia casa rei rainha espada sangue mar céu terra vento amigo inimigo nome morte vida lobo cidade guerra'),
   ...lista('verbo', 'ser estar ter ir vir falar amar comer beber matar dar fazer querer'),
   ...lista('pronome', 'eu você ele nós'),
@@ -66,7 +76,52 @@ export const EXTRAS: readonly [string, Classe][] = [
   ...lista('particula', 'e de em com para'),
 ];
 
-export const fonoDaLingua = (l: Pick<Lingua, 'inspiracoes' | 'sons'>): Fono => fonoDe(l.inspiracoes, l.sons);
+/** O alfabeto dela: o gravado, ou o da inspiração mais o que já foi desenhado. */
+export function alfabetoDe(l: Pick<Lingua, 'alfabeto' | 'inspiracoes' | 'letras'>): readonly Som[] {
+  if (l.alfabeto) return l.alfabeto;
+  const pronto = alfabetoPronto(l.inspiracoes);
+  const novas = Object.keys(l.letras).filter((f) => !pronto.some((s) => s.forma === f));
+  return novas.length ? emOrdem([...pronto, ...novas.map((forma) => ({ forma, leitura: escritaDe(forma) }))]) : pronto;
+}
+
+/** Os sons para inventar palavras: o que saiu do alfabeto não aparece mais, o que entrou passa a aparecer. */
+export function fonoDaLingua(l: Pick<Lingua, 'inspiracoes' | 'sons' | 'alfabeto'>): Fono {
+  const f = fonoDe(l.inspiracoes, l.sons);
+  if (!l.alfabeto) return f;
+  const pronto = new Set(alfabetoPronto(l.inspiracoes).map((s) => s.forma));
+  const tem = new Set(l.alfabeto.map((s) => s.forma));
+  const letras = l.alfabeto.filter((s) => tipoDe(s.forma) === 'letra');
+  const novas = letras.filter((s) => !pronto.has(s.forma)).map((s) => s.forma);
+  if (!novas.length && [...pronto].every((x) => tem.has(x) || tipoDe(x) !== 'letra')) return f;
+  type L = Fono['comecos'];
+  const cabe = (s: string) => s === '_' || unidades(s).every((u) => tem.has(u));
+  // sem nenhum que caiba, valem as letras que sobraram
+  const filtrar = (lista: L, reserva: string[]): L => {
+    const fica = lista.filter(([s]) => cabe(s));
+    return fica.some(([s]) => s !== '_') || !lista.length ? fica : reserva.length ? reserva.map((s) => [s, 1]) : lista;
+  };
+  const media = (lista: L) => lista.reduce((s, [, p]) => s + p, 0) / Math.max(1, lista.length);
+  const com = (lista: L, formas: string[]): L => {
+    const m = media(lista);
+    // o segundo "a" sai tanto quanto o primeiro
+    return [...lista, ...formas.map((x): [string, number] => [x, lista.find(([s]) => s === escritaDe(x))?.[1] ?? m * 1.4])];
+  };
+  const [vogais, consoantes] = [letras.filter((s) => ehVogal(s.forma)), letras.filter((s) => !ehVogal(s.forma))].map((x) => x.map((s) => s.forma));
+  const finais = (lista: L) => lista.filter(([s]) => s.split('|').every(cabe));
+  return {
+    ...f,
+    comecos: com(filtrar(f.comecos, consoantes), novas.filter((x) => !ehVogal(x))),
+    vogais: com(filtrar(f.vogais, vogais), novas.filter(ehVogal)),
+    fins: filtrar(f.fins, []).filter(([s]) => s !== '_'),
+    finais: finais(f.finais),
+    nomes: finais(f.nomes),
+    lugares: finais(f.lugares),
+    dobra: new Set([...f.dobra].filter((x) => tem.has(x))),
+    // os ajustes de escrita trariam de volta uma letra tirada
+    troca: f.troca.filter(([, b]) => cabe(b.replace(/\$\d/g, ''))),
+  };
+}
+export const adjetivoDe = (l: Pick<Lingua, 'adjetivo' | 'ordem' | 'inspiracoes' | 'etapa'>): 'antes' | 'depois' => l.adjetivo ?? (l.etapa !== undefined && ordemDe(l).indexOf('O') < ordemDe(l).indexOf('V') ? 'antes' : 'depois');
 export const nomeDasInspiracoes = (ids: readonly string[]) => ids.map((i) => inspiracao(i)?.nome).filter(Boolean).join(' e ');
 export const ordemDe = (l: Pick<Lingua, 'ordem' | 'inspiracoes'>): Ordem => l.ordem ?? inspiracao(l.inspiracoes[0])?.ordem ?? 'SVO';
 
@@ -127,6 +182,82 @@ export function marcar(palavra: string, m: Marca): string {
   return fim === comeco && VOGAIS.test(fim) ? a + b.slice(1) : a + b;
 }
 
+// ---------- mexer no alfabeto ----------
+
+const comAlfabeto = (l: Lingua, alfabeto: readonly Som[]): Lingua => ({ ...l, alfabeto: [...alfabeto] });
+/** Um som a mais. Já havendo um escrito igual, nasce o segundo ("a²"). */
+export function porSom(l: Lingua, escrita: string, leitura = ''): { l: Lingua; forma: string } | null {
+  const r = acrescentar(alfabetoDe(l), limparEscrita(escrita), leitura.trim().slice(0, LIMITES_LINGUA.leitura), LIMITES_LINGUA.letras);
+  return r && { l: comAlfabeto(l, r.alfabeto), forma: r.forma };
+}
+/** Tira um som do alfabeto (e o desenho dele). As palavras gravadas ficam como estão. */
+export function tirarSom(l: Lingua, forma: string): Lingua {
+  const { [forma]: _, ...letras } = l.letras;
+  const { [forma]: __, ...moldes } = l.moldes ?? {};
+  return { ...comAlfabeto(l, alfabetoDe(l).filter((s) => s.forma !== forma)), letras, ...(l.moldes ? { moldes } : {}) };
+}
+export const lerSomComo = (l: Lingua, forma: string, leitura: string): Lingua => comAlfabeto(l, alfabetoDe(l).map((s) => (s.forma === forma ? { ...s, leitura: leitura.slice(0, LIMITES_LINGUA.leitura) } : s)));
+/** Muda como o som se escreve; as palavras gravadas e o desenho acompanham. null se não cabe. */
+export function escreverSomComo(l: Lingua, forma: string, escrita: string): { l: Lingua; forma: string } | null {
+  const nova = limparEscrita(escrita);
+  const alfabeto = alfabetoDe(l);
+  const som = alfabeto.find((s) => s.forma === forma);
+  if (!nova || !som || tipoDe(forma) !== 'letra') return null;
+  if (nova === escritaDe(forma)) return { l, forma };
+  const r = acrescentar(alfabeto.filter((s) => s !== som), nova, som.leitura, LIMITES_LINGUA.letras);
+  if (!r) return null;
+  const trocar = (p: string) => partirNoAlfabeto(p, alfabeto).map((x) => (x.forma === forma ? r.forma : x.forma && x.texto.toLocaleLowerCase('pt') === escritaDe(x.forma) ? formaDe(x.texto, qualDe(x.forma)) : x.texto)).join('');
+  const chave = <T>(o: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(o).map(([k, v]) => [k === forma ? r.forma : k, v]));
+  return {
+    forma: r.forma,
+    l: {
+      ...comAlfabeto(l, r.alfabeto), letras: chave(l.letras), ...(l.moldes ? { moldes: chave(l.moldes) } : {}),
+      palavras: l.palavras.map((p) => { const palavra = trocar(p.palavra); return palavra === p.palavra ? p : { ...p, palavra }; }),
+      gramatica: Object.fromEntries(Object.entries(l.gramatica).map(([k, m]) => [k, { ...m, som: trocar(m.som) }])),
+    },
+  };
+}
+
+export interface Escolha {
+  /** o lugar do som na palavra */
+  i: number;
+  forma: string;
+  /** há outro escrito igual: dá para trocar */
+  opcoes: Som[];
+}
+/** Os sons da palavra que têm um irmão escrito igual. */
+export function escolhasDe(l: Lingua, palavra: string): Escolha[] {
+  const alfabeto = alfabetoDe(l);
+  return partirNoAlfabeto(palavra, alfabeto).flatMap((x, i) => {
+    const opcoes = x.forma ? iguais(alfabeto, x.forma) : [];
+    return opcoes.length > 1 ? [{ i, forma: x.forma, opcoes }] : [];
+  });
+}
+/** A palavra com outro dos iguais no lugar `i`. */
+export const trocarSom = (l: Lingua, palavra: string, i: number, forma: string): string =>
+  partirNoAlfabeto(palavra, alfabetoDe(l)).map((x, k) => (k === i ? formaDe(x.texto, qualDe(forma)) : x.forma ? formaDe(x.texto, qualDe(x.forma)) : x.texto)).join('');
+
+// ---------- desenhar ----------
+
+export const pecasDe = (l: Pick<Lingua, 'letras' | 'moldes'>, forma: string): Peca[] => {
+  const m = l.moldes?.[forma], t = l.letras[forma];
+  return m && t && m.length === t.length ? m : t ? pecasDeTracos(t) : [];
+};
+/** Grava o desenho de um ou mais sons. */
+export function porDesenhos(l: Lingua, novos: Record<string, readonly Peca[]>): Lingua {
+  const letras = { ...l.letras }, moldes = { ...l.moldes };
+  for (const [forma, pecas] of Object.entries(novos)) {
+    if (pecas.length) {
+      moldes[forma] = pecas.slice(0, LIMITES_LINGUA.tracos);
+      letras[forma] = tracosDe(moldes[forma]);
+    } else {
+      delete moldes[forma];
+      delete letras[forma];
+    }
+  }
+  return { ...l, letras, moldes };
+}
+
 // ---------- língua ----------
 
 export function nomeSugerido(inspiracoes: readonly string[], semente: number): string {
@@ -145,12 +276,19 @@ export function novaLingua(semente = Math.floor(Math.random() * 1e9), agora = ag
 
 /** Troca a inspiração; o nome sorteado acompanha. */
 export function trocarInspiracoes(l: Lingua, inspiracoes: string[]): Lingua {
+  // o que a pessoa tirou e pôs no alfabeto continua valendo sobre o da nova inspiração
+  if (l.alfabeto) {
+    const [antes, depois] = [alfabetoPronto(l.inspiracoes), alfabetoPronto(inspiracoes)];
+    const tem = new Set(l.alfabeto.map((s) => s.forma)), eram = new Set(antes.map((s) => s.forma));
+    const meus = l.alfabeto.filter((s) => !eram.has(s.forma));
+    l = { ...l, alfabeto: emOrdem([...depois.filter((s) => !(eram.has(s.forma) && !tem.has(s.forma)) && !meus.some((m) => m.forma === s.forma)), ...meus]) };
+  }
   return { ...l, inspiracoes, ...(l.nomeAuto ? { nome: nomeSugerido(inspiracoes, l.semente) } : {}) };
 }
 
 /** A língua fica pronta: tudo o que era sugestão passa a ser dela, e não muda mais sozinho. */
 export function terminar(l: Lingua): Lingua {
-  let r: Lingua = { ...l, ordem: ordemDe(l), gramatica: Object.fromEntries(REGRAS.map(([k]) => [k, marcaDe(l, k)])) };
+  let r: Lingua = { ...l, ordem: ordemDe(l), adjetivo: adjetivoDe(l), alfabeto: [...alfabetoDe(l)], gramatica: Object.fromEntries(REGRAS.map(([k]) => [k, marcaDe(l, k)])) };
   delete r.nomeAuto;
   for (const [significado, classe] of [...BASICAS, ...EXTRAS]) if (!palavraDe(r, significado)) r = darPalavra(r, significado, classe, sugerir(r, significado, classe));
   return r;
@@ -192,14 +330,31 @@ export function lerLingua(bruto: string, id: string): Lingua {
     const x = obj(m, 'gramática');
     gramatica[k] = { ...x, jeito: JEITOS.some(([j]) => j === x.jeito) ? (x.jeito as Jeito) : falhou('gramática'), som: texto(x.som, 20, 'gramática') };
   }
+  const formaValida = (f: unknown): f is string => typeof f === 'string' && semMarca(f).length > 0 && [...semMarca(f)].length <= 6 && [...f].length <= 7;
   const letrasCruas = obj(o.letras ?? {}, 'letras');
   if (Object.keys(letrasCruas).length > LIMITES_LINGUA.letras) falhou('letras demais');
   const letras = Object.fromEntries(
     Object.entries(letrasCruas).map(([letra, tracos]) => {
-      if ([...letra].length > 2 || !Array.isArray(tracos) || tracos.length > LIMITES_LINGUA.tracos) falhou('letra');
+      if (!formaValida(letra) || !Array.isArray(tracos) || tracos.length > LIMITES_LINGUA.tracos) falhou('letra');
       return [letra, (tracos as unknown[]).map((t) => (Array.isArray(t) && t.length <= LIMITES_LINGUA.pontos && t.length % 2 === 0 ? t.map((v) => Math.max(0, Math.min(100, num(v, 'letra')))) : falhou('letra')))];
     }),
   );
+  const FORMAS: Forma[] = ['livre', 'reta', 'curva', 'circulo'];
+  const moldes = o.moldes === undefined ? undefined : Object.fromEntries(Object.entries(obj(o.moldes, 'letras')).filter(([f]) => letras[f]).map(([f, v]) => [f, (Array.isArray(v) && v.length <= LIMITES_LINGUA.tracos ? v : falhou('letra')).map((x: unknown) => {
+    const q = obj(x, 'letra');
+    const p = Array.isArray(q.p) && q.p.length >= 2 && q.p.length <= LIMITES_LINGUA.pontos && q.p.length % 2 === 0 ? q.p.map((n) => Math.max(0, Math.min(100, num(n, 'letra')))) : falhou('letra');
+    const f2 = FORMAS.includes(q.f as Forma) ? (q.f as Forma) : falhou('letra');
+    if ((f2 === 'reta' && p.length !== 4) || (f2 === 'curva' && p.length !== 6) || (f2 === 'circulo' && p.length !== 4)) falhou('letra');
+    return { f: f2, p };
+  })]));
+  const vistos = new Set<string>();
+  const alfabeto = o.alfabeto === undefined ? undefined : (Array.isArray(o.alfabeto) && o.alfabeto.length <= LIMITES_LINGUA.letras ? (o.alfabeto as unknown[]) : falhou('alfabeto')).flatMap((v) => {
+    const s = obj(v, 'alfabeto');
+    if (!formaValida(s.forma)) return falhou('alfabeto');
+    if (vistos.has(s.forma)) return [];
+    vistos.add(s.forma);
+    return [{ forma: s.forma, leitura: texto(s.leitura ?? '', LIMITES_LINGUA.leitura, 'alfabeto') }];
+  });
   const r: Lingua = {
     ...(o as unknown as Lingua),
     versao: typeof o.versao === 'number' ? o.versao : VERSAO,
@@ -220,12 +375,15 @@ export function lerLingua(bruto: string, id: string): Lingua {
       } as Palavra;
     }),
     letras,
+    ...(moldes ? { moldes } : {}),
+    ...(alfabeto ? { alfabeto } : {}),
     criadaEm: texto(o.criadaEm ?? '', 40, 'data'),
     editadaEm: texto(o.editadaEm ?? '', 40, 'data'),
   };
   if (o.soMestre !== true) delete r.soMestre;
   if (o.etapa === undefined) delete r.etapa;
-  else r.etapa = Math.max(0, Math.min(7, Math.round(num(o.etapa, 'etapa'))));
+  else r.etapa = Math.max(0, Math.min(6, Math.round(num(o.etapa, 'etapa'))));
+  if (o.adjetivo !== 'antes' && o.adjetivo !== 'depois') delete r.adjetivo;
   if (o.ordem === undefined) delete r.ordem;
   else r.ordem = ORDENS.includes(o.ordem as Ordem) ? (o.ordem as Ordem) : falhou('ordem');
   if (o.nomeAuto === true) r.nomeAuto = true;

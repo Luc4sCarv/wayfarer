@@ -97,7 +97,7 @@ export function fonoDe(ids: readonly string[], sons: Sons = { dureza: 0, tamanho
 
 /** nada que soe como palavrão em português */
 const FEIAS = /^(cu|cus|cuzao|puta|puto|bunda|pau|pica|rola|xota|xana|bosta|foda|fode|fodo|pinto|peido|bicha|anus|anal|penis|sexo|chupa|gozo|goza|mijo|mija|caga|cago|coco|burro|nazi|tesao|teta|tetas|vaca|corno|veado|pum|xixi)$|puta|puto|merd|caralh|bucet|bocet|porra|fod[aeiou]|xoxot|piroc|viad|cuz|punhet|boquet/;
-const semMarcas = (s: string) => s.normalize('NFD').replace(/[\p{Diacritic}'ʻ]/gu, '').toLowerCase();
+const semMarcas = (s: string) => s.normalize('NFD').replace(/[\p{Diacritic}'ʻ\uFE00-\uFE0F]/gu, '').toLowerCase();
 export const feia = (s: string) => FEIAS.test(semMarcas(s));
 
 const VOGAL = /[aeiouyäöüøåâêîôûāēīōūãõĩũıáéíóúàèìòùọẹ]/i;
@@ -167,7 +167,7 @@ export function gerarPalavra(f: Fono, r: () => number, p: Pedido = {}): string {
   let palavra = '';
   for (let tentativa = 0; tentativa < 60; tentativa++) {
     palavra = montar(f, r, p);
-    const letras = [...palavra].length;
+    const letras = [...palavra.replace(/[\uFE00-\uFE0F]/g, '')].length;
     // palavra de verdade tem pelo menos três letras (menos as partículas, pedidas com uma sílaba)
     if (letras < ((p.max ?? 4) > 1 ? 3 : 2) || letras > 15 || feia(palavra) || /['ʻ]$/.test(palavra)) continue;
     if (/(.)\1\1/u.test(palavra) || consoantesSeguidas(palavra) > f.amontoado) continue;
