@@ -2,8 +2,11 @@
 // pega. A mesma conta vale para a prévia do jogador e para a decisão no app do mestre.
 import { calcular } from '../calculos';
 import type { Catalogo, Derivados, Ficha } from '../tipos';
+import { resumoUso, pecasDaFicha } from '../emUso';
+import { aplicarComponentes, catalisadoresDaFicha, esotericosNaMao, porDado, type Componente, type ComponentesEscolhidos } from './componentes';
 import { atingidos, encaixarOrigem, type Molde, type Ocupante, type Ponto } from './area';
 import { conjuracao, custoPm, type Conjuracao } from './conjurador';
+import { somarDados } from './expressao';
 import { circuloExigido, preparar, type Escolhas, type Preparo } from './preparar';
 import type { Area, Efeito, MagiaComCombate } from './tipos';
 
@@ -28,26 +31,98 @@ export interface Lancamento {
   bloqueios: string[];
   /** avisam sem travar */
   avisos: string[];
+  // ----- F2e -----
+  /** o que dá para usar neste lançamento */
+  esotericos: Componente[];
+  catalisadores: (Componente & { quantidade: number })[];
+  /** os escolhidos ('' = nenhum) */
+  esoterico: string;
+  catalisador: string;
+  /** Dedo de Ente: rola depois de gastar PM */
+  recupera?: { dado: string; em: number; pm: number; fonte: string };
 }
 
 /** `reservado`: PM de magias já confirmadas que a ficha ainda não descontou. */
-export function prepararLancamento(f: Ficha, cat: Catalogo, id: string, escolhas: Escolhas = {}, reservado = 0, d: Derivados = calcular(f, cat)): Lancamento | null {
-  const magia = magiaDoCatalogo(cat, id);
-  if (!magia?.combate) return null;
-  const conj = conjuracao(f, d, cat, magia);
+export function prepararLancamento(f: Ficha, cat: Catalogo, id: string, escolhas: Escolhas = {}, reservado = 0, d: Derivados = calcular(f, cat), componentes: ComponentesEscolhidos = {}): Lancamento | null {
+  const doLivro = magiaDoCatalogo(cat, id);
+  if (!doLivro?.combate) return null;
+  const magia = comOsPoderes(doLivro, d);
+  // um esotérico por magia: o escolhido (ou o primeiro que faz algo); os outros não contam
+  const esotericos = esotericosNaMao(f, cat);
+  const esoterico = componentes.esoterico !== undefined
+    ? esotericos.find((x) => x.chave === componentes.esoterico)
+    : esotericos.find((x) => x.efeitos.length || d.magiaItens.some((m) => m.peca === x.chave)) ?? esotericos[0];
+  const fora = new Set(esotericos.filter((x) => x !== esoterico).map((x) => x.chave));
+  const conj = conjuracao(f, fora.size ? { ...d, magiaItens: d.magiaItens.filter((m) => !fora.has(m.peca)) } : d, cat, magia);
   const preparo = preparar(magia, escolhas, conj.circuloMax);
-  const { total, dentroDoLimite } = custoPm(preparo.pm, magia.pm, conj);
+  const catalisadores = catalisadoresDaFicha(f, cat);
+  const catalisador = catalisadores.find((x) => x.chave === componentes.catalisador);
   const livro = f.livroARisca !== false;
+  if (livro) ajustarEfeito(preparo, conj, d);
+  const ajuste = aplicarComponentes(preparo, magia, [esoterico, catalisador].filter((x): x is Componente => !!x), conj.tradicao);
+  porDado(preparo, d.lancamentoItens ?? [], conj.notas);
+  conj.cd += ajuste.cd;
+  // o desconto do catalisador e do Harmonizado soma com as outras reduções
+  if (ajuste.reducao) conj.acumulada = (conj.acumulada ?? 0) + ajuste.reducao;
+  conj.notas.push(...ajuste.notas);
+  // Bolsa de Pó: PM que só paga aprimoramentos
+  const gratis = Math.min(ajuste.pmGratis, Math.max(0, preparo.pm - magia.pm));
+  const { total, dentroDoLimite } = custoPm(preparo.pm - gratis, magia.pm, conj);
   const pm = Math.max(0, (f.pmAtual ?? d.pmMax.total) + (f.pmTemp ?? 0) - reservado);
   const bloqueios: string[] = [];
   const avisos = [...preparo.avisos];
   if (!d.magias.some((x) => x.id === id)) bloqueios.push('A ficha não tem esta magia.');
   const regra = (texto: string) => (livro ? bloqueios : avisos).push(texto);
+  const dada = d.magias.find((x) => x.id === id && x.concedida)?.concedida;
+  const semMagia = d.poderes?.semMagia;
+  if (semMagia && !semMagia.exceto.includes(id)) regra(`${semMagia.fonte}: não dá para lançar magias agora.`);
+  if (dada?.truque && !preparo.truque) regra(`${dada.fonte}: esta magia só com o aprimoramento Truque.`);
   // truque com outros aprimoramentos zeraria o custo deles: trava mesmo com a regra desligada
   for (const e of preparo.erros) e.startsWith('Um truque') ? bloqueios.push(e) : regra(e);
   if (total > pm) regra(`PM insuficiente: custa ${total}, há ${pm}.`);
   if (!dentroDoLimite) regra(`Acima do limite de ${conj.limitePm} PM por uso (custa ${total}).`);
-  return { magia, preparo, conj, custo: total, pm, forca: d.atributos.for.total, livro, bloqueios, avisos };
+  if (componentes.catalisador && !catalisador) bloqueios.push('A ficha não tem este catalisador.');
+  if (catalisador && resumoUso(pecasDaFicha(f, cat).filter((p) => !p.recolhida)).maos >= 2) regra(`Sem mão livre para empunhar ${catalisador.nome}.`);
+  return {
+    magia, preparo, conj, custo: total, pm, forca: d.atributos.for.total, livro, bloqueios, avisos,
+    esotericos, catalisadores, esoterico: esoterico?.chave ?? '', catalisador: catalisador?.chave ?? '', ...(ajuste.recupera && total > 0 ? { recupera: ajuste.recupera } : {}),
+  };
+}
+
+/** Magia Acelerada, Ampliada e Discreta: aprimoramentos a mais, que o mestre resolve. */
+function comOsPoderes(m: MagiaComCombate, d: Derivados): MagiaComCombate {
+  // a Acelerada só serve a magias de execução de movimento, padrão ou completa
+  const extras = (d.poderes?.aprimoramentos ?? []).filter((a) => !a.descricao.startsWith('Magia Acelerada') || /movimento|padr|completa/i.test(m.execucao));
+  return extras.length ? { ...m, aprimoramentos: [...(m.aprimoramentos ?? []), ...extras] } : m;
+}
+
+/** O que os poderes mudam no efeito já preparado: cura (Cura Gentil, Aura Restauradora) e CD de Fortitude. */
+function ajustarEfeito(p: Preparo, c: Conjuracao, d: Derivados): void {
+  const cura = d.poderes?.curaMagica;
+  if (cura && p.efeito.cura) {
+    const dados = [...p.efeito.cura.dados.matchAll(/(\d*)d\d+/g)].reduce((s, x) => s + (x[1] ? +x[1] : 1), 0);
+    const extra = cura.porDado * dados + Math.max(0, cura.valor);
+    if (extra) {
+      p.efeito.cura = { ...p.efeito.cura, dados: somarDados(p.efeito.cura.dados, String(extra)) };
+      c.notas.push(`${cura.fontes.join(' e ')}: cura +${extra}`);
+    }
+  }
+  // linhagem dracônica: +1 por dado nas magias do tipo
+  for (const x of d.poderes?.danoPorDado ?? []) {
+    if (!p.efeito.dano?.some((y) => y.tipo === x.tipoDano)) continue;
+    p.efeito.dano = p.efeito.dano.map((y) => {
+      if (y.tipo !== x.tipoDano) return y;
+      const dados = [...y.dados.matchAll(/(\d*)d\d+/g)].reduce((s, m) => s + (m[1] ? +m[1] : 1), 0);
+      return { ...y, dados: somarDados(y.dados, String(dados * x.valor)) };
+    });
+    c.notas.push(`${x.rotulo}: +${x.valor} por dado de dano`);
+  }
+  if (p.efeito.resistencia?.pericia === 'fortitude') {
+    for (const x of d.poderes?.cdFortitude ?? []) {
+      c.cd += x.valor;
+      c.notas.push(`${x.rotulo}: CD +${x.valor}`);
+    }
+  }
 }
 
 /** O aprimoramento pode ser marcado? (os que pedem um círculo que a ficha não tem ficam desligados) */

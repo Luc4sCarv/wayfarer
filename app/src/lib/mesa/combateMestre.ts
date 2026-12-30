@@ -4,6 +4,7 @@ import { acertou, aplicarDano, calcularDano, devolver, type ContaDano, type Reti
 import type { Defesas } from '../regras/defesas';
 import { ataqueDeclaradoDeJson, type AtaqueDeclarado } from './combateAtaque';
 import type { CartaoAcao } from './cartaoAcao';
+import { condicaoDoAtaque } from './emChamas';
 import type { Sustento } from '../regras/magias/sustento';
 import { magiasSalvas, reenviarMagias, type AcaoMagia, type EfeitoMagiaJogador } from './combateMagia';
 import type { Mensagem } from './chat';
@@ -159,6 +160,10 @@ function gravar(l: LivroCombate, a: Acao): LivroCombate {
 export const acaoDe = (l: LivroCombate, id: string) => l.acoes.find((a) => a.id === id);
 export const pendentesDoMestre = (l: LivroCombate) => l.acoes.filter((a) => a.estado === 'aguardando_mestre');
 
+/** A nota do ataque; errando, avisa o que volta (poder que o livro só cobra no acerto). */
+const notaDoCartao = (a: Acao, acerto: boolean | null) =>
+  [a.ataque.nota, acerto === false && a.ataque.volta ? `errou: volta ${a.ataque.volta}` : ''].filter(Boolean).join('; ').slice(0, 200);
+
 export function cartaoDaAcao(a: Acao): CartaoAcao {
   const r = a.ataque.rolagem;
   const acerto = a.estado === 'aguardando_mestre' || a.estado === 'recusado' ? null : a.acerto;
@@ -176,12 +181,13 @@ export function cartaoDaAcao(a: Acao): CartaoAcao {
     d20: r.d20,
     bonus: r.bonus,
     total: r.total,
-    ...(a.ataque.nota ? { nota: a.ataque.nota } : {}),
+    ...(notaDoCartao(a, acerto) ? { nota: notaDoCartao(a, acerto) } : {}),
     acertou: acerto,
     critico,
     dano: critico ? r.danoCritico : r.danoNormal,
     detalhe: critico || !r.ameaca ? r.detalhe : '',
     ...(a.oculto ? { oculto: true } : {}),
+    ...(condicaoDoAtaque(a.ataque.chave) ? { condicao: condicaoDoAtaque(a.ataque.chave) } : {}),
     cena: { pagina: a.pagina, alvo: a.alvo, ...(a.atacanteToken ? { de: a.atacanteToken } : {}), ...(a.ataque.projetil ? { projetil: a.ataque.projetil } : {}) },
     ...(a.ajustado ? { ajustado: true } : {}),
     // jogador: a conta é dele, pública; ameaça: tudo que revela as defesas vai em `segredo`
@@ -199,6 +205,8 @@ const propostaDe = (a: Acao): Efeito => ({
 /** O cartão do momento em que o ataque é resolvido: o único que toca animação. */
 const cartaoResolvido = (a: Acao): Efeito => {
   const mensagem = mensagemDaAcao(a);
+  // o dano de uma condição não é golpe: não toca animação de ataque
+  if (condicaoDoAtaque(a.ataque.chave)) return { tipo: 'cartao', mensagem };
   return { tipo: 'cartao', mensagem: mensagem.tipo === 'acao' ? { ...mensagem, acao: { ...mensagem.acao, animar: true } } : mensagem };
 };
 

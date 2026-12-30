@@ -1,5 +1,6 @@
 // Playlist da mesa (Fase 8.0.6): faixas do YouTube por link, guardadas por mesa no computador do mestre, e o estado de
 // reprodução que vai à rede (`EstadoAudio`). TS puro: nada aqui toca em áudio nem em rede.
+import { ehCaminhoGaleria } from '../arquivos';
 import type { EstadoAudio, FaixaAudio } from '../rede/protocolo';
 import { ID_VIDEO } from '../rede/protocolo';
 import type { ItemAudio } from './paginas';
@@ -153,7 +154,7 @@ export interface Playlists {
 
 const limparNomeLista = (n: string) => n.replace(/[\u0000-\u001f]/g, '').trim().slice(0, MAX_NOME_LISTA);
 /** Só caminhos da biblioteca (imagens do próprio app); nada de ".." nem de links. */
-export const capaValida = (c: unknown): c is string => typeof c === "string" && c.length <= 300 && /^(biblioteca|galerias)\//.test(c) && !c.includes("..");
+export const capaValida = (c: unknown): c is string => typeof c === "string" && c.length <= 300 && ehCaminhoGaleria(c);
 const novaLista = (id: string, nome: string, faixas: ItemAudio[] = []): Lista => ({ id, nome, faixas, aleatorio: false, repetirLista: false });
 
 export const playlistsVazias = (): Playlists => ({ atual: 'p1', listas: [novaLista('p1', 'Playlist 1')] });

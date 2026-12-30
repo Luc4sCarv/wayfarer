@@ -5,6 +5,7 @@ import type { Pagina } from '../mesa/paginas';
 import { alternarPorta } from '../mesa/luz';
 import { aplicarOpDesenhos } from '../mesa/anotacoes';
 import type { EventoFx } from '../mesa/fx';
+import type { LivroRede } from '../livros/rede';
 import { iniciativaVazia, textoErro, type CampanhaRede, type DoServidor, type EnvioInfo, type ListaRede, type EstadoAudio, type EstadoIniciativa, type JogadorOnline, type PapelRede, type DestinoMsg } from './protocolo';
 
 export type StatusRede = 'desconectado' | 'conectando' | 'conectado' | 'reconectando' | 'recusado' | 'fechada';
@@ -39,6 +40,8 @@ export interface EstadoRede {
   /** jogador: pode controlar a playlist? e as playlists que vê quando pode */
   playlistPode: boolean;
   playlistListas: ListaRede[];
+  /** livros além do Básico que a mesa usa */
+  livros: LivroRede[];
   /** último erro devolvido pelo servidor (ex.: "Só o mestre pode fazer isso.") */
   aviso: string;
 }
@@ -70,6 +73,7 @@ export const estadoInicialRede = (papel: PapelRede = 'jogador'): EstadoRede => (
   arquivos: {},
   playlistPode: false,
   playlistListas: [],
+  livros: [],
   aviso: '',
 });
 
@@ -78,7 +82,7 @@ export const estadoInicialRede = (papel: PapelRede = 'jogador'): EstadoRede => (
  * (quem mandou, para quem) vira `sussurro` nas mensagens de texto, para o chat saber de quem é e contar não lidos.
  */
 function marcarPrivada(m: Mensagem, destino: DestinoMsg, deId = '', para = '', jogadores: JogadorOnline[] = []): Mensagem {
-  if (destino === 'todos' || m.tipo === 'sistema' || m.tipo === 'ataque' || m.tipo === 'acao') return m;
+  if (destino === 'todos' || m.tipo === 'sistema' || m.tipo === 'acao') return m;
   if (destino === 'jogador') {
     if (m.tipo !== 'texto' || !para) return m;
     const nome = m.sussurro?.paraNome || jogadores.find((j) => j.id === para)?.nome || '';
@@ -136,8 +140,11 @@ export function reduzir(e: EstadoRede, m: DoServidor): EstadoRede {
         arquivos: manterArquivos(e.arquivos, m.estado.envios ?? []),
         playlistPode: m.estado.playlistPode === true,
         playlistListas: m.estado.playlistListas ?? [],
+        livros: m.estado.livros ?? [],
         aviso: '',
       };
+    case 'livros':
+      return { ...e, livros: m.lista };
     case 'mensagem': {
       // o cartão de combate muda de estado: substitui o anterior no mesmo lugar
       const i = e.mensagens.findIndex((x) => x.id === m.mensagem.id);

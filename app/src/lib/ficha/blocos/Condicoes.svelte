@@ -8,7 +8,7 @@
   const c = usarFicha();
   const ficha = $derived(c.ficha);
   const d = $derived(c.d);
-  const condDisponiveis = $derived(Object.values(catalogo.condicoes).filter((x) => !ficha.condicoes.includes(x.id)));
+  const condDisponiveis = $derived(Object.values(catalogo.condicoes).filter((x) => !x.faltando && !ficha.condicoes.includes(x.id)));
   const nomeCond = (id: string) => catalogo.condicoes[id]?.nome ?? id;
   /** quem sustenta cada condição (magias) acompanha na hora: tirar e pôr de novo é "à mão" */
   function mudar(condicoes: string[]) {

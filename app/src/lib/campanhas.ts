@@ -1,4 +1,5 @@
 // Lógica pura da página inicial: modelo de campanha, ordenação, destaque e tempo relativo.
+import { idsDeLivros } from './livros/preferencias';
 
 export type Papel = 'mestre' | 'jogador';
 
@@ -9,6 +10,8 @@ export interface Campanha {
   papel: Papel;
   /** capa: caminho relativo à pasta de dados (campanhas/<id>.<ext> ou biblioteca/<cat>/<arquivo>) */
   arte?: string;
+  /** livros ligados na mesa, além do Básico (só o mestre escolhe; ausente = só o Básico) */
+  livros?: string[];
   /** ficha vinculada à mesa (só faz sentido para o papel de jogador) */
   fichaId?: string;
   sessaoAtual: { numero: number; titulo: string };
@@ -85,7 +88,15 @@ export interface DadosCampanha {
   id?: string;
   /** criar: capa. editar: undefined = mantém; null ou '' = remove */
   arte?: string | null;
+  /** editar: undefined = mantém */
+  livros?: string[];
 }
+
+/** sem livros, a campanha não ganha o campo */
+const comLivros = (v: unknown): { livros?: string[] } => {
+  const l = idsDeLivros(v);
+  return l.length ? { livros: l } : {};
+};
 
 export const novoIdCampanha = (agora: Date = new Date()) => `c${agora.getTime().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -96,6 +107,7 @@ export function criarCampanha(d: DadosCampanha, agora: Date = new Date()): Campa
     sistema: d.sistema || SISTEMA_PADRAO,
     papel: d.papel,
     ...(d.arte ? { arte: d.arte } : {}),
+    ...comLivros(d.livros),
     sessaoAtual: { numero: Math.max(1, Math.floor(d.numeroSessao) || 1), titulo: d.tituloSessao.trim() },
     ...(d.papel === 'jogador' && d.fichaId ? { fichaId: d.fichaId } : {}),
     ultimoJogo: agora.toISOString(),
@@ -106,16 +118,26 @@ export function criarCampanha(d: DadosCampanha, agora: Date = new Date()): Campa
 export function editarCampanha(lista: readonly Campanha[], id: string, d: DadosCampanha): Campanha[] {
   return lista.map((c) => {
     if (c.id !== id) return c;
-    const { fichaId: _antiga, arte: arteAntiga, ...resto } = c;
+    const { fichaId: _antiga, arte: arteAntiga, livros: livrosAntigos, ...resto } = c;
     const arte = d.arte === undefined ? arteAntiga : d.arte || undefined;
     return {
       ...resto,
       ...(arte ? { arte } : {}),
+      ...comLivros(d.livros ?? livrosAntigos),
       nome: d.nome.trim() || c.nome,
       papel: d.papel,
       sessaoAtual: { numero: Math.max(1, Math.floor(d.numeroSessao) || 1), titulo: d.tituloSessao.trim() },
       ...(d.papel === 'jogador' && d.fichaId ? { fichaId: d.fichaId } : {}),
     };
+  });
+}
+
+/** Os livros da mesa (sem o Básico) mudaram por dentro dela. */
+export function definirLivrosDaCampanha(lista: readonly Campanha[], id: string, livros: readonly string[]): Campanha[] {
+  return lista.map((c) => {
+    if (c.id !== id) return c;
+    const { livros: _antigos, ...resto } = c;
+    return { ...resto, ...comLivros(livros) };
   });
 }
 
@@ -146,6 +168,7 @@ export function campanhasDeJson(txt: string | null): Campanha[] {
         sistema: typeof c.sistema === 'string' ? c.sistema : SISTEMA_PADRAO,
         papel: c.papel === 'jogador' ? 'jogador' : 'mestre',
         ...(typeof c.arte === 'string' && c.arte ? { arte: c.arte } : {}),
+        ...comLivros(c.livros),
         ...(typeof c.fichaId === 'string' && c.fichaId ? { fichaId: c.fichaId } : {}),
         sessaoAtual: {
           numero: Number.isFinite(c.sessaoAtual?.numero) ? c.sessaoAtual.numero : 1,

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { condicaoDoAtaque } from './emChamas';
   // Faixa do combate no alto do painel lateral (nunca cobre o mapa): a confirmação do mestre, o dano que o jogador
   // revisa e a escolha do ataque depois do duplo clique num alvo. Um item por vez; o resto fica na fila.
   import { Check, X, Crosshair, Wand2, EyeOff } from 'lucide-svelte';
@@ -216,11 +217,15 @@
   </section>
 {:else if proposta?.ataque}
   <section class="combate dano" aria-label="Revisar dano">
-    <header><strong>Você sofreu um ataque</strong>{#if ctrl.pendentes.length > 1}<span class="n">1 de {ctrl.pendentes.length}</span>{/if}</header>
-    <div>{proposta.atacante} — {proposta.ataque.arma}</div>
+    <header><strong>{condicaoDoAtaque(proposta.ataque.chave) ? 'Você está em chamas' : 'Você sofreu um ataque'}</strong>{#if ctrl.pendentes.length > 1}<span class="n">1 de {ctrl.pendentes.length}</span>{/if}</header>
+    <div>{condicaoDoAtaque(proposta.ataque.chave) ? `${proposta.ataque.arma}: ${proposta.ataque.dano} de fogo no início do turno` : `${proposta.atacante} — ${proposta.ataque.arma}`}</div>
     {#if dano}
       <div class="conta">
         <div>Dano {dano.conta.rolado}{proposta.ataque.tipos.length ? ` de ${proposta.ataque.tipos.map((t) => NOME_TIPO_DANO[t]).join(' ou ')}` : ''}</div>
+        {#if proposta.ataque.rolagem.extra}
+          {@const x = proposta.ataque.rolagem.extra}
+          <div class="red parte-extra">{dano.conta.rolado - x >= 0 ? `${dano.conta.rolado - x} ${x < 0 ? '−' : '+'} ${Math.abs(x)}` : x} de extra (não multiplica no crítico)</div>
+        {/if}
         {#each reducoes(dano.conta) as l (l)}<div class="red">{l}</div>{/each}
         <div>Pela sua ficha: <strong>{dano.conta.final}</strong></div>
         {#if dano.naoInterpretado.length}<div class="aviso">Não entrou na conta (confira): {dano.naoInterpretado.join('; ')}</div>{/if}

@@ -4,6 +4,7 @@ import { ClienteRede } from './cliente';
 import { lerEndereco } from './protocolo';
 import { resumoDeFicha } from './resumo';
 import { miniaturaDoRetrato } from './miniatura';
+import { instaladosParaRede } from '../livros/rede';
 import type { Perfil } from '../perfil';
 import type { Ficha } from '../regras/tipos';
 
@@ -25,6 +26,7 @@ export async function abrirConexao(p: PedidoConexao): Promise<ClienteRede> {
     clienteId: p.perfil.id,
     papel: 'jogador',
     codigo: p.codigo.trim(),
+    livros: instaladosParaRede(),
     perfil: {
       avatar: await miniaturaDoRetrato(p.perfil.avatar),
       ...(plana ? { ficha: plana, resumo: resumoDeFicha(plana), retrato: await miniaturaDoRetrato(plana.retrato) } : {}),

@@ -4,6 +4,8 @@
   import '../ficha/ficha.css';
   import './assistente.css';
   import { catalogo, carregarMagias } from '../conteudo';
+  import { registrarLivros, semFantasmas } from '../livros/origem';
+  import { infoDoLivro } from '../livros/instalados';
   import { arquivosDisponivel, iniciarUrls, removerRetrato, salvarRetrato, urlArquivo } from '../arquivos';
   import { ErroRetrato, prepararRetrato } from '../retrato';
   import { guardarPrefs, temaEfetivo } from '../fichaUi';
@@ -49,7 +51,8 @@
     oncancelar: () => void;
   } = $props();
 
-  const cat = catalogo;
+  // o que falta por livro desligado (de alguma ficha aberta antes) não entra na criação
+  const cat = semFantasmas(catalogo);
   let magiasCarregadas = $state(false);
   let baseOk = $state(false);
   let pronto = $state(false);
@@ -202,6 +205,8 @@
   });
 
   function guardarSalva(ficha: Ficha, id: string) {
+    const deLivros = registrarLivros(ficha, cat, (livro) => infoDoLivro(livro)?.nome);
+    if (deLivros) ficha = { ...ficha, deLivros };
     const s = criarFichaSalva(ficha, new Date(), sistema, id);
     guardarPrefs(s.id, { modo: 'jogar', tema: r.tema });
     apagarRascunho();

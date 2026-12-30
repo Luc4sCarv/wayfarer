@@ -23,8 +23,8 @@
     emJanela?: string[];
     urlArte?: (rel: string) => string;
     onabrir: (id: string) => void;
-    onnova: () => void;
-    onguiada: (modo: 'novo' | 'continuar' | 'aleatoria') => void;
+    onnova: (sistema: string) => void;
+    onguiada: (modo: 'novo' | 'continuar' | 'aleatoria', sistema: string) => void;
     onduplicar: (id: string) => void;
     onexcluir: (id: string) => void;
   } = $props();
@@ -129,7 +129,7 @@
 {#if guia}<GuiaRapido onfechar={() => (guia = false)} />{/if}
 
 {#if modal}
-  <NovaFichaModal onroll20={() => { modal = false; roll20 = true; }} onfechar={() => (modal = false)} onavancada={() => { modal = false; onnova(); }} onguiada={(m) => { modal = false; onguiada(m); }} />
+  <NovaFichaModal onroll20={() => { modal = false; roll20 = true; }} onfechar={() => (modal = false)} onavancada={(s) => { modal = false; onnova(s); }} onguiada={(m, s) => { modal = false; onguiada(m, s); }} />
 {/if}
 
 <style>

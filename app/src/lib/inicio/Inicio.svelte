@@ -56,7 +56,7 @@
 
   function salvar(d: DadosCampanha) {
     if (form) onmudar(editarCampanha(campanhas, form.id, d));
-    else onmudar([...campanhas, criarCampanha({ ...d, sistema })]);
+    else onmudar([...campanhas, criarCampanha(d)]);
     form = undefined;
   }
   function excluir(id: string) {

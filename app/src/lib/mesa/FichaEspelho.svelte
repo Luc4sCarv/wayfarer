@@ -3,15 +3,20 @@
   import { ArrowLeft, Minus, Plus, Wifi, WifiOff } from 'lucide-svelte';
   import { catalogo } from '../conteudo';
   import { nomeTamanho } from '../fichaUi';
+  import { textoExtra } from '../dados';
   import LivroARisca from '../ficha/blocos/LivroARisca.svelte';
   import { calcular } from '../regras/calculos';
+  import { avisosDeLivros } from '../livros/origem';
   import { ATRIBUTOS, NOME_ATRIBUTO, type Ficha } from '../regras/tipos';
   import { estadoPv, limitarPm, limitarPv, pisoPv } from '../regras/pontos';
+  import NotaPessoal from './NotaPessoal.svelte';
   import { campoNumero } from './campoNumero';
   import type { JogadorOnline, PatchPontos } from '../rede/protocolo';
 
   // Ficha de um jogador vista pelo mestre: tudo só leitura, menos PV, PM (atuais e temporários) e condições.
-  let { jogador, ficha, onvoltar, onalterar, online = true }: {
+  let { jogador, ficha, onvoltar, onalterar, online = true, chaveNota = '' }: {
+    /** onde ficam as anotações do mestre sobre este personagem ('' = sem anotações) */
+    chaveNota?: string;
     jogador: JogadorOnline;
     ficha: Ficha | null;
     onvoltar: () => void;
@@ -72,6 +77,7 @@
   </header>
   {#if !online}<p class="aviso">Este jogador está desconectado: o que aparece é o último estado recebido e as alterações não serão entregues.</p>{/if}
   {#if !ficha}<p class="aviso">A ficha completa ainda não chegou. Mostrando só o resumo.</p>{/if}
+  {#if ficha}{#each avisosDeLivros(ficha, catalogo) as a (a)}<p class="aviso" role="status">{a}</p>{/each}{/if}
 
   {#if ficha}
     <LivroARisca ligado={ficha.livroARisca !== false} onmudar={(v) => enviar({ livroARisca: v })} />
@@ -115,6 +121,17 @@
     {/if}
   </section>
 
+  {#if ficha}
+    <details class="historia" open>
+      <summary>História e anotações</summary>
+      <h4>Resumo público (todos leem)</h4>
+      <p class="notas">{ficha.historiaResumo?.trim() || 'Nada escrito.'}</p>
+      <h4>História completa (só o jogador e você)</h4>
+      <p class="notas longa">{ficha.historia?.trim() || 'Nada escrito.'}</p>
+      {#if chaveNota}<NotaPessoal chave={chaveNota} />{/if}
+    </details>
+  {/if}
+
   {#if d && ficha}
     <section>
       <h3>Atributos</h3>
@@ -132,7 +149,7 @@
       <section>
         <h3>Ataques</h3>
         <ul class="lista">
-          {#each d.ataques as a (a.chave)}<li title={a.teste.texto}><span>{a.nome}</span><span class="v">{sinal(a.teste.total)} · {a.dano} · {a.critico}</span></li>{/each}
+          {#each d.ataques as a (a.chave)}<li title={a.teste.texto}><span>{a.nome}</span><span class="v">{sinal(a.teste.total)} · {a.dano}{a.extra ? ` · extra ${textoExtra(a.extra)}` : ''} · {a.critico}</span></li>{/each}
         </ul>
       </section>
     {/if}
@@ -174,13 +191,6 @@
         {#each d.inventario as i (i.nome)}<li><span>{i.nome}</span><span class="v mut">x{i.qtd}</span></li>{:else}<li class="nada">Vazio.</li>{/each}
       </ul>
       <p class="linha-info">Carga {d.carga.usados} / {d.carga.limite}</p>
-    </details>
-    <details class="historia">
-      <summary>História</summary>
-      <h4>Resumo público (todos leem)</h4>
-      <p class="notas">{ficha.historiaResumo?.trim() || 'Nada escrito.'}</p>
-      <h4>História completa (só o jogador e você)</h4>
-      <p class="notas">{ficha.historia?.trim() || 'Nada escrito.'}</p>
     </details>
   {/if}
 </div>
@@ -233,5 +243,6 @@
   .v.mut { color: var(--muted); font-size: 11.5px; }
   details { border-top: 1px solid var(--borda); padding-top: 8px; }
   summary { cursor: pointer; font-size: 13px; color: var(--texto-2); }
+  .longa { max-height: 260px; overflow-y: auto; margin-bottom: 10px !important; }
   .notas { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; color: var(--texto-2); margin: 6px 0 0; }
 </style>

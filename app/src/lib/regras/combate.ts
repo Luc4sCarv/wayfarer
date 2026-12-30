@@ -28,6 +28,8 @@ export interface RolagemCombate {
   danoCritico: number | null;
   /** texto dos dados do dano rolado, ex.: "(5+7)+3" */
   detalhe: string;
+  /** quanto do dano veio do extra, que não multiplica (ausente = 0) */
+  extra?: number;
 }
 
 /** ~linha 53397: "Você faz um acerto crítico quando acerta um ataque rolando um valor igual ou maior que a margem". */

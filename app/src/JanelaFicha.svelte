@@ -3,7 +3,7 @@
   import { emit, listen } from '@tauri-apps/api/event';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import TitleBar from './lib/inicio/TitleBar.svelte';
-  import Ficha from './Ficha.svelte';
+  import { TELAS_ATIVAS } from './lib/telasDoSistema';
   import { CH_FICHAS, carregarFichas, salvarFichas } from './lib/armazenamentoApp';
   import { atualizarFicha, criarFichaSalva, mesclarFicha } from './lib/fichas';
   import { fichaParaJson } from './lib/regras/ficha';
@@ -14,6 +14,7 @@
 
   let { id }: { id: string } = $props();
 
+  const { Ficha } = TELAS_ATIVAS;
   const inicialSalva = carregarFichas().find((s) => s.id === id) ?? null;
   let dados: FichaT | null = $state(inicialSalva?.ficha ?? null);
   /** o que o formulário desta janela leu por último: serve para saber o que foi mudado aqui */

@@ -95,6 +95,8 @@ export interface CartaoMagia {
 }
 
 export interface CartaoAcao {
+  /** o dano veio de uma condição (ex.: 'em-chamas'), não de um ataque: sem teste de ataque nem Defesa */
+  condicao?: string;
   /** presente = o cartão é de uma magia (a arma é o nome dela; d20/bônus/total ficam 0) */
   magia?: CartaoMagia;
   id: string;
@@ -234,6 +236,7 @@ export function cartaoDeJson(v: unknown): CartaoAcao | null {
     ...(conta ? { conta } : {}),
     ...(segredo ? { segredo } : {}),
     ...(v.oculto === true ? { oculto: true } : {}),
+    ...(typeof v.condicao === 'string' && v.condicao ? { condicao: v.condicao.slice(0, 40) } : {}),
     ...(v.animar === true ? { animar: true } : {}),
     ...(cena ? { cena } : {}),
     ...(magia ? { magia } : {}),
@@ -285,15 +288,16 @@ function linhasDaMagia(c: CartaoAcao, m: CartaoMagia, nomeCondicao?: (id: string
 /** Texto do cartão, uma linha por item. */
 export function linhasDoCartao(c: CartaoAcao, nomeCondicao?: (id: string) => string): string[] {
   if (c.magia) return linhasDaMagia(c, c.magia, nomeCondicao);
-  const l = [`${c.atacante} ataca ${c.alvo} com ${c.arma}`];
+  const l = [c.condicao ? `${c.alvo}: ${c.arma} (início do turno)` : `${c.atacante} ataca ${c.alvo} com ${c.arma}`];
   const resultado = c.acertou === null ? '' : c.acertou ? (c.critico ? ' — acerto crítico' : ' — acertou') : ' — errou';
-  if (rolagemEscondida(c)) l.push(`Ataque${resultado}`);
+  if (c.condicao) { /* não há teste de ataque */ }
+  else if (rolagemEscondida(c)) l.push(`Ataque${resultado}`);
   else l.push(`Ataque: ${c.total} (d20 ${c.d20} ${c.bonus < 0 ? '-' : '+'} ${Math.abs(c.bonus)}${c.nota ? `; ${c.nota}` : ''})${resultado}`);
   if (c.dano !== null) l.push(`Dano rolado: ${c.dano}${c.tipos.length ? ` (${c.tipos.map((t) => NOME_TIPO_DANO[t]).join(' ou ')})` : ''}${c.detalhe ? ` ${c.detalhe}` : ''}`);
   const d = c.conta ?? c.segredo;
   if (d) {
     const p: string[] = [];
-    if (d.defesa !== undefined) p.push(`Defesa ${d.defesa}${d.nota ? ` (${d.nota})` : ''}`);
+    if (d.defesa !== undefined && !c.condicao) p.push(`Defesa ${d.defesa}${d.nota ? ` (${d.nota})` : ''}`);
     if (d.imune) p.push('imune');
     if (d.vulnerabilidade) p.push(`vulnerabilidade +${d.vulnerabilidade}`);
     if (d.rd) p.push(`RD -${d.rd}`);
@@ -329,6 +333,10 @@ export function resumoDoAtaque(c: CartaoAcao, quem?: string): string {
       return x.condicoes.length ? [`${x.nome} afetado`] : [];
     });
     return `${sujeito} lançou ${c.arma}${alvos.length ? `: ${alvos.slice(0, 4).join(', ')}${alvos.length > 4 ? '…' : ''}` : ''}.`;
+  }
+  if (c.condicao) {
+    const sofrido = c.conta?.final ?? c.segredo?.final ?? c.dano;
+    return c.estado === 'desfeito' || sofrido === null ? '' : `${alvo} sofreu ${sofrido} de dano de fogo (${c.arma}).`;
   }
   if (c.estado === 'recusado') return `O mestre recusou o ataque contra ${alvo}.`;
   if (c.acertou === null) return '';

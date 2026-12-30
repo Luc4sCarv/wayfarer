@@ -2,6 +2,7 @@
 // TS puro + um store do Svelte. Tema e cantos NÃO ficam aqui: são os de preferencias.ts (mesma chave da tela
 // Configurações do app), para não haver dois estados. Aqui ficam só as demais; as que mudam a aparência do app inteiro
 // viram atributos em <html> (data-animacoes, data-sombras, data-rolagem), lidos pelo app.css.
+import { doSistema } from './sistemaAtivo';
 import { writable, get } from 'svelte/store';
 import type { Armazem } from './preferencias';
 
@@ -84,7 +85,7 @@ export interface PadroesMesa {
 export const PADROES_MESA: Readonly<PadroesMesa> = { mostrarGrade: true, encaixar: true, corFundo: '#14140f' };
 
 export const CH_CONFIG_MESA = 'wayfarer-config-mesa-v1';
-export const CH_PADROES_MESA = 'wayfarer-padroes-mesa-v1';
+export const CH_PADROES_MESA = doSistema('wayfarer-padroes-mesa-v1');
 
 const padrao = (): Armazem | null => {
   try {

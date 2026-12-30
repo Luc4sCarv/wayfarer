@@ -2,7 +2,8 @@
 // Linhas = Referencia_Tormenta20.md: melhorias (1 a 4 por item, cada uma uma vez) ~26360 e p. 164; encantos (1 a 3) ~70105;
 // poder de classe trocado por poder geral ~17528; Conhecimento Mágico (+2 magias) e Escriba Arcano (copia de pergaminhos) p. 38.
 import type { Catalogo, Derivados, Ficha } from './tipos';
-import { CONCEDIDOS_DOBRO } from './calculos';
+import { recebeConcedidosDobro } from './classes';
+import { poderDaComplicacao } from './regrasDosLivros';
 
 export const MELHORIAS_POR_ITEM = 4;
 export const ENCANTOS_POR_ITEM = 3;
@@ -20,20 +21,22 @@ export const MAGIAS_DE_PODER: Record<string, number> = {
 export const PERICIAS_DE_PODER: Record<string, number> = { 'treinamento-em-pericia': 1, 'educacao-privilegiada': 2, 'conhecimento-enciclopedico': 2 };
 
 /** Todos os ids de poder que a ficha tem (com repetição, para os que podem ser escolhidos várias vezes). */
-export function idsDePoderes(f: Ficha): string[] {
-  return [...f.poderesClasse.map((p) => p.id), ...f.poderesGerais, ...f.poderesConcedidos, ...f.racaPoderes, ...Object.values(f.origemEscolhas)].filter(Boolean);
+export function idsDePoderes(f: Ficha, cat?: Catalogo): string[] {
+  const extra = cat && poderDaComplicacao(f, cat);
+  return [...f.poderesClasse.map((p) => p.id), ...f.poderesGerais, ...f.poderesConcedidos, ...f.racaPoderes, ...Object.values(f.origemEscolhas), ...(extra ? [extra] : [])].filter(Boolean);
 }
-const somar = (f: Ficha, tabela: Record<string, number>) => idsDePoderes(f).reduce((s, id) => s + (tabela[id] ?? 0), 0);
+const somar = (f: Ficha, tabela: Record<string, number>, cat?: Catalogo) => idsDePoderes(f, cat).reduce((s, id) => s + (tabela[id] ?? 0), 0);
 
 /** Magias que a ficha pode marcar. null = sem limite (Escriba Arcano copia magias de pergaminhos) ou a classe não conjura. */
-export function limiteMagias(f: Ficha, d: Derivados): number | null {
-  if (d.magiasInfo.conhecidas === null || idsDePoderes(f).includes('escriba-arcano')) return null;
-  return d.magiasInfo.conhecidas + somar(f, MAGIAS_DE_PODER);
+export function limiteMagias(f: Ficha, d: Derivados, cat?: Catalogo): number | null {
+  if (d.magiasInfo.conhecidas === null || idsDePoderes(f, cat).includes('escriba-arcano') || d.conjuradores.some((c) => cat?.classes[c.classe]?.magias?.sem_limite)) return null;
+  return d.magiasInfo.conhecidas + somar(f, MAGIAS_DE_PODER, cat);
 }
 /** Perícias treinadas "extras": Inteligência positiva mais as dos poderes. */
-export const limitePericiasExtras = (f: Ficha, d: Derivados) => Math.max(0, d.atributos.int.total) + somar(f, PERICIAS_DE_PODER);
+export const limitePericiasExtras = (f: Ficha, d: Derivados, cat?: Catalogo) => Math.max(0, d.atributos.int.total) + somar(f, PERICIAS_DE_PODER, cat);
 export function limiteConcedidos(f: Ficha, d: Derivados, cat: Catalogo): number {
-  return cat.deuses[f.divindadeId] ? (d.niveisClasse.some((n) => CONCEDIDOS_DOBRO.includes(n.classe)) ? 2 : 1) : 0;
+  const deus = cat.deuses[f.divindadeId];
+  return deus?.poderes_concedidos.length ? (!deus.status_divino && d.niveisClasse.some((n) => recebeConcedidosDobro(cat.classes[n.classe])) ? 2 : 1) : 0;
 }
 /** Poderes gerais avulsos: só no lugar de um poder de classe ainda não escolhido (raça e origem têm campos próprios). */
 export function limitePoderesGerais(f: Ficha, d: Derivados): number {

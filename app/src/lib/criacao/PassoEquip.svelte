@@ -16,6 +16,8 @@
   import { dinheiro } from './formato';
   import { usarAssist } from './contexto';
 
+  import { sufixoLivro } from '../livros/mostrar';
+  import Sigla from '../ui/Sigla.svelte';
   const c = usarAssist();
   const cat = c.cat;
   const r = $derived(c.r);
@@ -45,7 +47,7 @@
     <label>Uma arma simples
       <select aria-label="Arma simples" value={r.armaSimples} onchange={(ev) => c.alterar((q) => (q.armaSimples = ev.currentTarget.value))}>
         <option value="">(escolher)</option>
-        {#each armasSimples(cat) as a (a.id)}<option value={a.id}>{a.nome} ({a.dano}, {a.alcance_tipo === 'corpo_a_corpo' ? 'corpo a corpo' : 'à distância'})</option>{/each}
+        {#each armasSimples(cat) as a (a.id)}<option value={a.id}>{a.nome}{sufixoLivro(a)} ({a.dano}, {a.alcance_tipo === 'corpo_a_corpo' ? 'corpo a corpo' : 'à distância'})</option>{/each}
       </select>
     </label>
   </p>
@@ -54,7 +56,7 @@
       <label>Uma arma marcial (a classe tem proficiência)
         <select aria-label="Arma marcial" value={r.armaMarcial} onchange={(ev) => c.alterar((q) => (q.armaMarcial = ev.currentTarget.value))}>
           <option value="">(escolher)</option>
-          {#each armasMarciais(cat) as a (a.id)}<option value={a.id}>{a.nome} ({a.dano}, {a.alcance_tipo === 'corpo_a_corpo' ? 'corpo a corpo' : 'à distância'})</option>{/each}
+          {#each armasMarciais(cat) as a (a.id)}<option value={a.id}>{a.nome}{sufixoLivro(a)} ({a.dano}, {a.alcance_tipo === 'corpo_a_corpo' ? 'corpo a corpo' : 'à distância'})</option>{/each}
         </select>
       </label>
     </p>
@@ -69,7 +71,7 @@
     <div class="checks">
       {#each armaduras as id (id)}
         {@const a = cat.armaduras[id]}
-        <label><input type="radio" name="armadura" checked={r.armadura === id} onchange={() => c.alterar((q) => (q.armadura = id))} /> {a.nome} <small class="mut">({a.tipo}, Defesa +{a.defesa}, penalidade {a.penalidade})</small></label>
+        <label><input type="radio" name="armadura" checked={r.armadura === id} onchange={() => c.alterar((q) => (q.armadura = id))} /> {a.nome}<Sigla de={a} /> <small class="mut">({a.tipo}, Defesa +{a.defesa}, penalidade {a.penalidade})</small></label>
       {/each}
     </div>
     {#if !c.an.d.armaduraEscudo.proficienteArmadura}<p class="alerta">Sem proficiência com a armadura escolhida.</p>{/if}

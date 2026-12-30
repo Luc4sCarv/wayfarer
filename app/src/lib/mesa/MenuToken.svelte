@@ -192,7 +192,8 @@
 {/if}
 
 <style>
-  .menu-token { position: absolute; z-index: 4; width: 0; height: 0; pointer-events: none; }
+  /* 3: os painéis de ferramenta (rolo de dados) vêm depois no DOM e ficam por cima; as janelas (4) também */
+  .menu-token { position: absolute; z-index: 3; width: 0; height: 0; pointer-events: none; }
   .pilha { position: absolute; width: max-content; display: flex; flex-direction: column; gap: 4px; }
   .grupo { display: flex; flex-direction: column; gap: 4px; padding-top: 4px; border-top: 1px solid var(--borda); }
   .grupo:first-child { border-top: 0; padding-top: 0; }

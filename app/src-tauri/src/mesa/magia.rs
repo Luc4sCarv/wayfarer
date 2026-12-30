@@ -7,13 +7,57 @@ use std::sync::OnceLock;
 
 use serde_json::{json, Map, Value};
 
+#[cfg(test)]
+use super::livros::Acervo;
 use super::{erro, id_valido, Alvo, ConnId, Mesa, Papel, Saida};
 
 /// O mesmo arquivo que o app lê: não há segunda lista de magias para divergir.
 const MAGIAS: &str = include_str!("../../../../data/livro-basico/magias.json");
+const ITENS: &str = include_str!("../../../../data/livro-basico/itens.json");
 const MAX_ALVOS: usize = 60;
 
-fn catalogo() -> &'static HashMap<String, Value> {
+/// O que acompanha o pedido: o esotérico (chave da peça; "" = nenhum), o catalisador gasto e o item que gera a magia.
+pub(super) struct Componentes {
+  pub esoterico: Option<String>,
+  pub catalisador: Option<String>,
+  pub item: Option<String>,
+}
+
+/// Alquímico que só cura ou dá PM (efeito `usar`: Bálsamo, Essência de Mana): é a própria "magia", em quem usa.
+fn alquimicos() -> &'static HashSet<String> {
+  static C: OnceLock<HashSet<String>> = OnceLock::new();
+  C.get_or_init(|| itens_do_basico().iter().filter(|i| usa_sozinho(i)).filter_map(|i| i["id"].as_str().map(str::to_string)).collect())
+}
+
+/// O item tem o efeito `usar`.
+pub(super) fn usa_sozinho(item: &Value) -> bool {
+  item["efeitos"].as_array().is_some_and(|l| l.iter().any(|e| e["tipo"] == "usar"))
+}
+
+pub(super) fn itens_do_basico() -> &'static [Value] {
+  static C: OnceLock<Vec<Value>> = OnceLock::new();
+  C.get_or_init(|| {
+    let v: Value = serde_json::from_str(ITENS).expect("itens.json");
+    v["entradas"].as_array().cloned().unwrap_or_default()
+  })
+}
+
+/// A ficha que o jogador mandou tem o item: na mochila (com unidade) ou na arma, armadura ou escudo (específico e encanto).
+fn tem_item(ficha: Option<&Value>, item: &str, magia: &str) -> bool {
+  let Some(f) = ficha else { return false };
+  let na_mochila = f["itens"].as_array().is_some_and(|l| {
+    l.iter().any(|x| x["id"] == item && x["quantidade"].as_f64().is_some_and(|q| q > 0.0) && (item != "pergaminho" || x["magia"] == magia))
+  });
+  let na_peca = |p: &Value| p["mods"].as_array().is_some_and(|m| m.iter().any(|x| x == item));
+  na_mochila || f["armas"].as_array().is_some_and(|l| l.iter().any(na_peca)) || na_peca(&f["armadura"]) || na_peca(&f["escudo"])
+}
+
+/// A chave de uma peça (`itensConta`): id, índice e marcas.
+fn chave_valida(s: &str) -> bool {
+  s.chars().count() <= 80 && s.chars().all(|c| c.is_alphanumeric() || "_:#~ -".contains(c))
+}
+
+pub(super) fn magias_do_basico() -> &'static HashMap<String, Value> {
   static C: OnceLock<HashMap<String, Value>> = OnceLock::new();
   C.get_or_init(|| {
     let v: Value = serde_json::from_str(MAGIAS).expect("magias.json");
@@ -36,8 +80,17 @@ pub(super) struct Forma {
   pub manual: bool,
 }
 
-pub(super) fn forma_do_pedido(magia: &str, escolhas: &Value) -> Option<Forma> {
-  let m = catalogo().get(magia)?;
+/// A magia está no que a mesa usa (Básico mais os livros dela).
+#[cfg(test)]
+pub(super) fn tem_magia(acervo: Option<&Acervo>, magia: &str) -> bool {
+  match acervo {
+    Some(a) => a.magias.contains_key(magia),
+    None => magias_do_basico().contains_key(magia),
+  }
+}
+
+pub(super) fn forma_do_pedido(magias: &HashMap<String, Value>, magia: &str, escolhas: &Value) -> Option<Forma> {
+  let m = magias.get(magia)?;
   let c = m.get("combate")?;
   let manual = c["automacao"].as_str() == Some("manual");
   let lista = m["aprimoramentos"].as_array().cloned().unwrap_or_default();
@@ -102,7 +155,7 @@ pub(super) fn forma_do_pedido(magia: &str, escolhas: &Value) -> Option<Forma> {
 
 impl Mesa {
   #[allow(clippy::too_many_arguments)]
-  pub(super) fn magia(&mut self, conn: ConnId, papel: Papel, id: String, pagina: String, magia: String, escolhas: Value, alvos: Vec<String>, ponto: Option<Value>, atacante_token: Option<String>) -> Vec<Saida> {
+  pub(super) fn magia(&mut self, conn: ConnId, papel: Papel, id: String, pagina: String, magia: String, escolhas: Value, alvos: Vec<String>, ponto: Option<Value>, atacante_token: Option<String>, comp: Componentes) -> Vec<Saida> {
     // quem pediu sabe qual pedido foi recusado (o painel dele fica aberto) e qual seguiu para o mestre
     let pedido = Some(id.clone()).filter(|i| id_valido(i));
     let recusa = |motivo: &str| {
@@ -117,7 +170,34 @@ impl Mesa {
       return recusa("sem_permissao");
     }
     let escolhas = if escolhas.is_null() { json!({}) } else { escolhas };
-    let Some(forma) = forma_do_pedido(&magia, &escolhas).filter(|_| id_valido(&id) && id.len() <= 59 && id.starts_with("mg")) else { return recusa("magia_invalida") };
+    let item = comp.item.as_deref();
+    // com livros além do Básico, as magias e os alquímicos são os do Básico mais os deles
+    let alquimicos = match &self.acervo {
+      Some(a) => &a.alquimicos,
+      None => alquimicos(),
+    };
+    let alquimico = item == Some(magia.as_str()) && alquimicos.contains(&magia);
+    let forma = if alquimico {
+      Some(Forma { modo: "voce", de_quem_lanca: false, max: 0, repete: false, pm_minimo: 0, manual: false })
+    } else {
+      let magias = match &self.acervo {
+        Some(a) => &a.magias,
+        None => magias_do_basico(),
+      };
+      forma_do_pedido(magias, &magia, &escolhas)
+    };
+    let Some(mut forma) = forma.filter(|_| id_valido(&id) && id.len() <= 59 && id.starts_with("mg")) else { return recusa("magia_invalida") };
+    let ids_validos = item.is_none_or(id_valido) && comp.catalisador.as_deref().is_none_or(id_valido) && comp.esoterico.as_deref().is_none_or(chave_valida);
+    // um alquímico só faz o que é dele; o que cada poção ou acessório dá, o app do mestre confere
+    if !ids_validos || (!alquimico && item.is_some_and(|i| alquimicos.contains(i))) {
+      return recusa("magia_invalida");
+    }
+    // o que vem no item não custa PM (os aprimoramentos do pergaminho, o mestre confere); catalisador e esotérico baixam o custo
+    if item.is_some() {
+      forma.pm_minimo = 0;
+    } else if comp.catalisador.is_some() || comp.esoterico.as_deref().is_some_and(|e| !e.is_empty()) {
+      forma.pm_minimo = forma.pm_minimo.min(1);
+    }
     if self.mapa.as_ref().and_then(|m| m.get("id")).and_then(Value::as_str) != Some(pagina.as_str()) {
       return recusa("alvo_invalido");
     }
@@ -128,6 +208,10 @@ impl Mesa {
     // PM mínimo, só com "Seguir o livro à risca" (o app do mestre faz a conta exata)
     let livro = c.ficha.as_ref().and_then(|f| f.get("livroARisca")).and_then(Value::as_bool) != Some(false);
     let numero = |k: &str| resumo.and_then(|r| r.get(k)).and_then(Value::as_f64);
+    // o item e o catalisador têm de estar na ficha (o app do mestre confere o resto)
+    if item.is_some_and(|i| !tem_item(c.ficha.as_ref(), i, &magia)) || comp.catalisador.as_deref().is_some_and(|i| !tem_item(c.ficha.as_ref(), i, &magia)) {
+      return recusa("item_indisponivel");
+    }
     if livro && numero("pm").is_some_and(|pm| (pm + numero("pmTemp").unwrap_or(0.0)) < forma.pm_minimo as f64) {
       return recusa("pm_insuficiente");
     }
@@ -135,10 +219,16 @@ impl Mesa {
       if self.token_publico(t).and_then(|t| t.get("dono")).and_then(Value::as_str) != Some(jogador_id.as_str()) {
         return recusa("token_alheio");
       }
-    } else if forma.de_quem_lanca {
+    } else if forma.de_quem_lanca && item.is_none() {
       return recusa("magia_invalida");
     }
-    if alvos.len() > forma.max || (matches!(forma.modo, "voce" | "nenhum") && !alvos.is_empty()) || (forma.modo == "alvos" && alvos.is_empty() && !forma.manual) {
+    // a poção vale em quem bebe, qualquer que seja a forma da magia: com item, alvo e ponto podem faltar
+    let fora_da_forma = if item.is_some() {
+      alvos.len() > forma.max.max(1)
+    } else {
+      alvos.len() > forma.max || (matches!(forma.modo, "voce" | "nenhum") && !alvos.is_empty()) || (forma.modo == "alvos" && alvos.is_empty() && !forma.manual)
+    };
+    if fora_da_forma {
       return recusa("magia_invalida");
     }
     if alvos.iter().any(|a| self.token_publico(a).is_none()) {
@@ -149,7 +239,7 @@ impl Mesa {
     }
     let ponto = ponto.and_then(|p| Some((p.get("x")?.as_f64()?, p.get("y")?.as_f64()?))).filter(|(x, y)| x.abs() <= 1e7 && y.abs() <= 1e7);
     // a área fixa em quem lança não pede ponto; as outras pedem
-    if forma.modo == "area" && ponto.is_none() && !forma.de_quem_lanca {
+    if forma.modo == "area" && ponto.is_none() && !forma.de_quem_lanca && item.is_none() {
       return recusa("magia_invalida");
     }
     if !self.clientes.values().any(|c| c.papel == Papel::Mestre) {
@@ -162,6 +252,11 @@ impl Mesa {
     }
     if let Some(t) = atacante_token {
       m["atacanteToken"] = json!(t);
+    }
+    for (campo, valor) in [("esoterico", comp.esoterico), ("catalisador", comp.catalisador), ("item", comp.item)] {
+      if let Some(v) = valor {
+        m[campo] = json!(v);
+      }
     }
     vec![Saida::Enviar(Alvo::Mestres, m), Saida::Enviar(Alvo::Conn(conn), aceita)]
   }

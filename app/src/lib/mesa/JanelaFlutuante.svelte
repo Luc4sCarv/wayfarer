@@ -6,7 +6,7 @@
   import { janelasAbertas } from './janelasAbertas.svelte';
   import { carregarJanela, limitarJanela, salvarJanela, type RetJanela } from './janelasMesa';
 
-  let { id, titulo, usuario, areaL, areaA, largPadrao = 320, altPadrao = 380, canto = 'direita', yPadrao = 12, redimensionavel = true, esmaecida = false, onminimizar, onuso, onfechar, children }: {
+  let { id, titulo, usuario, areaL, areaA, largPadrao = 320, altPadrao = 380, canto = 'direita', yPadrao = 12, redimensionavel = true, z, esmaecida = false, onminimizar, onuso, onfechar, children }: {
     id: string;
     titulo: string;
     usuario: string;
@@ -20,6 +20,8 @@
     /** altura em que nasce na primeira vez */
     yPadrao?: number;
     redimensionavel?: boolean;
+    /** ordem entre janelas do mesmo grupo (a maior fica na frente) */
+    z?: number;
     /** Y8b: janela transparente (sem uso); volta ao normal quando o mouse entra */
     esmaecida?: boolean;
     /** Y8b: mostra o botão minimizar */
@@ -96,7 +98,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
 <section class="janela flutua" class:esmaecida data-janela={id} role="dialog" aria-label={titulo}
   onpointerenter={() => onuso?.("dentro")} onpointerleave={() => onuso?.("fora")} onpointerdown={() => onuso?.("uso")} onkeydown={() => onuso?.("uso")} onwheel={() => onuso?.("uso")} onfocusin={() => onuso?.("dentro")} onfocusout={() => onuso?.("fora")}
-  style="left:{r.x}px; top:{r.y}px; width:{r.l}px; height:{r.a}px">
+  style="left:{r.x}px; top:{r.y}px; width:{r.l}px; height:{r.a}px{z === undefined ? '' : `; z-index:${z}`}">
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <header onpointerdown={arrastar} title="Arraste para mover">
     <h3>{titulo}</h3>

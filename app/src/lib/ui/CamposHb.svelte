@@ -9,7 +9,8 @@
     PROFICIENCIAS, TIPOS_ALCANCE, TIPOS_DANO, TRADICOES, prereqVazio, type EntradaHb,
   } from '../homebrew/modelo';
 
-  let { e, aoMudar, prefixo = 'hb' }: { e: EntradaHb; aoMudar?: () => void; prefixo?: string } = $props();
+  // `naFicha`: no painel da linha, perícia e dano extra ficam nas opções do ataque, logo abaixo (um lugar só)
+  let { e, aoMudar, prefixo = 'hb', naFicha = false }: { e: EntradaHb; aoMudar?: () => void; prefixo?: string; naFicha?: boolean } = $props();
   const d = $derived(e.dados as any);
   const periciasOrdenadas = $derived([...catalogo.pericias].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')));
   const classes = $derived(Object.values(catalogo.classes).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')));
@@ -17,6 +18,11 @@
   const mudou = () => aoMudar?.();
 
   const numOuNulo = (v: unknown) => (v === '' || v === null || v === undefined ? null : Number(v));
+  /** campo vazio não fica gravado */
+  function definirOuTirar(chave: 'pericia' | 'dano_extra' | 'dados_extra', v: string | number | null) {
+    if (v === null || v === '' || v === 0) delete d[chave];
+    else d[chave] = v;
+  }
   function semCritico(ev: Event) {
     d.critico = (ev.currentTarget as HTMLInputElement).checked ? null : { margem: 20, multiplicador: 2 };
     mudou();
@@ -69,6 +75,16 @@
                   <label class="chk"><input type="checkbox" checked={!d.critico} onchange={semCritico} /> Sem crítico</label>
                 </div>
               </div>
+              {#if !naFicha}
+                <label class="campo" title="Soma ao dano e não multiplica no crítico"><span>Dano extra</span><input type="number" step="1" placeholder="0" value={d.dano_extra ?? ''} oninput={(ev) => definirOuTirar('dano_extra', Math.trunc(Number(ev.currentTarget.value)) || null)} /></label>
+                <label class="campo" title="Soma ao dano e não multiplica no crítico"><span>Dados extra</span><input type="text" placeholder="2d6" value={d.dados_extra ?? ''} oninput={(ev) => definirOuTirar('dados_extra', ev.currentTarget.value)} /></label>
+                <label class="campo"><span>Perícia utilizada</span>
+                  <select value={d.pericia ?? ''} onchange={(ev) => definirOuTirar('pericia', ev.currentTarget.value)}>
+                    <option value="">Padrão ({d.alcance_tipo === 'corpo_a_corpo' ? 'Luta' : 'Pontaria'})</option>
+                    {#each periciasOrdenadas as q (q.id)}<option value={q.id}>{q.nome}</option>{/each}
+                  </select>
+                </label>
+              {/if}
               <label class="campo"><span>Espaços</span><input type="number" min="0" step="0.5" bind:value={d.espacos} /></label>
               <label class="campo"><span>Preço (T$)</span><input type="number" min="0" value={d.preco_ts} oninput={(ev) => (d.preco_ts = numOuNulo(ev.currentTarget.value))} /></label>
 

@@ -2,25 +2,27 @@
   import MolduraCard from './MolduraCard.svelte';
   import CaixaNumero from './CaixaNumero.svelte';
   import ContaRolagem from './ContaRolagem.svelte';
+  import ParesDados from './ParesDados.svelte';
   import type { RolagemAtaque } from '../rolagens';
 
-  let { autor, arma, ataque, tipoDano = '', descricao = '' }: { autor: string; arma: string; ataque: RolagemAtaque; tipoDano?: string; descricao?: string } = $props();
+  let { autor, arma, ataque, tipoDano = '', descricao = '', etiqueta = '' }: { autor: string; arma: string; ataque: RolagemAtaque; tipoDano?: string; descricao?: string; etiqueta?: string } = $props();
   const estado = $derived(ataque.critico ? 'critico' : ataque.d20 === 1 ? 'falha' : 'normal');
 </script>
 
 <MolduraCard>
   <div class="c">
     <div class="autor">{autor}</div>
-    <div class="arma">{arma}</div>
+    <div class="arma">{arma}{#if etiqueta} · <em>{etiqueta}</em>{/if}</div>
     <div class="par">
       <div class="col">
         <CaixaNumero rolagem={ataque.teste} {estado} />
         <ContaRolagem rolagem={ataque.teste} />
+        <ParesDados rolagem={ataque.teste} />
         <span class="rot">Ataque</span>
       </div>
       <div class="traco"></div>
       <div class="col">
-        {#if ataque.dano}<CaixaNumero rolagem={ataque.dano} />{:else}<span class="vazio">—</span>{/if}
+        {#if ataque.dano}<CaixaNumero rolagem={ataque.dano} /><ParesDados rolagem={ataque.dano} />{:else}<span class="vazio">—</span>{/if}
         <span class="rot">Dano{#if ataque.critico} <span class="crit">(Crítico)</span>{/if}</span>
       </div>
     </div>

@@ -3,12 +3,14 @@
 //   campanhas/<id>.<ext>               capas de campanha enviadas do computador
 // Todos os caminhos "relativos" abaixo são relativos à pasta de dados do app, com "/" como separador.
 // O acesso ao disco passa por um backend injetável (testes usam um mock em memória).
+import { pastaDoSistema } from './sistemaAtivo';
 
-export const RAIZ_BIBLIOTECA = 'biblioteca';
+export const RAIZ_BIBLIOTECA = pastaDoSistema('biblioteca');
 /** Outras pastas principais da galeria (cada uma: galerias/<nome>/...). A Biblioteca continua em biblioteca/. */
-export const RAIZ_GALERIAS = 'galerias';
-/** O caminho (relativo à pasta de dados) está numa pasta principal da galeria? */
-export const ehCaminhoGaleria = (rel: string) => (rel.startsWith(`${RAIZ_BIBLIOTECA}/`) || rel.startsWith(`${RAIZ_GALERIAS}/`)) && !rel.includes('..');
+export const RAIZ_GALERIAS = pastaDoSistema('galerias');
+/** O caminho (relativo à pasta de dados) está numa pasta principal da galeria? Vale a de qualquer sistema: o avatar do perfil é um só. */
+const CAMINHO_GALERIA = /^(sistemas\/[a-z0-9-]+\/)?(biblioteca|galerias)\//;
+export const ehCaminhoGaleria = (rel: string) => CAMINHO_GALERIA.test(rel) && !rel.includes('..');
 export const RAIZ_CAPAS = 'campanhas';
 export const RAIZ_RETRATOS = 'retratos';
 export const RAIZ_MAPAS = 'mapas';
@@ -40,6 +42,8 @@ export interface BackendFs {
   size(rel: string): Promise<number>;
   /** lê o arquivo inteiro (opcional: só quem envia imagens pela rede precisa) */
   readFile?(rel: string): Promise<Uint8Array>;
+  /** copia um arquivo dentro da pasta de dados sem trazê-lo para a memória (opcional) */
+  copy?(de: string, para: string): Promise<void>;
   /** caminho absoluto da pasta de dados do app */
   base(): Promise<string>;
 }
@@ -52,6 +56,9 @@ export function definirBackend(b: BackendFs | null) {
 
 /** Disponível só dentro do Tauri (no navegador as telas mostram um aviso). */
 export const arquivosDisponivel = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+/** O acesso ao disco do app (para a cópia de segurança, que percorre as pastas inteiras). */
+export const backendDeArquivos = (): Promise<BackendFs> => fs();
 
 async function fs(): Promise<BackendFs> {
   if (backend) return backend;
@@ -74,6 +81,7 @@ async function backendTauri(): Promise<BackendFs> {
     rename: (a, b) => f.rename(a, b, { oldPathBaseDir: f.BaseDirectory.AppData, newPathBaseDir: f.BaseDirectory.AppData }),
     size: async (r) => (await f.stat(r, o)).size,
     readFile: (r) => f.readFile(r, o),
+    copy: (a, b) => f.copyFile(a, b, { fromPathBaseDir: f.BaseDirectory.AppData, toPathBaseDir: f.BaseDirectory.AppData }),
     base: () => appDataDir(),
   };
 }

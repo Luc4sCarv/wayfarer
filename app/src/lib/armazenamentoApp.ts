@@ -1,7 +1,9 @@
+import { SISTEMA_PADRAO_ID } from './sistemas';
+import { doSistema, SISTEMA_ATIVO_ID } from './sistemaAtivo';
 import { campanhasDeJson, type Campanha } from './campanhas';
 import { ameacasDeJson, ameacasParaJson, chaveAmeacas, type AmeacaMestre } from './mesa/ameacas';
 
-const CH_CAMPANHAS = 'wayfarer-campanhas-v1';
+const CH_CAMPANHAS = doSistema('wayfarer-campanhas-v1');
 const CH_NOME = 'wayfarer-nome-v1';
 export const NOME_PADRAO = '';
 
@@ -42,12 +44,12 @@ export function salvarNome(n: string): void {
 // ---- fichas ----
 import { carregarListaFichas, type FichaSalva } from './fichas';
 
-export const CH_FICHAS = 'wayfarer-fichas-v1';
-const CH_FICHA_ANTIGA = 'vtt-t20-ficha-v1'; // autosave de ficha única (fase 1-2)
+export const CH_FICHAS = doSistema('wayfarer-fichas-v1');
+const CH_FICHA_ANTIGA = 'vtt-t20-ficha-v1'; // autosave de ficha única (fase 1-2), só de Tormenta20
 
 export function carregarFichas(): FichaSalva[] {
   try {
-    return carregarListaFichas(localStorage.getItem(CH_FICHAS), localStorage.getItem(CH_FICHA_ANTIGA));
+    return carregarListaFichas(localStorage.getItem(CH_FICHAS), SISTEMA_ATIVO_ID === SISTEMA_PADRAO_ID ? localStorage.getItem(CH_FICHA_ANTIGA) : null);
   } catch {
     return [];
   }
@@ -75,24 +77,6 @@ export function carregarLateral(): EstadoLateral {
 export function salvarLateral(e: EstadoLateral): void {
   try {
     localStorage.setItem(CH_LATERAL, JSON.stringify(e));
-  } catch {
-    /* ignora */
-  }
-}
-
-// ---- sistema de jogo ativo ----
-import { SISTEMA_PADRAO_ID, sistemaPorId } from './sistemas';
-export const CH_SISTEMA = 'sistemaAtivo';
-export function carregarSistemaId(): string {
-  try {
-    return sistemaPorId(localStorage.getItem(CH_SISTEMA)).id;
-  } catch {
-    return SISTEMA_PADRAO_ID;
-  }
-}
-export function salvarSistemaId(id: string): void {
-  try {
-    localStorage.setItem(CH_SISTEMA, id);
   } catch {
     /* ignora */
   }

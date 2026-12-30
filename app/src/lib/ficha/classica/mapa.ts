@@ -3,12 +3,15 @@
 //
 // Convenção dos valores: texto para inputs e textareas; para <select>, o RÓTULO da opção ("DES", "Sim", "Médio");
 // booleano para checkboxes. Campos que não estão em `campos` ficam desabilitados na tela; campos em `leitura` aparecem mas não editam.
-import { MODS_EQUIP } from '../../regras/calculos';
+import { magiaDaClasse } from '../../regras/classes';
 import { limitarPm, limitarPv } from '../../regras/pontos';
-import { trocarClasse, trocarDeus, trocarOrigem, trocarRaca } from '../../regras/trocas';
+import { podeTrocarClasse, trocarClasse, trocarDeus, trocarOrigem, trocarRaca } from '../../regras/trocas';
 import { ATRIBUTOS, NOME_ATRIBUTO, type AtaqueCalculado, type AtributoId, type Catalogo, type Derivados, type Ficha, type PericiaCalculada } from '../../regras/tipos';
 import { nomeTamanho, quadradosDe } from '../../fichaUi';
+import { especificoDe, magicosNaConta } from '../../regras/magicos';
 import { rolarAtaqueFicha, rolarTeste, type ResultadoFicha } from '../../rolagensFicha';
+import { dadosExtra } from '../../dados';
+import { sufixoLivro } from '../../livros/mostrar';
 
 export type Valor = string | boolean;
 export interface Campos {
@@ -51,12 +54,16 @@ export const PERICIAS_LINHA = [
 const periciaDe = (d: Derivados, id: string): PericiaCalculada | undefined => d.pericias.find((p) => p.id === id);
 const parcela = (p: PericiaCalculada, rotulo: string) => p.calculo.parcelas.find((x) => x.rotulo === rotulo)?.valor ?? 0;
 
-function armaduraInfo(f: Ficha, cat: Catalogo, escudo: boolean) {
+/** o item mágico específico tem nome próprio ("Baluarte anão" no lugar de "Armadura completa") */
+const nomeDaPeca = (f: Ficha, cat: Catalogo, base: { id: string; nome: string }, mods: readonly unknown[] | undefined) =>
+  (magicosNaConta(f) ? especificoDe(cat, base.id, mods)?.nome : undefined) ?? base.nome;
+
+/** Nome e números da linha de armadura ou de escudo: os números são os da conta da ficha (`d`), sem segunda soma. */
+function armaduraInfo(f: Ficha, d: Derivados, cat: Catalogo, escudo: boolean) {
   const e = escudo ? f.escudo : f.armadura;
   const p = e ? cat.armaduras[e.id] : undefined;
   if (!e || !p || (p.tipo === 'escudo') !== escudo) return { nome: '', defesa: 0, penalidade: 0 };
-  const soma = (c: 'defesa' | 'penalidade') => e.mods.reduce((s, m) => s + (MODS_EQUIP[m]?.[c] ?? 0), 0);
-  return { nome: p.nome, defesa: p.defesa + soma('defesa'), penalidade: Math.min(0, p.penalidade + soma('penalidade')) };
+  return { nome: nomeDaPeca(f, cat, p, e.mods), ...d.armaduraEscudo.linhas[escudo ? 'escudo' : 'armadura'] };
 }
 
 /**
@@ -65,7 +72,7 @@ function armaduraInfo(f: Ficha, cat: Catalogo, escudo: boolean) {
  */
 function defesaOutros(f: Ficha, d: Derivados, cat: Catalogo): number {
   const condicao = d.defesa.parcelas.reduce((s, p) => s + (p.condicao ? p.valor : 0), 0);
-  return d.defesa.total - condicao - 10 - d.defesaAtributo - armaduraInfo(f, cat, false).defesa - armaduraInfo(f, cat, true).defesa;
+  return d.defesa.total - condicao - 10 - d.defesaAtributo - armaduraInfo(f, d, cat, false).defesa - armaduraInfo(f, d, cat, true).defesa;
 }
 
 /** Valores dos campos que ficam fora das seções repetidas. */
@@ -97,8 +104,8 @@ export function camposClassica(f: Ficha, d: Derivados, cat: Catalogo): Campos {
   c.attr_manatemp = txt(f.pmTemp ?? 0);
 
   // Defesa = 10 + atributo + armadura + escudo + outros ("outros" absorve raça, poderes, condições e globais)
-  const arm = armaduraInfo(f, cat, false);
-  const esc = armaduraInfo(f, cat, true);
+  const arm = armaduraInfo(f, d, cat, false);
+  const esc = armaduraInfo(f, d, cat, true);
   const atrDef = f.atributoDefesa ?? 'des';
   const somaAtr = f.defesaSomaAtributo !== false;
   c.attr_modatributodefesa = SIGLA[atrDef];
@@ -179,8 +186,8 @@ export function listasClassica(f: Ficha, d: Derivados, cat: Catalogo): Record<Se
         attr_nomeataque: a.nome,
         attr_bonusataque: sinal(a.teste.total),
         attr_danoataque: a.dano,
-        attr_danoextraataque: '0',
-        attr_dadoextraataque: '0',
+        attr_danoextraataque: String(a.extra?.fixo ?? 0),
+        attr_dadoextraataque: a.extra?.dados ?? '0',
         attr_margemcriticoataque: margem,
         attr_multiplicadorcriticoataque: mult,
         attr_ataquedescricao: a.descricao ?? '',
@@ -189,7 +196,7 @@ export function listasClassica(f: Ficha, d: Derivados, cat: Catalogo): Record<Se
         attr_ataquealcance: a.alcance,
         attr_modatributodano: opc?.atributoDano ? nomeAtr(opc.atributoDano) : tipoDe(a) ? 'Força' : 'Nenhum',
       },
-      ['attr_nomeataque', 'attr_bonusataque', 'attr_danoataque', 'attr_danoextraataque', 'attr_dadoextraataque'],
+      ['attr_nomeataque', 'attr_bonusataque', 'attr_danoataque'],
     ) };
   });
   const habil = (h: Derivados['habilidades'][number], nome: string, desc: string) =>
@@ -219,13 +226,15 @@ export function listasClassica(f: Ficha, d: Derivados, cat: Catalogo): Record<Se
   };
   f.armas.forEach((e, k) => {
     const a = cat.armas[e.id];
-    if (a) addEq(`arma:${k}`, a.nome, 1, a.espacos ?? 0, '', []);
+    if (a) addEq(`arma:${k}`, nomeDaPeca(f, cat, a, e.mods), 1, a.espacos ?? 0, '', []);
   });
   const arm = f.armadura ? cat.armaduras[f.armadura.id] : undefined;
-  if (arm) addEq('armadura', arm.nome, 1, arm.espacos, '', []);
+  if (arm) addEq('armadura', nomeDaPeca(f, cat, arm, f.armadura!.mods), 1, arm.espacos, '', []);
   const esc = f.escudo ? cat.armaduras[f.escudo.id] : undefined;
-  if (esc) addEq('escudo', esc.nome, 1, esc.espacos, '', []);
+  if (esc) addEq('escudo', nomeDaPeca(f, cat, esc, f.escudo!.mods), 1, esc.espacos, '', []);
   f.itens.forEach((it, k) => {
+    // consumido até o fim: some da lista
+    if (it.quantidade === 0) return;
     if (it.magico) {
       const im = cat.itensMagicos[it.id];
       if (im) addEq(`item:${k}`, im.nome, it.quantidade, im.categoria === 'pocao' ? 0.5 : 1, 'Item mágico.', ['attr_equipquantity']);
@@ -286,7 +295,7 @@ export function gravarClassica(f: Ficha, d: Derivados, cat: Catalogo, nome: stri
     case 'attr_tlevel': {
       if ((f.niveisClasse?.length ?? 0) > 1) return false;
       const id = idPorNome(cat.classes, v.replace(/[\s\d]+$/, ''));
-      if (!id) return false;
+      if (!id || !podeTrocarClasse(f, id, cat)) return false;
       if (id !== f.classeId) { f.classeId = id; trocarClasse(f); }
       return true;
     }
@@ -348,6 +357,17 @@ export function gravarItemClassica(f: Ficha, d: Derivados, secao: Secao, chave: 
   if (nome === 'attr_ataquedescricao') (v ? (o.descricao = v) : delete o.descricao);
   else if (nome === 'attr_ataquetipodedano') (v && v !== a.padrao.tipoDano ? (o.tipoDano = v) : delete o.tipoDano);
   else if (nome === 'attr_ataquealcance') (v && v !== a.padrao.alcance ? (o.alcance = v) : delete o.alcance);
+  else if (nome === 'attr_danoextraataque' || nome === 'attr_dadoextraataque') {
+    // o que a arma (homebrew) já traz: apagar volta a isto; 0 digitado fica 0 (tira o da arma)
+    const arma = f.homebrew?.find((x) => x.id === a.armaId)?.dados as { dano_extra?: number; dados_extra?: string } | undefined;
+    const numero = nome === 'attr_danoextraataque';
+    const padrao = numero ? (arma?.dano_extra ? String(arma.dano_extra) : null) : arma?.dados_extra || null;
+    const lido = !v || v === '0' ? v : numero ? (/^[+-]?\d{1,3}$/.test(v) ? String(Number(v)) : null) : dadosExtra(v) || null;
+    if (lido === null) return false;
+    const chaveOpc = numero ? 'danoExtra' : 'dadosExtra';
+    if (!lido || lido === padrao) delete o[chaveOpc];
+    else o[chaveOpc] = lido;
+  }
   else if (nome === 'attr_modatributodano') {
     if (v === 'Nenhum') o.atributoDano = 'nenhum';
     else {
@@ -422,30 +442,31 @@ const nomeCirculo = (s: Secao) => (s.startsWith('spells') ? Number(s.slice(6)) :
 
 export function opcoesAdicionar(f: Ficha, d: Derivados, cat: Catalogo, secao: Secao): OpcaoAdd[] {
   const ord = (a: OpcaoAdd, b: OpcaoAdd) => a.rotulo.localeCompare(b.rotulo, 'pt-BR');
-  if (secao === 'attacks') return Object.values(cat.armas).map((a) => ({ id: a.id, rotulo: a.nome, detalhe: `${a.dano}, ${a.alcance_tipo.replace(/_/g, ' ')}` })).sort(ord);
+  if (secao === 'attacks') return Object.values(cat.armas).filter((a) => !a.faltando).map((a) => ({ id: a.id, rotulo: a.nome, detalhe: `${a.dano}, ${a.alcance_tipo.replace(/_/g, ' ')}${sufixoLivro(a)}` })).sort(ord);
   if (secao === 'powers') {
     const tem = new Set([...f.poderesGerais, ...f.poderesConcedidos, ...d.habilidades.map((h) => h.id)]);
     return Object.values(cat.poderes)
-      .filter((p) => p.categoria !== 'concedido' && !tem.has(p.id))
+      .filter((p) => !p.faltando && p.categoria !== 'concedido' && !tem.has(p.id) &&
+        (p.categoria !== 'distincao' || f.livroARisca === false || !d.faltaPrereq(p.id).length))
       .map((p) => {
         const falta = d.faltaPrereq(p.id);
-        return { id: p.id, rotulo: p.nome, detalhe: falta.length ? `pré-requisito: ${falta.join('; ')}` : p.categoria };
+        return { id: p.id, rotulo: p.nome, detalhe: (falta.length ? `pré-requisito: ${falta.join('; ')}` : p.categoria) + sufixoLivro(p) };
       })
       .sort(ord);
   }
   if (secao.startsWith('spells')) {
     const n = nomeCirculo(secao);
     return Object.values(cat.magias)
-      .filter((m) => m.circulo === n && !f.magiasIds.includes(m.id) && d.conjuradores.some((c) => c.circuloMax >= m.circulo && (m.tradicao === c.tradicao || m.tradicao === 'universal')))
-      .map((m) => ({ id: m.id, rotulo: m.nome, detalhe: `${m.escola}, ${m.pm} PM` }))
+      .filter((m) => !m.faltando && m.circulo === n && !f.magiasIds.includes(m.id) && d.conjuradores.some((c) => c.circuloMax >= m.circulo && !!cat.classes[c.classe]?.magias && magiaDaClasse(cat.classes[c.classe].magias!, m)))
+      .map((m) => ({ id: m.id, rotulo: m.nome, detalhe: `${m.escola}, ${m.pm} PM${sufixoLivro(m)}` }))
       .sort(ord);
   }
   if (secao === 'equipment') {
     const lista: OpcaoAdd[] = [{ id: 'livre:', rotulo: 'Item livre (você digita o nome)', detalhe: 'nome, quantidade e espaços' }];
-    for (const a of Object.values(cat.armas)) lista.push({ id: `arma:${a.id}`, rotulo: a.nome, detalhe: 'arma' });
-    for (const a of Object.values(cat.armaduras)) lista.push({ id: `${a.tipo === 'escudo' ? 'escudo' : 'armadura'}:${a.id}`, rotulo: a.nome, detalhe: a.tipo === 'escudo' ? 'escudo' : `armadura ${a.tipo}` });
-    for (const i of Object.values(cat.itens)) lista.push({ id: `item:${i.id}`, rotulo: i.nome, detalhe: i.categoria });
-    for (const i of Object.values(cat.itensMagicos)) lista.push({ id: `magico:${i.id}`, rotulo: i.nome, detalhe: `mágico, ${i.categoria}` });
+    for (const a of Object.values(cat.armas)) if (!a.faltando) lista.push({ id: `arma:${a.id}`, rotulo: a.nome, detalhe: `arma${sufixoLivro(a)}` });
+    for (const a of Object.values(cat.armaduras)) if (!a.faltando) lista.push({ id: `${a.tipo === 'escudo' ? 'escudo' : 'armadura'}:${a.id}`, rotulo: a.nome, detalhe: (a.tipo === 'escudo' ? 'escudo' : `armadura ${a.tipo}`) + sufixoLivro(a) });
+    for (const i of Object.values(cat.itens)) if (!i.faltando) lista.push({ id: `item:${i.id}`, rotulo: i.nome, detalhe: i.categoria + sufixoLivro(i) });
+    for (const i of Object.values(cat.itensMagicos)) if (!i.faltando) lista.push({ id: `magico:${i.id}`, rotulo: i.nome, detalhe: `mágico, ${i.categoria}${sufixoLivro(i)}` });
     return [lista[0], ...lista.slice(1).sort(ord)];
   }
   return [];

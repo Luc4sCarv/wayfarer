@@ -1,6 +1,7 @@
 // Seletor de imagem único do app (A1). TS puro: preferências do popup, geometria do redimensionamento,
 // "Meu PC" (grava na pasta atual da galeria) e a ponte `escolherImagem()` -> componente SeletorImagemHost (montado em main.ts).
 // O resultado é sempre um caminho da biblioteca ("biblioteca/Pasta/arquivo.png"); quem precisa dos bytes usa `arquivoDaBiblioteca`.
+import { doSistema } from './sistemaAtivo';
 import { extensaoDe, extensaoDeMidia, extensaoValida, lerArquivoBiblioteca, mimeDeArquivo } from './arquivos';
 import { salvarItem, salvarItemDeCaminho, separarCaminho, type Item } from './biblioteca';
 
@@ -16,7 +17,7 @@ export interface PrefsSeletor extends TamanhoJanela {
   /** última pasta aberta ('' = raiz) */
   pasta: string;
 }
-export const CHAVE_SELETOR = 'wayfarer-seletor-imagem-v1';
+export const CHAVE_SELETOR = doSistema('wayfarer-seletor-imagem-v1');
 export const TAMANHO_MIN: TamanhoJanela = { l: 460, a: 340 };
 export const MINI_MIN = 72;
 export const MINI_MAX = 220;

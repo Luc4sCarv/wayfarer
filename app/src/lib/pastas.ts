@@ -1,4 +1,5 @@
 // Pastas do menu de Fichas (personagens e ameaças): guardadas à parte, as fichas e ameaças não mudam. TypeScript puro.
+import { doSistema } from './sistemaAtivo';
 
 export interface Pasta {
   id: string;
@@ -79,7 +80,7 @@ export function arvoreDeJson(v: unknown): Arvore {
   };
 }
 
-export const CH_PASTAS = 'wayfarer-pastas-v1';
+export const CH_PASTAS = doSistema('wayfarer-pastas-v1');
 export interface MenuFichas {
   aba: 'personagens' | 'ameacas';
   personagens: Arvore;

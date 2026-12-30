@@ -1,6 +1,6 @@
 // Galeria de Artes da mesa (Fase 8.0.7): busca na biblioteca e o que fazer ao puxar uma imagem para o mapa. TS puro.
 import { writable } from 'svelte/store';
-import type { CamadaId } from './paginas';
+import type { ComoColocar } from './imagens';
 
 export interface ArteLista {
   nome: string;
@@ -27,16 +27,8 @@ export function filtrarArtes<T extends ArteLista>(artes: T[], busca: string, cat
   });
 }
 
-export type DestinoArte = 'fundo' | 'token';
-
-/**
- * Onde a imagem vai: na camada Mapa vira o fundo da página; nas camadas de token (Tokens, Mestre, Frente) vira um token
- * na camada ativa. Shift ao soltar/clicar força o fundo, em qualquer camada.
- */
-export function destinoDaArte(camadaAtiva: CamadaId, shift: boolean): DestinoArte {
-  if (shift || camadaAtiva === 'mapa') return 'fundo';
-  return 'token';
-}
+/** Onde a arte vai: a escolha de "Colocar como" (imagem, token ou fundo). Shift ao soltar/clicar força o fundo. */
+export const destinoDaArte = (como: ComoColocar, shift: boolean): ComoColocar => (shift ? 'fundo' : como);
 
 /** Quantos px o ponteiro anda até um clique na miniatura virar arrasto. */
 export const LIMIAR_ARRASTO_ARTE = 6;

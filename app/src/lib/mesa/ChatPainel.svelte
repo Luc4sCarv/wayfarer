@@ -100,9 +100,9 @@
           onresolver={m.acao.magia && combate?.podeResolver(id) ? (dado) => combate.resolver(id, dado) : undefined}
           onencerrar={m.acao.magia && combate?.podeEncerrar(id) ? () => combate.encerrar(id) : undefined} />
       {:else if m.ataque.critico || m.ataque.d20 === 1 || m.descricao}
-        <CardAtaque autor={m.autor} arma={m.titulo} ataque={m.ataque} tipoDano={m.tipoDano} descricao={m.descricao} />
+        <CardAtaque autor={m.autor} arma={m.titulo} ataque={m.ataque} tipoDano={m.tipoDano} descricao={m.descricao} etiqueta={rotuloVisibilidade(m.visibilidade)} />
       {:else}
-        <LinhaRolagem autor={m.autor} rotulo="{m.titulo} · ataque" rolagem={m.ataque.teste} dano={m.ataque.dano} tipoDano={m.tipoDano} />
+        <LinhaRolagem autor={m.autor} rotulo="{m.titulo} · ataque" rolagem={m.ataque.teste} dano={m.ataque.dano} tipoDano={m.tipoDano} etiqueta={rotuloVisibilidade(m.visibilidade)} />
       {/if}
         </div>
       </div>
@@ -178,7 +178,8 @@
   .modo { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 8px; border: 1px solid var(--aviso); border-radius: var(--raio-p); color: var(--aviso); font-size: 12px; }
   .sair-modo { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--raio-p); background: none; color: inherit; cursor: pointer; }
   .sair-modo:hover { background: var(--hover); }
-  .msg.sussurro { border-left: 2px solid var(--aviso); padding-left: 6px; font-style: italic; }
+  /* o "Sussurro para…" está no cabeçalho; a moldura inteira separa do resto */
+  .msg.sussurro { padding: 4px 6px; border: 1px dashed color-mix(in srgb, var(--aviso) 60%, transparent); border-radius: var(--raio-p); font-style: italic; }
   label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); min-width: 0; }
   select { min-width: 0; max-width: 170px; padding: 6px 8px; border: 1px solid var(--borda); border-radius: var(--raio-p); background: var(--campo); color: var(--texto); font: inherit; font-size: 12.5px; }
   select button { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }

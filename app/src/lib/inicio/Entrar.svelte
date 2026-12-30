@@ -8,6 +8,8 @@
   import { lerLinkConvite, type CampanhaDoJogador, type Perfil } from '../perfil';
   import PerfilAvatar from './PerfilAvatar.svelte';
   import { PASSOS_ENTRAR } from './textos';
+  import { SISTEMAS } from '../sistemas';
+  import { SISTEMA_ATIVO_ID } from '../sistemaAtivo';
   import type { FichaSalva } from '../fichas';
 
   let { fichas, perfil, urlArte = () => '', reconectar = null, onentrou, onfechar }: {
@@ -43,6 +45,13 @@
   function tentarLink(txt: string): boolean {
     const c = lerLinkConvite(txt);
     if (!c) return false;
+    if (c.sistema && c.sistema !== SISTEMA_ATIVO_ID) {
+      const nome = SISTEMAS.find((s) => s.id === c.sistema)?.nome ?? c.sistema;
+      erro = `Este convite é de uma mesa de ${nome}. Este Wayfarer ainda não joga esse sistema.`;
+      campoErro = 'endereco';
+      colado = false;
+      return true;
+    }
     endereco = c.porta ? `${c.ip}:${c.porta}` : c.ip;
     codigo = c.codigo;
     campoErro = '';

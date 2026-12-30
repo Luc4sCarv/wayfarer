@@ -3,7 +3,7 @@
 import { carregarMagias, catalogo } from '../conteudo';
 import { emVolta, magiaDoCatalogo, modoDaMira, moldeDe, naArea, podeLancar, prepararLancamento, precisaDeToken, escolheNaArea, maximoDeAlvos, type Lancamento } from '../regras/magias/lancamento';
 import type { Escolhas } from '../regras/magias/preparar';
-import { alvosDoPedido, bloqueiosDaMagia, magiaAcaoDe, magiasPendentes, novoIdMagia, origens, sustentosDoToken, paraCelulas, podeEncerrar, previaDaMagia, testarAMao, type AcaoMagia, type AjusteDoMestre, type AmbienteMagia, type AplicacaoManual, type CenaMagia, type PedidoMagia, type Ponto } from './combateMagia';
+import { alvosDoPedido, bloqueiosDaMagia, magiaAcaoDe, magiasPendentes, novoIdMagia, origens, sustentosDoToken, paraCelulas, podeEncerrar, previaDaMagia, testarAMao, type AcaoMagia, type AjusteDoMestre, type AmbienteMagia, type AplicacaoManual, type CenaMagia, type PedidoMagia, type Ponto, lancamentoDoPedido } from './combateMagia';
 import { lancamentoDaAmeaca, magiasDaAmeaca, type DadoNoTexto, type MagiaDeAmeaca } from '../regras/magias/ameaca';
 import type { PericiaResistencia } from '../regras/magias/tipos';
 import type { Sustento } from '../regras/magias/sustento';
@@ -16,7 +16,10 @@ import type { ClienteRede } from '../rede/cliente';
 import type { EstadoRede } from '../rede/estado';
 import type { AmeacaMestre } from './ameacas';
 import { resumoDoAtaque, type CartaoAcao } from './cartaoAcao';
+import { acertarUso, consumirNoAtaque, gastosNoAtaque, semResposta, voltaSeErrar } from '../regras/usosAtaque';
 import { ataqueDaAmeaca, ataqueDaFicha } from './combateAtaque';
+import { ataqueDeChamas } from './emChamas';
+import { modoDaFicha } from '../escolhaRolagem.svelte';
 import { chaveCombate, livroVazio, pendentesDoMestre, reavaliar, type LivroCombate, type PropostaDano } from './combateMestre';
 import { MotorJogador, MotorMestre } from './combateMotor';
 import { ameacaDoToken, ataqueEscondido, ataqueRolavelPorId, atacantesDoMestre, contaDaAmeaca, lerAlvo, lerAlvoMagia, alvoMagiaDaFicha, cenaMagia, opcoesDaAmeaca, opcoesDaFicha, type OpcaoAtaque } from './combateTela';
@@ -77,6 +80,11 @@ export interface Lancando {
   fora?: string[];
   magia: string;
   escolhas: Escolhas;
+  /** a magia vem deste item (poção, pergaminho, acessório, alquímico) */
+  item?: string;
+  /** o esotérico usado (chave da peça; '' = nenhum; ausente = o primeiro que serve) e o catalisador gasto */
+  esoterico?: string;
+  catalisador?: string;
   etapa: 'aprimorar' | 'mirar';
   /** tokens marcados (projéteis: um item por seta) */
   alvos: string[];
@@ -90,6 +98,11 @@ export interface Lancando {
   /** por que o último envio não passou */
   erro?: string;
 }
+
+/** o que o pedido leva além da magia */
+const componentesDe = (l: Lancando) => ({
+  ...(l.item ? { item: l.item } : {}), ...(l.esoterico !== undefined ? { esoterico: l.esoterico } : {}), ...(l.catalisador ? { catalisador: l.catalisador } : {}),
+});
 
 export interface PreviaMagia {
   cena: CenaMagia;
@@ -136,6 +149,38 @@ export class ControleCombate {
   }
 
   constructor(private amb: AmbienteCombate) {}
+
+  // ---------- poder pago por ataque (jogador) ----------
+  /** o último estado visto de cada cartão meu, para não refazer a conta a cada mudança da mesa */
+  private vistosUsos = new Map<string, string>();
+
+  /** muda uma cópia da ficha e grava se `fn` disser que mudou */
+  private mudarFicha(fn: (f: Ficha) => boolean) {
+    const f = this.amb.ficha();
+    if (!f) return;
+    const copia = structuredClone($state.snapshot(f)) as Ficha;
+    if (fn(copia)) this.amb.salvarFicha(copia);
+  }
+
+  /** O cartão voltou: recusado religa o botão; errou ou desfeito devolve o PM. Vale também depois de reconectar. */
+  private acertarUsos(mensagens: readonly Mensagem[]) {
+    const meus = this.amb.ficha()?.usosAtaque?.filter((u) => u.mesa && u.fase !== 'recusado' && u.fase !== 'desfeito');
+    if (!meus?.length) return;
+    for (const u of meus) {
+      const m = mensagens.find((x) => x.id === `acao-${u.id}`);
+      if (m?.tipo !== 'acao') continue;
+      const visto = `${m.acao.estado}|${m.acao.acertou}`;
+      if (this.vistosUsos.get(u.id) === visto) continue;
+      this.vistosUsos.set(u.id, visto);
+      this.mudarFicha((f) => acertarUso(f, u.id, m.acao, calcular(f, catalogo).pmMax.total));
+    }
+  }
+
+  /** Passou o tempo e nenhum cartão apareceu: o servidor não aceitou o ataque. */
+  private semCartao(id: string) {
+    this.esperando.delete(id);
+    this.mudarFicha((f) => semResposta(f, id, calcular(f, catalogo).pmMax.total));
+  }
 
   // ---------- motores ----------
   /** Cria os motores para a conexão dada (o mestre sem rede passa null). Chamar antes de `rede.abrir()`. */
@@ -197,6 +242,7 @@ export class ControleCombate {
       const j = new MotorJogador(rede, { ficha: () => this.amb.ficha(), salvarFicha: (f) => this.amb.salvarFicha(f), catalogo });
       this.jogador = j;
       j.onmudou = (p) => (this.pendentes = p);
+      this.parar = rede.assinar((e) => this.acertarUsos(e.mensagens));
       void this.carregar();
     }
   }
@@ -627,6 +673,17 @@ export class ControleCombate {
     this.lancando = { magia, escolhas: {}, etapa: 'aprimorar', alvos: t ? [t.id] : [], ponto: t ? { x: t.x, y: t.y } : null, mouse: null, pagina: this.amb.pagina().id };
   }
 
+  /** "Usar" de um item: o mesmo painel e o mesmo caminho das magias. */
+  async abrirItem(item: string, magia: string) {
+    await this.carregar();
+    if (!this.podeConjurar()) return this.amb.aviso('Conecte-se à mesa para usar itens nela.');
+    const f = this.amb.ficha();
+    if (!f || !lancamentoDoPedido(f, catalogo, { magia, escolhas: {}, item })) return this.amb.aviso('Este item não dá para usar agora.');
+    this.mira = null;
+    this.alvoEscolhido = null;
+    this.lancando = { magia, item, escolhas: {}, etapa: 'aprimorar', alvos: [], ponto: null, mouse: null, pagina: this.amb.pagina().id };
+  }
+
   cancelarMagia() {
     this.lancando = null;
     this.sobre = null;
@@ -643,13 +700,13 @@ export class ControleCombate {
       return lancamentoDaAmeaca(x, { condicoes: t?.condicoes ?? [], livro: am.livroARisca !== false, pm: t?.barras.pm?.v ?? null, ...(l.ameaca.cd !== null ? { cd: l.ameaca.cd } : {}) }, catalogo, l.escolhas);
     }
     const f = this.amb.ficha();
-    return f ? prepararLancamento(f, catalogo, l.magia, l.escolhas) : null;
+    return f ? lancamentoDoPedido(f, catalogo, l) : null;
   }
 
   mudarMagia(p: Partial<Lancando>) {
     if (!this.lancando || this.lancando.enviando) return;
     // mexer na escolha ou na área apaga o motivo da recusa; só passar o mouse, não
-    this.lancando = { ...this.lancando, ...(p.escolhas || p.ponto !== undefined || p.etapa ? { erro: '' } : {}), ...p };
+    this.lancando = { ...this.lancando, ...(p.escolhas || p.ponto !== undefined || p.etapa || p.esoterico !== undefined || p.catalisador !== undefined ? { erro: '' } : {}), ...p };
     if (p.escolhas) {
       const e = this.lancamento()?.preparo.efeito;
       if (e) this.lancando = { ...this.lancando, alvos: this.lancando.alvos.slice(0, Math.min(maximoDeAlvos(e), 60)) };
@@ -671,7 +728,7 @@ export class ControleCombate {
     const cena = l.ameaca ? { ...real, tokens: real.tokens.map((t) => ({ ...t, aliado: !t.aliado, oculto: false })) } : real;
     const meu = this.conjurador();
     const ponto = l.ponto ?? l.mouse;
-    const pedido: PedidoMagia = { id: 'mg', jogadorId: '', nome: '', pagina: l.pagina, magia: l.magia, escolhas: l.escolhas, alvos: l.alvos, ...(ponto ? { ponto } : {}), ...(meu ? { atacanteToken: meu.id } : {}) };
+    const pedido: PedidoMagia = { id: 'mg', jogadorId: '', nome: '', pagina: l.pagina, magia: l.magia, escolhas: l.escolhas, ...componentesDe(l), alvos: l.alvos, ...(ponto ? { ponto } : {}), ...(meu ? { atacanteToken: meu.id } : {}) };
     const q = alvosDoPedido(e, pedido, cena);
     const conjurador = cena.tokens.find((t) => t.id === meu?.id);
     const molde = modoDaMira(e) === 'area' ? moldeDe(e, ponto ? paraCelulas(ponto, cena) : null, conjurador, cena.metrosPorCelula) : null;
@@ -745,13 +802,28 @@ export class ControleCombate {
     const validos = new Set(previa?.atingidos.map((x) => x.token));
     const marcados = modo === 'alvos' || (modo === 'area' && escolheNaArea(e)) ? l.alvos.filter((id) => validos.has(id)) : [];
     const ponto = modo === 'area' ? l.ponto : null;
-    const id = this.jogador.lancar({ pagina: l.pagina, magia: l.magia, escolhas: l.escolhas, alvos: marcados, ...(ponto ? { ponto } : {}), ...(meu ? { atacanteToken: meu.id } : {}) });
+    const id = this.jogador.lancar({ pagina: l.pagina, magia: l.magia, escolhas: l.escolhas, ...componentesDe(l), alvos: marcados, ...(ponto ? { ponto } : {}), ...(meu ? { atacanteToken: meu.id } : {}) });
     if (!id) {
       this.lancando = { ...l, erro: 'Sem conexão com a mesa: a magia não foi enviada.' };
       return false;
     }
     this.lancando = { ...l, enviando: id, erro: '' };
     this.esperando.set(id, setTimeout(() => this.respostaDoEnvio(id, 'A mesa não respondeu. Confira o chat antes de lançar de novo.'), 8000));
+    return true;
+  }
+
+  /** Há de quem ler PV e defesas (ameaça com ficha, ou jogador cuja ficha chegou). */
+  podeQueimar(tokenId: string): boolean {
+    return this.amb.ehMestre && !!this.mestre && !!this.alvo(this.amb.pagina().id, tokenId);
+  }
+  /** Em Chamas, início do turno, a pedido do mestre: rola o 1d6 de fogo e aplica como um dano do combate. */
+  queimar(tokenId: string, nome: string): boolean {
+    if (!this.podeQueimar(tokenId)) return false;
+    const pagina = this.amb.pagina();
+    this.mestre!.atacarComAmeaca({
+      nome, atacanteId: tokenId, pagina: pagina.id, alvo: tokenId, ataque: ataqueDeChamas(),
+      oculto: ataqueEscondido(pagina, tokenId, this.amb.paginas().jogadoresId, false),
+    });
     return true;
   }
 
@@ -767,11 +839,23 @@ export class ControleCombate {
     const pagina = this.amb.pagina();
     if (!this.amb.ehMestre) {
       const f = this.amb.ficha();
-      const a = f && calcular(f, catalogo).ataques.find((x) => x.chave === opcao);
-      if (!f || !a || !this.jogador) return false;
-      const ok = !!this.jogador.atacar(pagina.id, alvo, ataqueDaFicha(a, f, catalogo), this.meuToken()?.id);
-      this.amb.aviso(ok ? 'Ataque enviado ao mestre.' : 'Sem conexão com a mesa: o ataque não foi enviado.');
-      return ok;
+      const d = f && calcular(f, catalogo);
+      const a = d?.ataques.find((x) => x.chave === opcao);
+      if (!f || !d || !a || !this.jogador) return false;
+      if (a.indisponivel) {
+        this.amb.aviso(a.indisponivel);
+        return false;
+      }
+      // o que vale para um ataque só: o cartão diz o que volta se errar
+      const gastos = gastosNoAtaque(f, a.interruptores, d.interruptores, a.pericia);
+      const id = this.jogador.atacar(pagina.id, alvo, ataqueDaFicha(a, f, catalogo, Math.random, modoDaFicha(), voltaSeErrar(gastos)), this.meuToken()?.id);
+      if (id && gastos.length) {
+        this.mudarFicha((x) => !!consumirNoAtaque(x, gastos, id, a.nome, true, a.harmonizada ? { id: a.harmonizada, pmMax: d.pmMax.total } : undefined));
+        this.esperando.set(id, setTimeout(() => this.semCartao(id), 8000));
+      }
+      const gasto = gastos.length ? ` ${gastos.map((b) => b.fonte).join(', ')} desligou: valia para este ataque.` : '';
+      this.amb.aviso(id ? `Ataque enviado ao mestre.${gasto}` : 'Sem conexão com a mesa: o ataque não foi enviado.');
+      return !!id;
     }
     const t = this.tokens().find((x) => x.id === atacante);
     const am = t && ameacaDoToken(t, this.amb.ameacas());

@@ -3,6 +3,7 @@
   import { X } from 'lucide-svelte';
   import Recolhivel from './Recolhivel.svelte';
   import { getContext } from 'svelte';
+  import { janelasAbertas } from './janelasAbertas.svelte';
   import Ponte from './Ponte.svelte';
   import { idDoPainel, paiDoMenu } from './menus';
   import { CTX_ORIGEM, pontePainel, RECUO_PONTE, LADO_MAIS, LARG_PONTE, type OrigemPainel, type Posicao } from './mapa';
@@ -23,6 +24,13 @@
   // de onde o painel veio (menu de camadas ou barra de ferramentas): a ponte liga o painel ao botão que o abriu
   const origemDe = getContext<((pai: string) => OrigemPainel | null) | undefined>(CTX_ORIGEM);
   const pai = $derived(paiDoMenu(id));
+  // o menu do token desvia do painel, como desvia das janelas: ficando por cima, ele esconderia os botões
+  $effect(() => {
+    const chave = `painel:${id}`;
+    if (!largReal || !altReal) return;
+    janelasAbertas.set(chave, { x0: pos.x, y0: pos.y, x1: pos.x + largReal, y1: pos.y + altReal });
+    return () => void janelasAbertas.delete(chave);
+  });
   const ponte = $derived.by(() => {
     const o = pai ? origemDe?.(pai) : null;
     return o ? pontePainel(o, pos, largReal, altReal) : null;

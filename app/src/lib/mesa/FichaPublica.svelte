@@ -4,18 +4,11 @@
   import { catalogo } from '../conteudo';
   import { inicialDe } from '../fichaUi';
   import type { JogadorOnline } from '../rede/protocolo';
-  import { MAX_NOTA, gravarNota, lerNota } from './notasJogadores';
+  import NotaPessoal from './NotaPessoal.svelte';
 
   // O dono da ficha escreve o resumo da história; as anotações são de quem está olhando e ficam neste computador.
   let { jogador, chave, onvoltar }: { jogador: JogadorOnline; chave: string; onvoltar: () => void } = $props();
   const r = $derived(jogador.resumo);
-  // recarrega quando muda o jogador olhado (não quando a presença dele atualiza)
-  let nota = $derived(lerNota(chave));
-  let falhou = $state(false);
-  function anotar(e: Event) {
-    nota = (e.currentTarget as HTMLTextAreaElement).value;
-    falhou = !gravarNota(chave, nota);
-  }
 </script>
 
 <div class="pub" aria-label="Ficha pública">
@@ -41,10 +34,7 @@
   {:else}
     <p class="sub">Sem ficha vinculada.</p>
   {/if}
-  <label>Suas anotações (só neste computador)
-    <textarea rows="6" maxlength={MAX_NOTA} aria-label="Suas anotações sobre este personagem" value={nota} oninput={anotar} onkeydown={(e) => e.stopPropagation()}></textarea>
-  </label>
-  {#if falhou}<p class="sub" role="alert">Não foi possível salvar (armazenamento cheio?).</p>{/if}
+  <NotaPessoal {chave} />
 </div>
 
 <style>
@@ -58,9 +48,6 @@
   .sub { margin: 0; color: var(--muted); font-size: 12px; }
   h3 { margin: 0 0 4px; font-size: 12.5px; font-weight: 600; }
   .hist { margin: 0; font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-  label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
-  textarea { box-sizing: border-box; width: 100%; resize: vertical; padding: 8px; border: 1px solid var(--borda); border-radius: var(--raio-p); background: var(--campo); color: var(--texto); font: inherit; font-size: 13px; line-height: 1.45; }
-  textarea:focus { outline: 1px solid var(--sage); }
   h2 { overflow-wrap: anywhere; }
   header > div:last-child { min-width: 0; }
   dl { display: flex; gap: 8px; margin: 0; }

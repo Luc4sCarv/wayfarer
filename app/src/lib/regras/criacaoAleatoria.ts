@@ -1,3 +1,4 @@
+import { escolheEscolas, temCaminhoArcanista } from './classes';
 // Ficha aleatória: gera um rascunho de nível 1 escolhendo cada passo do assistente dentro das regras.
 // O resultado passa por validarTudo (tentativas repetidas se algo escapar). TS puro; RNG injetável.
 import {
@@ -6,7 +7,6 @@ import {
   armasParaItemOrigem,
   armasSimples,
   armadurasIniciais,
-  CLASSES_COM_ESCOLAS,
   definirOrigem,
   deusesPermitidos,
   devotoObrigatorio,
@@ -29,8 +29,10 @@ import {
   type Rng,
 } from './criacao';
 import { escolhasRaca } from './calculos';
+import { escolhasDePoderDaRaca } from './poderesConta';
 import { custoCompraPontos } from './ficha';
-import { beneficiosOrigem } from './origem';
+import { semOrigem } from './calculos';
+import { beneficiosDaOrigem, beneficiosOrigem, naCategoria, periciasRepetidas } from './origem';
 import { ATRIBUTOS, NOME_ATRIBUTO, type AtributoId, type Catalogo, type Ficha } from './tipos';
 
 const PRIMEIROS = ['Aldric', 'Brenna', 'Cael', 'Dara', 'Eron', 'Fyra', 'Garrick', 'Helka', 'Ivo', 'Jessa', 'Kordan', 'Lyra', 'Marek', 'Nilda', 'Orik', 'Perla', 'Quirino', 'Rhea', 'Soren', 'Tilda', 'Ulric', 'Vesna', 'Wulf', 'Yara', 'Zeno'];
@@ -61,6 +63,52 @@ export function rascunhoAleatorio(cat: Catalogo, fichaId: string, rng: Rng = Mat
   throw new Error('Não foi possível gerar uma ficha aleatória válida.');
 }
 
+/** a habilidade de raça que dá um prêmio a quem sorteia tudo (Criação Aleatória do duende) */
+export const habilidadeDeSorteio = (raca: Catalogo['racas'][string] | undefined) => raca?.habilidades.find((h) => h.efeitos?.some((e) => e.sorteio))?.id;
+
+/** Preenche as escolhas de poder que a raça pede e ainda estão vazias, sem repetir. */
+function preencherEscolhasDaRaca(r: Rascunho, cat: Catalogo, rng: Rng, so: (de: string) => boolean = () => true): void {
+  for (let volta = 0; volta < 12; volta++) {
+    const an = analisar(r, cat);
+    const vaga = escolhasDePoderDaRaca(an.ficha, cat, an.d.poderes.escolhas).find((e) => !e.valor && so(e.de));
+    if (!vaga) return;
+    const usados = new Set(Object.values(r.escolhasPoder ?? {}).flat());
+    const opcoes = (vaga.opcoes ?? []).filter((o) => !(vaga.de === 'poder' && (o.falta?.length || usados.has(o.valor))));
+    if (!opcoes.length) return;
+    const valores = [...(r.escolhasPoder?.[vaga.chave] ?? [])];
+    for (let i = 0; i < vaga.indice; i++) valores[i] ??= '';
+    valores[vaga.indice] = opcoes[Math.floor(rng() * opcoes.length)].valor;
+    r.escolhasPoder = { ...r.escolhasPoder, [vaga.chave]: valores };
+  }
+}
+
+/**
+ * O botão "Sortear" das raças que têm criação aleatória (duende, p. 12): os dados escolhem natureza (1d3),
+ * tamanho (1d4), os dois atributos (2d6, sem repetir) e os três presentes (3d12, sem repetir); o tabu e o que
+ * cada presente pede continuam com o jogador. Marca a habilidade, que dá os +2 PM.
+ */
+export function sortearRaca(r: Rascunho, cat: Catalogo, rng: Rng): void {
+  const raca = cat.racas[r.racaId];
+  const marca = habilidadeDeSorteio(raca);
+  if (!marca) return;
+  for (const { k, e } of escolhasDaRaca(raca)) {
+    if (e.sem_sorteio) continue;
+    const opcoes = e.opcoes as { dado?: number }[];
+    let pool = opcoes.map((_, i) => i);
+    const faces = Math.max(0, ...opcoes.map((o) => o.dado ?? 0));
+    if (faces) {
+      const face = 1 + Math.floor(rng() * faces);
+      pool = pool.filter((i) => opcoes[i].dado === face);
+    }
+    const saem: number[] = [];
+    while (saem.length < (e.quantidade as number) && pool.length) saem.push(...pool.splice(Math.floor(rng() * pool.length), 1));
+    r.racaEscolhas[k] = saem.sort((a, b) => a - b);
+  }
+  delete r.escolhasPoder;
+  preencherEscolhasDaRaca(r, cat, rng, (de) => de === 'poder');
+  r.racaEscolhas[marca] = [0];
+}
+
 function tentar(cat: Catalogo, fichaId: string, rng: Rng, pref: Preferencias): Rascunho {
   const pick = <T>(l: T[]): T => l[Math.floor(rng() * l.length)];
   const embaralha = <T>(l: T[]): T[] => {
@@ -85,13 +133,17 @@ function tentar(cat: Catalogo, fichaId: string, rng: Rng, pref: Preferencias): R
   for (const { k, e } of escolhasDaRaca(raca)) {
     r.racaEscolhas[k] = sample((e.opcoes as unknown[]).map((_, i) => i), e.quantidade as number);
   }
+  // Kallyanach, Moreau: os atributos à escolha só aparecem com a opção já sorteada
+  const daOpcao = esc ? undefined : efeitoAtributoEscolha(raca, r.racaEscolhas);
+  if (daOpcao) r.racaAtributos = sample(ATRIBUTOS.filter((a) => !((daOpcao.excluir as string[] | undefined) ?? []).includes(a)), daOpcao.quantidade as number);
+  preencherEscolhasDaRaca(r, cat, rng);
   if (raca.habilidades.some((h) => h.id === 'versatil')) r.versatilTroca = rng() < 0.25;
   r.racaPericias = sample(todasPericias, contagemRaca(analisar(r, cat).ficha, cat).pericias);
 
   // 2. classe
-  const classe = (pref.classeId && cat.classes[pref.classeId]) || pick(Object.values(cat.classes));
+  const classe = (pref.classeId && cat.classes[pref.classeId]) || pick(Object.values(cat.classes).filter((c) => !c.faltando));
   r.classeId = classe.id;
-  if (classe.id === 'arcanista') r.caminhoArcanista = pick(['mago', 'bruxo', 'feiticeiro'] as const);
+  if (temCaminhoArcanista(classe)) r.caminhoArcanista = pick(['mago', 'bruxo', 'feiticeiro'] as const);
 
   // 3. atributos
   const chave = pref.chave ?? ATRIBUTO_POR_NOME[classe.atributo_chave.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')];
@@ -143,9 +195,11 @@ function tentar(cat: Catalogo, fichaId: string, rng: Rng, pref: Preferencias): R
   r.classePericias = escolhidas.length < classe.pericias.escolha.quantidade ? [...escolhidas, ...sample(classe.pericias.escolha.opcoes.filter((id) => !escolhidas.includes(id)), classe.pericias.escolha.quantidade - escolhidas.length)] : escolhidas;
 
   // 5. origem
-  const origem = pick(Object.values(cat.origens));
-  definirOrigem(r, origem.id, cat);
-  const bens = beneficiosOrigem(origem);
+  // golem não tem origem (o sorteio acontece do mesmo jeito para a mesma semente dar o mesmo personagem)
+  const sorteada = pick(Object.values(cat.origens));
+  const origem = semOrigem(analisar(r, cat).ficha, cat) ? undefined : sorteada;
+  definirOrigem(r, origem?.id ?? '', cat);
+  const bens = origem ? beneficiosOrigem(origem) : [];
   const sem = (chaves: string[], escolhas: Record<string, string>) => {
     const t: Rascunho = { ...r, origemBeneficios: chaves, origemEscolhas: escolhas };
     return analisar(t, cat).d.pendencias.every((p) => !(p.prereq && p.passo === 'origem'));
@@ -155,11 +209,11 @@ function tentar(cat: Catalogo, fichaId: string, rng: Rng, pref: Preferencias): R
   const chosen: string[] = [];
   const escolhas: Record<string, string> = {};
   for (const b of opcoes) {
-    if (chosen.length === 2) break;
+    if (chosen.length === beneficiosDaOrigem(origem)) break;
     const tentativaEsc = { ...escolhas };
-    if (b.tipo === 'escolhaPericia') tentativaEsc.ep = pick(todasPericias.filter((p) => !trein.has(p)));
+    if (b.tipo === 'escolhaPericia') tentativaEsc[b.chave] = pick((b.opcoes ?? todasPericias).filter((p) => !trein.has(p) && !Object.values(tentativaEsc).includes(p)));
     if (b.tipo === 'escolhaPoder') {
-      const cands = embaralha(Object.values(cat.poderes).filter((p) => p.categoria === b.categoria));
+      const cands = embaralha(Object.values(cat.poderes).filter((p) => naCategoria(p, b.categoria)));
       const bom = cands.find((p) => sem([...chosen, b.chave], { ...tentativaEsc, [b.chave]: p.id }));
       if (!bom) continue;
       tentativaEsc[b.chave] = bom.id;
@@ -168,6 +222,8 @@ function tentar(cat: Catalogo, fichaId: string, rng: Rng, pref: Preferencias): R
     chosen.push(b.chave);
     Object.assign(escolhas, tentativaEsc);
   }
+  // origem de benefício fixo: a perícia de classe no lugar da repetida
+  for (const t of periciasRepetidas({ ...r, origemEscolhas: escolhas }, origem, cat)) if (t.opcoes.length) escolhas[t.chave] = pick(t.opcoes.filter((id) => !Object.values(escolhas).includes(id)));
   r.origemBeneficios = chosen;
   r.origemEscolhas = escolhas;
   for (const it of itensDaOrigem(origem, cat)) {
@@ -184,10 +240,10 @@ function tentar(cat: Catalogo, fichaId: string, rng: Rng, pref: Preferencias): R
   // 7. divindade
   {
     const permitidos = deusesPermitidos(r, cat);
-    if (permitidos.length && (devotoObrigatorio(classe.id) || rng() < 0.5)) {
+    if (permitidos.length && (devotoObrigatorio(classe.id, cat) || rng() < 0.5)) {
       const deus = pick(permitidos);
       r.divindadeId = deus.id;
-      r.poderesConcedidos = sample(deus.poderes_concedidos, qtdConcedidos(classe.id, true));
+      r.poderesConcedidos = sample(deus.poderes_concedidos, qtdConcedidos(classe.id, deus, cat));
     }
   }
 
@@ -222,9 +278,13 @@ function tentar(cat: Catalogo, fichaId: string, rng: Rng, pref: Preferencias): R
 
   // 9. magias
   if (classe.magias) {
-    if (CLASSES_COM_ESCOLAS.includes(classe.id)) r.escolasMagia = sample(escolasDeMagia(cat), 3);
+    if (escolheEscolas(classe)) r.escolasMagia = sample(escolasDeMagia(cat), 3);
     const conhecidas = analisar(r, cat).d.magiasInfo.conhecidas ?? 0;
-    r.magiasIds = sample(magiasPermitidas(classe.id, r.escolasMagia, cat).map((m) => m.id), conhecidas);
+    const todas = magiasPermitidas(classe.id, r.escolasMagia, cat);
+    // Necromante: pelo menos metade da escola dele
+    const escola = classe.magias.metade_da_escola;
+    const dela = escola ? sample(todas.filter((m) => m.escola.toLowerCase() === escola).map((m) => m.id), Math.ceil(conhecidas / 2)) : [];
+    r.magiasIds = [...dela, ...sample(todas.map((m) => m.id).filter((id) => !dela.includes(id)), conhecidas - dela.length)];
   }
 
   // 10. poderes gerais da raça (Golem, Osteon, troca do Versátil): só poderes cujo pré-requisito é cumprido

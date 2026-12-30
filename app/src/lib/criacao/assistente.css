@@ -51,7 +51,7 @@
 .assist .falta-pontos { margin: 4px 0; padding: 5px 8px; border: 1px solid var(--f-aviso); border-radius: var(--f-raio); color: var(--f-aviso); font-weight: 600; }
 .assist .chip.on { background: var(--f-solido); border-color: var(--f-solido); color: var(--f-sobre-acento); }
 .assist .chip:disabled { text-decoration: line-through; }
-.assist .detalhe { margin-top: 6px; padding: 4px 8px; border-left: 3px solid var(--f-acento); background: var(--f-zebra); }
+.assist .detalhe { margin-top: 6px; padding: 4px 8px; border: 1px solid var(--f-linha-suave); background: var(--f-zebra); }
 .assist .checks { display: flex; flex-wrap: wrap; gap: 2px 4px; }
 .assist .checks label { margin-right: 6px; }
 .assist .col1 { flex-direction: column; flex-wrap: nowrap; }
@@ -124,7 +124,7 @@
 .assist .barra-niveis b { flex: 1 1 180px; }
 @container ficha (min-width: 760px) {
   .assist .meio { grid-template-columns: minmax(0, 1fr) 230px; }
-  .assist .meio > .previa { order: 0; position: sticky; top: 6px; flex-direction: column; flex-wrap: nowrap; gap: 4px; padding: 8px 10px; max-height: calc(100vh - 160px); overflow: auto; }
+  .assist .meio > .previa { order: 0; position: sticky; top: 6px; flex-direction: column; flex-wrap: nowrap; gap: 4px; padding: 8px 10px; max-height: calc(100vh - 100px); overflow: auto; }
   .assist .previa .escolhas-feitas { display: block; margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--f-linha-suave); }
   .assist .previa .escolhas-feitas p { margin: 2px 0; }
 }
@@ -155,7 +155,7 @@
 .assist .fatos dd { margin: 0; font-size: 14.5px; font-weight: 600; }
 .assist .fatos > .larga dd { font-weight: 400; }
 .assist .habs { margin: 4px 0; padding-left: 0; list-style: none; max-width: 80ch; }
-.assist .habs li { margin: 6px 0; padding-left: 10px; border-left: 2px solid var(--f-linha-suave); }
+.assist .habs li { margin: 8px 0; }
 .assist .caminhos { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px; }
 .assist .caminho { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--f-linha-suave); border-radius: var(--f-raio); background: var(--f-bloco); cursor: pointer; }
 .assist .caminho.on { border-color: var(--f-acento); background: var(--f-acento-fundo); }

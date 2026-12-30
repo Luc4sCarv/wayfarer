@@ -12,7 +12,6 @@ gen/schemas/
 .env*
 *.pem
 *.key
-.claude/
 .vscode/
 .idea/
 *.log

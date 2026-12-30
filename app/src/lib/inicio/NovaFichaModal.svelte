@@ -3,7 +3,10 @@
   import { dur } from '../anim';
   import { X, Wand2, SlidersHorizontal, Dices, FileUp } from 'lucide-svelte';
   import { carregarRascunho } from '../assistente';
-  let { onavancada, onguiada, onfechar, onroll20 }: { onroll20: () => void; onavancada: () => void; onguiada: (modo: 'novo' | 'continuar' | 'aleatoria') => void; onfechar: () => void } = $props();
+  import EscolherSistema from './EscolherSistema.svelte';
+  import { SISTEMA_ATIVO } from '../sistemaAtivo';
+  let { onavancada, onguiada, onfechar, onroll20 }: { onroll20: () => void; onavancada: (sistema: string) => void; onguiada: (modo: 'novo' | 'continuar' | 'aleatoria', sistema: string) => void; onfechar: () => void } = $props();
+  let sistema = $state(SISTEMA_ATIVO.nome);
   const rascunho = carregarRascunho();
 </script>
 
@@ -13,6 +16,7 @@
   <div class="modal" transition:scale|global={{ duration: dur(180), start: 0.96 }} role="dialog" aria-modal="true" aria-label="Nova ficha">
     <button class="x" aria-label="Fechar" onclick={onfechar}><X size={16} /></button>
     <h2>Nova ficha</h2>
+    <EscolherSistema bind:valor={sistema} />
     <p class="sub">Como você quer criar o personagem?</p>
     <div class="opcoes">
       <div class="op">
@@ -21,18 +25,18 @@
         <h3>Criação guiada</h3>
         <p>Para quem está começando ou quer escolher tudo com ajuda: uns 10 a 15 minutos, um passo por tela. Em qualquer nível. O "Criar rápido" pede só nome, nível, papel e tamanho, e sorteia o resto.</p>
         {#if rascunho}
-          <button class="pri" onclick={() => onguiada('continuar')}>Continuar rascunho</button>
-          <button onclick={() => onguiada('novo')}>Começar do zero</button>
+          <button class="pri" onclick={() => onguiada('continuar', sistema)}>Continuar rascunho</button>
+          <button onclick={() => onguiada('novo', sistema)}>Começar do zero</button>
         {:else}
-          <button class="pri" onclick={() => onguiada('novo')}>Começar</button>
+          <button class="pri" onclick={() => onguiada('novo', sistema)}>Começar</button>
         {/if}
-        <button onclick={() => onguiada('aleatoria')}><Dices size={14} /> Criar rápido</button>
+        <button onclick={() => onguiada('aleatoria', sistema)}><Dices size={14} /> Criar rápido</button>
       </div>
       <div class="op">
         <SlidersHorizontal size={22} />
         <h3>Ficha em branco</h3>
         <p>Para quem já conhece as regras ou está copiando uma ficha pronta: abre vazia e você preenche cada campo.</p>
-        <button onclick={onavancada}>Criar ficha em branco</button>
+        <button onclick={() => onavancada(sistema)}>Criar ficha em branco</button>
       </div>
     </div>
     <button class="r20-abrir" onclick={onroll20}><FileUp size={15} /> Importar ficha do Roll20 (HTML salvo)</button>
@@ -41,11 +45,11 @@
 
 <style>
   .fundo { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6); display: grid; place-items: center; z-index: 20; }
-  .modal { position: relative; width: 600px; max-width: 94vw; background: var(--painel); border: 1px solid var(--borda); border-radius: var(--raio-g); padding: 26px; box-shadow: var(--elev-3); }
+  .modal { position: relative; width: 600px; max-width: 94vw; max-height: 94vh; box-sizing: border-box; overflow-y: auto; background: var(--painel); border: 1px solid var(--borda); border-radius: var(--raio-g); padding: 26px; box-shadow: var(--elev-3); }
   .x { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: var(--raio-p); background: none; color: var(--muted); cursor: pointer; }
   .x:hover { background: var(--hover); color: var(--texto); }
-  h2 { font-family: var(--serif); font-weight: 400; font-size: 26px; margin: 0 0 4px; }
-  .sub { color: var(--muted); margin: 0 0 20px; }
+  h2 { font-family: var(--serif); font-weight: 400; font-size: 26px; margin: 0 0 14px; }
+  .sub { color: var(--muted); margin: 18px 0 12px; }
   .opcoes { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   .op { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 18px; border: 1px solid var(--borda); border-radius: var(--raio-m); background: var(--painel-2); }
   .op h3 { font-family: var(--serif); font-weight: 400; font-size: 19px; margin: 4px 0 0; }

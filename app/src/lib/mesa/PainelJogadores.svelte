@@ -11,8 +11,11 @@
   import { tempoRelativo } from '../campanhas';
   import { resumoHb, rotuloTipo, type EntradaHb } from '../homebrew/modelo';
   import type { Decisao } from '../homebrew/aprovacao';
+  import type { LivroFora } from '../livros/mesaLivros';
 
-  let { papel, estado, anfitriao, onalterar, oncolocar, onarrastar, meuId = '', abrir = null, registrados = [], onremoverperfil, onesquecer, noMapa, homebrewPendente = [], ondecidirhb, compacto = false, escolhido = '', onescolher, onduplo }: {
+  let { papel, estado, anfitriao, onalterar, oncolocar, onarrastar, meuId = '', abrir = null, registrados = [], onremoverperfil, onesquecer, noMapa, homebrewPendente = [], ondecidirhb, livrosFora = [], onlivrofora, compacto = false, escolhido = '', onescolher, onduplo, chaveNota }: {
+    /** mestre: onde ficam as anotações dele sobre cada jogador */
+    chaveNota?: (jogadorId: string) => string;
     papel: 'mestre' | 'jogador';
     estado: EstadoRede;
     /** só o mestre: controles de abrir/fechar a mesa */
@@ -37,6 +40,9 @@
     /** mestre: homebrew de jogadores esperando decisão (Y12) */
     homebrewPendente?: { jogadorId: string; jogador: string; entrada: EntradaHb }[];
     ondecidirhb?: (jogadorId: string, entrada: EntradaHb, decisao: Decisao) => void;
+    /** mestre: fichas de jogadores com livro que a mesa não usa */
+    livrosFora?: (LivroFora & { instalado: boolean })[];
+    onlivrofora?: (x: LivroFora, usar: boolean) => void;
     /** jogador: o grupo no alto da aba Ficha (sem rolagem própria, cartões menores) */
     compacto?: boolean;
     escolhido?: string;
@@ -82,7 +88,7 @@
 
 <div class="jog" class:compacto>
   {#if aberto && papel === 'mestre'}
-    <FichaEspelho jogador={aberto} ficha={(estado.fichas[aberto.id] as Ficha | undefined) ?? null} onvoltar={() => (abertoId = null)} onalterar={(p) => onalterar(aberto.id, p)} online={conectado} />
+    <FichaEspelho jogador={aberto} ficha={(estado.fichas[aberto.id] as Ficha | undefined) ?? null} onvoltar={() => (abertoId = null)} onalterar={(p) => onalterar(aberto.id, p)} online={conectado} chaveNota={chaveNota?.(aberto.id) ?? ''} />
   {:else}
     {#if papel === 'mestre' && anfitriao}
       <PainelAnfitriao info={anfitriao.info} ocupado={anfitriao.ocupado} erro={anfitriao.erro} disponivel={anfitriao.disponivel} porta={anfitriao.porta} conectados={jogadores.length} onabrir={anfitriao.onabrir} onfechar={anfitriao.onfechar} />
@@ -102,6 +108,23 @@
                 </div>
                 <button class="rm" aria-label="Aprovar {p.entrada.nome}" onclick={() => ondecidirhb?.(p.jogadorId, p.entrada, 'aprovado')}>Aprovar</button>
                 <button class="rm" aria-label="Recusar {p.entrada.nome}" onclick={() => ondecidirhb?.(p.jogadorId, p.entrada, 'recusado')}>Recusar</button>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+      {#if papel === 'mestre' && livrosFora.length}
+        <section class="hb-fila" aria-label="Livros que a mesa não usa">
+          <h4>Livros que a mesa não usa ({livrosFora.length})</h4>
+          <ul>
+            {#each livrosFora as x (x.chave)}
+              <li class="card hb-item livro-item" data-testid="livro-fora">
+                <div class="info">
+                  <div class="nome">{x.nome}</div>
+                  <div class="sub quebra">{x.jogador} usa: {x.coisas.join(', ')}{x.instalado ? '' : ' (livro não instalado neste app)'}</div>
+                </div>
+                {#if x.instalado}<button class="rm" aria-label="Usar {x.nome} na mesa" onclick={() => onlivrofora?.(x, true)}>Usar na mesa</button>{/if}
+                <button class="rm" aria-label="Deixar {x.nome} de fora ({x.jogador})" onclick={() => onlivrofora?.(x, false)}>Deixar de fora</button>
               </li>
             {/each}
           </ul>
@@ -174,6 +197,10 @@
   .hb-fila { margin-bottom: 12px; }
   .hb-fila h4 { margin: 0 0 6px; font-size: 12px; color: var(--muted); font-weight: 600; }
   .hb-det { margin: 4px 0 0; font-size: 12px; color: var(--texto-2); white-space: normal; }
+  /* o nome e o que se usa numa linha, os botões embaixo */
+  .livro-item { flex-wrap: wrap; justify-content: flex-end; }
+  .livro-item .info { flex: 1 1 100%; }
+  .livro-item .nome, .sub.quebra { white-space: normal; overflow-wrap: anywhere; }
   .reg { margin-top: 16px; }
   .reg h4 { margin: 0 0 6px; font-size: 12px; color: var(--muted); font-weight: 600; }
   .reg-item { opacity: 0.85; flex-wrap: wrap; justify-content: flex-end; }

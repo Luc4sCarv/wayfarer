@@ -2,6 +2,7 @@
   // Importar a ficha do Roll20: escolhe o HTML, confere o que foi lido e só então cria. Nada é salvo antes do "Criar ficha".
   import { FileUp, TriangleAlert, X } from 'lucide-svelte';
   import { catalogo, carregarTudo } from '../conteudo';
+  import { semFantasmas } from '../livros/origem';
   import { ErroRoll20, MAX_BYTES_HTML, lerHtmlRoll20 } from '../ficha/roll20Html';
   import { montarFicha, sugerir, type Escolhas, type Roll20Bruto, type Situacao, type Sugestao, type Usar } from '../regras/importarRoll20';
   import type { Ficha } from '../regras/tipos';
@@ -18,7 +19,7 @@
   const porNome = <T extends { nome: string }>(o: Record<string, T>) => Object.entries(o).sort((a, b) => a[1].nome.localeCompare(b[1].nome, 'pt'));
   const nivelOk = (n: number | null) => n !== null && Number.isInteger(n) && n >= 1 && n <= 20;
   const somaNiveis = $derived(e.classes.reduce((s, c) => s + (c.nivel ?? 0), 0));
-  const imp = $derived(bruto ? montarFicha($state.snapshot(bruto) as Roll20Bruto, $state.snapshot(e) as Escolhas, catalogo, $state.snapshot(usar)) : null);
+  const imp = $derived(bruto ? montarFicha($state.snapshot(bruto) as Roll20Bruto, $state.snapshot(e) as Escolhas, semFantasmas(catalogo), $state.snapshot(usar)) : null);
   const GRUPOS: { s: Situacao; nome: string; dica: string }[] = [
     { s: 'nao', nome: 'Não reconhecido', dica: 'Vai para as Anotações da ficha, com o texto.' },
     { s: 'duvida', nome: 'Em dúvida', dica: 'Confira na ficha depois.' },

@@ -1,5 +1,5 @@
 // O ataque declarado (o que vai à rede): montagem a partir da ficha ou da ameaça, e validação. TS puro.
-import { rolar, partesDetalhe, type Rng, type Rolagem } from '../dados';
+import { rolar, detalheCurto, textoExtra, totalExtra, type DanoExtra, type Rng, type Rolagem, ROTULO_MODO, type ModoRolagem } from '../dados';
 import { rolarAtaque } from '../rolagens';
 import type { RolagemCombate } from '../regras/combate';
 import { ehTipoDano, tiposDeTexto, type TipoDano } from '../regras/defesas';
@@ -20,6 +20,8 @@ export interface AtaqueDeclarado {
   projetil?: Projetil;
   /** a condição que entrou no bônus do ataque ("Abalado −2"); o bônus já vem com ela */
   nota?: string;
+  /** o que o atacante gastou e o livro só cobra no acerto: se errar, o cartão diz que voltou */
+  volta?: string;
   rolagem: RolagemCombate;
 }
 
@@ -29,16 +31,19 @@ export const ehProjetil = (v: unknown): v is Projetil => v === 'flecha' || v ===
 export const projetilDaArma = (nome: string): Projetil => (/\barco/i.test(nome) ? 'flecha' : /besta/i.test(nome) ? 'virote' : 'arremesso');
 
 export const MAX_DANO = 100_000;
+/** o mesmo limite do servidor para o texto dos dados */
+const MAX_DETALHE = 200;
 
-/** Soma do dano sem o crítico: os primeiros `n/mult` dados de cada grupo + os bônus fixos. */
+/** Soma do dano sem o crítico: os primeiros `n/mult` dados de cada grupo + os bônus fixos + o dano extra inteiro. */
 function danoSemCritico(r: Rolagem, mult: number): number {
-  return r.termos.reduce((s, t) => s + (t.tipo === 'dados' ? t.sinal * t.resultados.slice(0, t.qtd / mult).reduce((a, b) => a + b, 0) : t.valor), 0);
+  return r.termos.reduce((s, t) => s + (t.tipo === 'dados' ? t.sinal * t.resultados.slice(0, t.extra ? t.qtd : t.qtd / mult).reduce((a, b) => a + b, 0) : t.valor), 0);
 }
 
 /** Rola ataque e dano. Sem Defesa aqui: o crítico só se decide no app do mestre. */
-export function rolarAtaqueCombate(bonus: number, dano: string, critico: string, rng: Rng = Math.random): RolagemCombate {
-  const r = rolarAtaque(bonus, dano.trim(), critico.trim() || '—', rng);
+export function rolarAtaqueCombate(bonus: number, dano: string, critico: string, rng: Rng = Math.random, extra?: DanoExtra, modo?: ModoRolagem): RolagemCombate {
+  const r = rolarAtaque(bonus, dano.trim(), critico.trim(), rng, extra, modo);
   const total = r.dano ? Math.max(0, r.dano.total) : null;
+  const maisExtra = r.dano ? totalExtra(r.dano) : 0;
   return {
     d20: r.d20,
     bonus: Math.trunc(bonus),
@@ -46,31 +51,34 @@ export function rolarAtaqueCombate(bonus: number, dano: string, critico: string,
     margem: r.margem,
     mult: r.mult,
     ameaca: r.critico,
-    danoNormal: r.dano ? (r.critico ? Math.max(0, danoSemCritico(r.dano, r.mult)) : total) : null,
+    danoNormal: r.dano ? (r.critico ? Math.max(0, danoSemCritico(r.dano, r.mult) - (r.noCritico ?? 0)) : total) : null,
     danoCritico: r.critico ? total : null,
-    detalhe: r.dano ? partesDetalhe(r.dano).map((p) => (p.t === 'txt' ? p.texto : p.valor)).join('').slice(0, 200) : '',
+    detalhe: r.dano ? detalheCurto(r.dano, MAX_DETALHE) : '',
+    ...(maisExtra ? { extra: maisExtra } : {}),
   };
 }
 
 /** A arma da ficha conta como mágica se tiver um encanto ou for uma arma específica. */
 export function qualidadesDaArma(f: Ficha, armaId: string, cat: Catalogo): string[] {
-  const magica =
-    cat.itensMagicos[armaId]?.categoria === 'arma_especifica' ||
-    f.armas.some((e) => e.id === armaId && e.mods.some((m) => cat.itensMagicos[m]?.categoria === 'encanto_arma'));
+  const magica = f.armas.some((e) => e.id === armaId && e.mods.some((m) => ['encanto_arma', 'arma_especifica', 'maldicao', 'artefato'].includes(cat.itensMagicos[m]?.categoria ?? '')));
   return magica ? ['magico'] : [];
 }
 
-export function ataqueDaFicha(a: AtaqueCalculado, f: Ficha, cat: Catalogo, rng: Rng = Math.random): AtaqueDeclarado {
+/** `modo`: vantagem ou desvantagem no d20; vai na nota do cartão, para quem revisa ver. */
+export function ataqueDaFicha(a: AtaqueCalculado, f: Ficha, cat: Catalogo, rng: Rng = Math.random, modo?: ModoRolagem, volta = ''): AtaqueDeclarado {
+  // a parte própria de cada habilidade ligada aparece no cartão; o servidor aceita até 200 letras
+  const nota = [a.notaCondicao, modo ? ROTULO_MODO[modo] : '', ...(a.ligados ?? [])].filter(Boolean).join('; ').slice(0, 200);
   return {
     chave: a.chave,
     arma: a.nome,
-    dano: a.dano,
+    dano: a.dano + textoExtra(a.extra),
     critico: a.critico,
     tipos: tiposDeTexto(a.tipoDano),
     qualidades: qualidadesDaArma(f, a.armaId, cat),
     ...(a.aDistancia ? { projetil: projetilDaArma(`${a.armaId} ${a.nome}`) } : {}),
-    ...(a.notaCondicao ? { nota: a.notaCondicao } : {}),
-    rolagem: rolarAtaqueCombate(a.teste.total, a.dano, a.critico, rng),
+    ...(nota ? { nota } : {}),
+    ...(volta ? { volta } : {}),
+    rolagem: rolarAtaqueCombate(a.teste.total, a.dano, a.critico, rng, a.extra, modo),
   };
 }
 
@@ -79,13 +87,13 @@ export function ataqueDaAmeaca(a: AtaqueAmeaca, rng: Rng = Math.random, aDistanc
   return {
     chave: a.nome,
     arma: a.nome,
-    dano: a.dano,
+    dano: a.dano + textoExtra(a.extra),
     critico: a.critico,
     tipos: tiposDeTexto(a.tipoDano),
     qualidades: [],
     ...(aDistancia ? { projetil: projetilDaArma(a.nome) } : {}),
     ...(nota ? { nota } : {}),
-    rolagem: rolarAtaqueCombate(bonus, a.dano, a.critico, rng),
+    rolagem: rolarAtaqueCombate(bonus, a.dano, a.critico, rng, a.extra),
   };
 }
 
@@ -115,6 +123,7 @@ export function ataqueDeclaradoDeJson(v: unknown): AtaqueDeclarado | null {
     qualidades: Array.isArray(v.qualidades) ? v.qualidades.filter((q): q is string => typeof q === 'string').slice(0, 8).map((q) => q.slice(0, 40)) : [],
     ...(ehProjetil(v.projetil) ? { projetil: v.projetil } : {}),
     ...(texto(v.nota, 200) ? { nota: texto(v.nota, 200) } : {}),
-    rolagem: { d20: r.d20, bonus: r.bonus, total: r.total, margem: r.margem, mult: r.mult, ameaca: r.ameaca === true, danoNormal: normal, danoCritico: crit, detalhe: texto(r.detalhe, 200) },
+    ...(texto(v.volta, 120) ? { volta: texto(v.volta, 120) } : {}),
+    rolagem: { d20: r.d20, bonus: r.bonus, total: r.total, margem: r.margem, mult: r.mult, ameaca: r.ameaca === true, danoNormal: normal, danoCritico: crit, detalhe: texto(r.detalhe, MAX_DETALHE), ...(inteiro(r.extra, -MAX_DANO, MAX_DANO) && r.extra ? { extra: r.extra } : {}) },
   };
 }

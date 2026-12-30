@@ -1,5 +1,6 @@
 // Macros de rolagem (Fase 8.0.7): nome + expressão de dados (a mesma do rolador do chat), salvas por usuário. TS puro.
 // Nada de script: só "2d6+3", "1d20+5", "4d6!" etc.
+import { doSistema } from '../sistemaAtivo';
 import { lerExpressao, rolar, type Rng } from '../dados';
 import { mensagemRolagem, type Mensagem, type Visibilidade } from './chat';
 
@@ -87,7 +88,7 @@ export const resumoDaMensagem = (m: Mensagem): string => (m.tipo === 'rolagem' ?
 
 // ---- armazenamento por usuário ----
 type Armazem = Pick<Storage, 'getItem' | 'setItem'>;
-export const chaveMacros = (usuario: string) => `wayfarer-macros-v1-${(usuario || 'aventureiro').trim().toLowerCase().slice(0, 40)}`;
+export const chaveMacros = (usuario: string) => `${doSistema('wayfarer-macros-v1')}-${(usuario || 'aventureiro').trim().toLowerCase().slice(0, 40)}`;
 const padrao = (): Armazem | null => {
   try {
     return typeof localStorage === 'undefined' ? null : localStorage;

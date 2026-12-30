@@ -1,7 +1,7 @@
 // Magia na ficha de um jogador (TS puro): a conta do dano com as defesas dele e o que entra/sai da ficha (PM, PV,
 // PV temporários e condições). Tudo num registro só (o de danoFicha), para nunca aplicar duas vezes e dar para desfazer.
 import { aplicarDano, type ContaDano } from './combate';
-import { comSustentos, MAX_REGISTROS_DANO, registroDe, sustentosDaFicha, type RegistroDano } from './danoFicha';
+import { comSustentos, itemGastoDeJson, MAX_REGISTROS_DANO, moverItem, registroDe, sustentosDaFicha, type ItemGasto, type RegistroDano } from './danoFicha';
 import type { Defesas, TipoDano } from './defesas';
 import { ehTipoDano } from './defesas';
 import { danoNoAlvo, type ParteRolada } from './magias/resolver';
@@ -26,9 +26,17 @@ export interface EfeitoMagiaJogador {
   pvTemp?: number;
   condicoes?: string[];
   remove?: { n: number; de: string[] };
+  /** os testes (resistência, Misticismo do pergaminho) que a mesa rolou por mim: o que vale um teste se gasta */
+  testes?: (PericiaResistencia | 'misticismo')[];
   agravaMagia?: boolean;
   /** PM gastos (quem lança) */
   pm?: number;
+  /** PM que voltam (Essência de Mana, Dedo de Ente) */
+  recupera?: number;
+  /** o item que se gasta (catalisador, poção, pergaminho, alquímico) */
+  gasta?: ItemGasto;
+  /** a cura não é mágica (Bálsamo Restaurador): a Costela de Lich não a impede */
+  naoMagica?: boolean;
   /** "Encerrar magia": os registros que acabaram (o `remove` que vem junto é para o app antigo) */
   encerra?: string[];
 }
@@ -51,7 +59,9 @@ export function efeitoMagiaDeJson(v: unknown): EfeitoMagiaJogador | null {
   const remove = obj(v.remove) ? { n: nat(v.remove.n), de: ids(v.remove.de) } : undefined;
   const condicoes = ids(v.condicoes);
   const encerra = ids(v.encerra);
+  const testes = ([...PERICIAS, 'misticismo'] as const).filter((p) => Array.isArray(v.testes) && v.testes.includes(p));
   return {
+    ...(testes.length ? { testes } : {}),
     ...(encerra.length ? { encerra } : {}),
     nome: v.nome.slice(0, 80),
     golpes,
@@ -61,6 +71,9 @@ export function efeitoMagiaDeJson(v: unknown): EfeitoMagiaJogador | null {
     ...(remove?.de.length ? { remove } : {}),
     ...(v.agravaMagia === true ? { agravaMagia: true } : {}),
     ...(nat(v.pm) ? { pm: nat(v.pm) } : {}),
+    ...(nat(v.recupera) ? { recupera: nat(v.recupera) } : {}),
+    ...(itemGastoDeJson(v.gasta) ? { gasta: itemGastoDeJson(v.gasta) } : {}),
+    ...(v.naoMagica === true ? { naoMagica: true } : {}),
   };
 }
 
@@ -85,7 +98,9 @@ export const agravaDoCatalogo = (cat: Catalogo) => (id: string) => (cat.condicoe
  * Aplica: tira as condições que a magia remove, depois o dano, a cura, os PV temporários, o PM e as condições novas.
  * `dano` é o valor que o jogador aceitou (a conta ou o que ele corrigiu).
  */
-export function aplicarMagiaNaFicha(f: Ficha, id: string, m: EfeitoMagiaJogador, dano: number, ajustado: boolean, pvMax: number, pmMax: number, cat: Catalogo): { ficha: Ficha; registro: RegistroDano; repetido: boolean } {
+export function aplicarMagiaNaFicha(
+  f: Ficha, id: string, m: EfeitoMagiaJogador, dano: number, ajustado: boolean, pvMax: number, pmMax: number, cat: Catalogo, semCuraMagica = false,
+): { ficha: Ficha; registro: RegistroDano; repetido: boolean } {
   const ja = registroDe(f, id);
   if (ja) return { ficha: f, registro: ja, repetido: true };
   if (m.encerra) return encerrarNaFicha(f, id, m.encerra, cat);
@@ -97,8 +112,10 @@ export function aplicarMagiaNaFicha(f: Ficha, id: string, m: EfeitoMagiaJogador,
   pv = doDano.pontos;
   registro.pv = doDano.retirado.pv;
   registro.pvTemp = doDano.retirado.pvTemp;
-  if (m.cura) {
-    const curado = curaPv(pv, pvMax, m.cura);
+  // Costela de Lich na mão: não recupera PV por cura mágica
+  const cura = semCuraMagica && !m.naoMagica ? 0 : (m.cura ?? 0);
+  if (cura) {
+    const curado = curaPv(pv, pvMax, cura);
     if (curado.atual > pv.atual) registro.curado = curado.atual - pv.atual;
     pv = curado;
   }
@@ -107,7 +124,7 @@ export function aplicarMagiaNaFicha(f: Ficha, id: string, m: EfeitoMagiaJogador,
     registro.pvTempDado = m.pvTemp - pv.temp;
     pv = { ...pv, temp: m.pvTemp };
   }
-  if (registro.final || m.cura || m.pvTemp) {
+  if (registro.final || cura || m.pvTemp) {
     n.pvAtual = pv.atual >= pvMax ? null : pv.atual;
     n.pvTemp = pv.temp;
   }
@@ -119,6 +136,20 @@ export function aplicarMagiaNaFicha(f: Ficha, id: string, m: EfeitoMagiaJogador,
     registro.pmTemp = antes.temp - depois.temp;
     n.pmAtual = depois.atual >= pmMax ? null : depois.atual;
     n.pmTemp = depois.temp;
+  }
+
+  if (m.recupera) {
+    const antes = n.pmAtual ?? (m.pm ? pmMax : (f.pmAtual ?? pmMax));
+    const depois = Math.min(pmMax, antes + m.recupera);
+    if (depois > antes) registro.recuperado = depois - antes;
+    n.pmAtual = depois >= pmMax ? null : depois;
+  }
+  if (m.gasta) {
+    const itens = moverItem(n, m.gasta, -1);
+    if (itens) {
+      n.itens = itens;
+      registro.gasto = m.gasta;
+    }
   }
 
   const tem = m.remove ? m.remove.de.filter((c) => f.condicoes.includes(c)) : [];

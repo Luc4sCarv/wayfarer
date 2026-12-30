@@ -3,6 +3,8 @@
 import type { Mod } from '../regras/efeitos';
 import type { Catalogo } from '../regras/tipos';
 import { ehIdHomebrew, type EntradaHb, type MagiaHb } from './modelo';
+import { aplicarFantasmas, faltandoNaFicha } from '../livros/origem';
+import type { Ficha } from '../regras/tipos';
 
 /** O que vai para o catálogo: igual a `dados`, exceto magia, cujo alvo/área/resistência extras entram na descrição (a ficha só mostra a descrição). */
 export function dadosParaCatalogo(e: EntradaHb): EntradaHb['dados'] {
@@ -49,16 +51,20 @@ export function modDeHomebrew(poder: unknown): Mod | undefined {
   return Object.keys(m).length ? m : undefined;
 }
 
-/** Mescla no catálogo o homebrew guardado na ficha (idempotente; barato quando não há). */
-export function aplicarHomebrewFicha(f: { homebrew?: EntradaHb[] }, cat: Catalogo): void {
+/** Mescla no catálogo o que é desta ficha: o homebrew dela e o "faltando" de livro desligado (idempotente; barato quando não há). */
+export function aplicarHomebrewFicha(f: { homebrew?: EntradaHb[]; deLivros?: Ficha['deLivros'] }, cat: Catalogo): void {
   if (f.homebrew?.length) mesclarNoCatalogo(cat, f.homebrew);
+  if (f.deLivros) aplicarFantasmas(f as Ficha, cat);
 }
 
-/** Catálogo para calcular uma ficha: o próprio (sem cópia) se ela não tem homebrew; senão uma cópia com as entradas valendo (sem status ou aprovadas). */
-export function catalogoComHomebrew(f: { homebrew?: EntradaHb[] }, cat: Catalogo): Catalogo {
-  if (!f.homebrew?.length) return cat;
+/** Catálogo para calcular uma ficha: o próprio (sem cópia) se ela não tem nada de fora; senão uma cópia com as entradas valendo (sem status ou aprovadas). */
+export function catalogoComHomebrew(f: { homebrew?: EntradaHb[]; deLivros?: Ficha['deLivros'] }, cat: Catalogo): Catalogo {
+  const faltam = !!f.deLivros && faltandoNaFicha(f as Ficha, cat).length > 0;
+  if (!f.homebrew?.length && !faltam) return cat;
   const c: Catalogo = { ...cat, armas: { ...cat.armas }, poderes: { ...cat.poderes }, magias: { ...cat.magias }, itens: { ...cat.itens } };
-  mesclarNoCatalogo(c, f.homebrew);
+  if (faltam) Object.assign(c, { distincoes: { ...cat.distincoes }, complicacoes: { ...cat.complicacoes }, racas: { ...cat.racas }, origens: { ...cat.origens }, classes: { ...cat.classes }, deuses: { ...cat.deuses }, armaduras: { ...cat.armaduras }, melhorias: { ...cat.melhorias }, itensMagicos: { ...cat.itensMagicos }, condicoes: { ...cat.condicoes } });
+  if (f.homebrew?.length) mesclarNoCatalogo(c, f.homebrew);
+  if (faltam) aplicarFantasmas(f as Ficha, c);
   return c;
 }
 

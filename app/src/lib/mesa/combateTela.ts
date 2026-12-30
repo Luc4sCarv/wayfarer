@@ -1,5 +1,6 @@
 // O que as telas do combate precisam decidir (TS puro): o que o mestre sabe do alvo, quem pode atacar quem,
 // quando o ataque é escondido e quando o painel pode trocar sozinho para a ficha da vez.
+import { textoExtra, type DanoExtra } from '../dados';
 import { calcular } from '../regras/calculos';
 import { juntarDefesas } from '../regras/defesas';
 import { defesasDaAmeaca, defesasDaFicha, defesasDasCondicoes } from '../regras/defesasFicha';
@@ -23,9 +24,10 @@ export interface OpcaoAtaque {
 }
 
 const sinal = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
+const danoDaOpcao = (x: { dano: string; extra?: DanoExtra }) => (x.extra ? `${x.dano}, extra ${textoExtra(x.extra)}` : x.dano);
 
 export function opcoesDaFicha(f: Ficha, cat: Catalogo): OpcaoAtaque[] {
-  return calcular(f, cat).ataques.map((a) => ({ id: a.chave, rotulo: `${a.nome} ${sinal(a.teste.total)} (${a.dano})` }));
+  return calcular(f, cat).ataques.filter((a) => !a.indisponivel).map((a) => ({ id: a.chave, rotulo: `${a.nome} ${sinal(a.teste.total)} (${danoDaOpcao(a)})` }));
 }
 
 export const idAtaqueAmeaca = (nome: string, aDistancia: boolean) => `${aDistancia ? 'd' : 'c'}:${nome}`;
@@ -39,7 +41,7 @@ export function opcoesDaAmeaca(a: AmeacaMestre, token?: { condicoes: readonly st
   return ataquesRolaveis(a.dados).map((x) => {
     const aDistancia = x.alcance === 'distancia';
     const atual = c ? c.ataque(x, aDistancia).ataque : x;
-    return { id: idAtaqueAmeaca(x.nome, aDistancia), rotulo: `${x.nome} ${atual.bonus} (${x.dano})` };
+    return { id: idAtaqueAmeaca(x.nome, aDistancia), rotulo: `${x.nome} ${atual.bonus} (${danoDaOpcao(x)})` };
   });
 }
 

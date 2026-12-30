@@ -16,7 +16,8 @@ import {
 import type { Escolhas } from '../regras/magias/preparar';
 import { ajusteDeResistencia, condicoesNoAlvo, danoNoAlvo, passouNaResistencia, rolarDano, rolarValor, type AjusteDeResistencia, type ParteRolada, type ResistenciaMagia } from '../regras/magias/resolver';
 import { acrescentar, condicoesDe, deDadosAntigos, reconciliar, remover, semOQuePos, semQuem, situacao, sustentaAlgo, sustentadores, visiveis, type LancamentoAntigo, type Sustento } from '../regras/magias/sustento';
-import { sustentosDaFicha } from '../regras/danoFicha';
+import { moverItem, sustentosDaFicha, type ItemGasto } from '../regras/danoFicha';
+import { prepararUsoDeItem, testarPergaminho, type LancamentoDeItem, gastoDoLancamento } from '../regras/usoItem';
 import { ID_HABILIDADE } from '../regras/magias/ameaca';
 import type { Automacao, CondicaoMagia, Efeito as EfeitoRegra, PericiaResistencia, Resistencia } from '../regras/magias/tipos';
 import type { Catalogo, Ficha } from '../regras/tipos';
@@ -44,6 +45,19 @@ export interface PedidoMagia {
   atacanteToken?: string;
   /** só o mestre (ameaça): quem a área pegaria e ele tirou na prévia */
   fora?: string[];
+  /** F2e: o esotérico usado (chave da peça; '' = nenhum) e o catalisador gasto (id do item) */
+  esoterico?: string;
+  catalisador?: string;
+  /** a magia vem deste item (poção, pergaminho, acessório, alquímico) */
+  item?: string;
+}
+
+/** O lançamento que o pedido faz com a ficha: a magia, ou o item que a gera. */
+export function lancamentoDoPedido(f: Ficha, cat: Catalogo, p: Pick<PedidoMagia, 'magia' | 'escolhas' | 'item' | 'esoterico' | 'catalisador'>, reservado = 0): Lancamento | LancamentoDeItem | null {
+  if (p.item) return prepararUsoDeItem(f, cat, p.item, p.magia, p.escolhas, reservado);
+  return prepararLancamento(f, cat, p.magia, p.escolhas, reservado, undefined, {
+    ...(p.esoterico !== undefined ? { esoterico: p.esoterico } : {}), ...(p.catalisador ? { catalisador: p.catalisador } : {}),
+  });
 }
 
 export const MAX_ALVOS_MAGIA = 60;
@@ -71,6 +85,9 @@ export function pedidoMagiaDeJson(v: unknown): PedidoMagia | null {
     alvos: Array.isArray(v.alvos) ? v.alvos.filter(idTexto).slice(0, MAX_ALVOS_MAGIA) : [],
     ...(ponto ? { ponto } : {}),
     ...(idTexto(v.atacanteToken) ? { atacanteToken: v.atacanteToken } : {}),
+    ...(typeof v.esoterico === 'string' && /^[\w:#~ -]{0,80}$/.test(v.esoterico) ? { esoterico: v.esoterico } : {}),
+    ...(idTexto(v.catalisador) ? { catalisador: v.catalisador } : {}),
+    ...(idTexto(v.item) ? { item: v.item } : {}),
   };
 }
 
@@ -197,6 +214,9 @@ export interface AcaoMagia {
   cd: number;
   /** arcana ou divina, para a "resistência a magia divina" */
   tradicao?: string | null;
+  /** F2e: o item que se gasta e os PM que voltam a quem lança */
+  gasta?: ItemGasto;
+  recupera?: number;
   sacrificioPm: number;
   efeito: EfeitoRegra;
   manuais: { texto: string; vezes: number }[];
@@ -230,6 +250,8 @@ export interface ResultadoAlvo {
   testes: { d20: number; bonus: number; ajuste?: number; total: number; passou: boolean; falhaAutomatica: boolean }[];
   /** null = a magia não pede teste */
   passou: boolean | null;
+  /** o teste de resistência pedido */
+  pericia?: PericiaResistencia;
   rolado: number;
   dano: number;
   rd: number;
@@ -268,17 +290,28 @@ function gravar(l: LivroCombate, a: AcaoMagia): LivroCombate {
 }
 
 /** Mesmo jogador + mesma magia + mesmos aprimoramentos. */
-export const chaveAutomaticoMagia = (p: PedidoMagia) => JSON.stringify(['magia', p.jogadorId, p.magia, Object.entries(p.escolhas).sort()]);
+export const chaveAutomaticoMagia = (p: PedidoMagia) =>
+  JSON.stringify(['magia', p.jogadorId, p.magia, Object.entries(p.escolhas).sort(), ...(p.item || p.catalisador ? [p.item ?? '', p.catalisador ?? ''] : [])]);
 
 /** PM de magias confirmadas que a ficha do jogador ainda não descontou. */
 export const pmReservado = (l: LivroCombate, jogadorId: string) => lista(l).reduce((s, a) => s + (a.pedido.jogadorId === jogadorId && a.conjurador.estado === 'aguardando_jogador' && a.estado === 'aplicado' ? a.pm : 0), 0);
+
+/** A ficha com o que já foi confirmado e ela ainda não descontou: o item gasto por uma magia não é gasto de novo. */
+function semOsReservados(l: LivroCombate, f: Ficha, jogadorId: string): Ficha {
+  let n = f;
+  for (const a of lista(l)) {
+    if (a.pedido.jogadorId !== jogadorId || !a.gasta || a.estado !== 'aplicado' || a.conjurador.estado !== 'aguardando_jogador') continue;
+    n = { ...n, itens: moverItem(n, a.gasta, -1) ?? n.itens };
+  }
+  return n;
+}
 
 /** Por que não dá para confirmar agora (PM gasto no meio tempo, por exemplo). Vazio = pode. */
 export function bloqueiosDaMagia(l: LivroCombate, a: AcaoMagia, amb: Pick<AmbienteMagia, 'cat' | 'ficha'>): string[] {
   if (a.ameaca) return [];
   const f = amb.ficha(a.pedido.jogadorId);
   if (!f) return ['A ficha do jogador ainda não chegou.'];
-  return prepararLancamento(f, amb.cat, a.pedido.magia, a.pedido.escolhas, pmReservado(l, a.pedido.jogadorId))?.bloqueios ?? ['Magia desconhecida.'];
+  return lancamentoDoPedido(semOsReservados(l, f, a.pedido.jogadorId), amb.cat, a.pedido, pmReservado(l, a.pedido.jogadorId))?.bloqueios ?? [a.pedido.item ? 'A ficha não tem este item.' : 'Magia desconhecida.'];
 }
 
 // ---------- receber ----------
@@ -364,6 +397,17 @@ function montarAcao(p: PedidoMagia, lanc: Lancamento, cena: CenaMagia, amb: Ambi
   });
   const cura = e.cura ? rolarValor(e.cura.dados, rng) : e.alternativa?.cura ? rolarValor(e.alternativa.cura, rng) : null;
   const pvTemp = e.pv_temp ? rolarValor(e.pv_temp, rng) : null;
+  // o item que se gasta e os PM que voltam (Essência de Mana; Dedo de Ente no 4 do d4)
+  const doItem = lanc as Partial<LancamentoDeItem>;
+  const uso = doItem.uso;
+  const gasta = gastoDoLancamento(lanc);
+  const essencia = doItem.recuperaPm ? rolarValor(doItem.recuperaPm, rng) : 0;
+  const dedo = !daAmeaca && lanc.recupera ? rolarValor(lanc.recupera.dado, rng) : 0;
+  const recupera = essencia + (lanc.recupera && dedo === lanc.recupera.em ? lanc.recupera.pm : 0);
+  const notasDoUso = [
+    ...(essencia ? [`Essência de Mana: recupera ${essencia} PM.`] : []),
+    ...(dedo && lanc.recupera ? [`${lanc.recupera.fonte}: d4 = ${dedo}${dedo === lanc.recupera.em ? `, recupera ${lanc.recupera.pm} PM` : ''}.`] : []),
+  ];
 
   // no dreno quem lança ganha conforme os alvos: quem o jogador não vê (também por névoa ou luz) começa de fora, senão o ganho o denuncia
   const novoAlvo = (token: string | null, setas: number, papel: AlvoMagia['papel']): AlvoMagia => {
@@ -396,9 +440,12 @@ function montarAcao(p: PedidoMagia, lanc: Lancamento, cena: CenaMagia, amb: Ambi
   }
   const nomeCondicao = (id: string) => amb.cat.condicoes[id]?.nome ?? id;
   const acao: AcaoMagia = {
-    ...acaoVazia(p, lanc, agora), estado: 'aguardando_mestre', sacrificioPm: lanc.preparo.sacrificioPm, automacao,
+    ...acaoVazia(p, lanc, agora), estado: 'aguardando_mestre',
+    // o cartão diz o item usado ("Poção de Curar Ferimentos"); num acessório, também a magia
+    ...(uso ? { magiaNome: uso.tipo === 'acessorio' ? `${uso.nome}: ${lanc.magia.nome}` : uso.nome } : {}), sacrificioPm: lanc.preparo.sacrificioPm, automacao,
+    ...(gasta ? { gasta } : {}), ...(recupera ? { recupera } : {}),
     manuais: lanc.preparo.manuais.map((m) => ({ texto: m.texto, vezes: m.vezes })),
-    notas: [...(lanc.magia.combate.nota ? [lanc.magia.combate.nota] : []), ...lanc.avisos, ...(lanc.preparo.sacrificioPm ? [`Sacrifício de ${lanc.preparo.sacrificioPm} PM (o app não desconta).`] : []), ...(manual ? (e.duracao && /sustentada|cena|rodada|turno/.test(e.duracao) ? [`Duração: ${e.duracao}.`] : []) : notasDeDuracao(e, nomeCondicao))],
+    notas: [...(lanc.magia.combate.nota ? [lanc.magia.combate.nota] : []), ...notasDoUso, ...(lanc.esoterico || lanc.catalisador || uso ? lanc.conj.notas : []), ...lanc.avisos, ...(lanc.preparo.sacrificioPm ? [`Sacrifício de ${lanc.preparo.sacrificioPm} PM (o app não desconta).`] : []), ...(manual ? (e.duracao && /sustentada|cena|rodada|turno/.test(e.duracao) ? [`Duração: ${e.duracao}.`] : []) : notasDeDuracao(e, nomeCondicao))],
     golpes, cura, pvTemp, alvos, cena: { ...(quem.ponto ? { ponto: quem.ponto } : {}), ...(quem.origem ? { origem: quem.origem } : {}) },
     ...(manual && quem.alvos.length ? { sugeridos: quem.alvos.flatMap((x) => (x.token && !p.fora?.includes(x.token) ? [x.token] : [])) } : {}),
   };
@@ -416,20 +463,28 @@ export function receberMagia(l: LivroCombate, p: PedidoMagia, amb: AmbienteMagia
   if (!p.jogadorId) return { livro: l, efeitos: [] };
   const f = amb.ficha(p.jogadorId);
   const cena = amb.cena(p.pagina);
-  const lanc = f ? prepararLancamento(f, amb.cat, p.magia, p.escolhas, pmReservado(l, p.jogadorId)) : null;
+  const lanc = f ? lancamentoDoPedido(semOsReservados(l, f, p.jogadorId), amb.cat, p, pmReservado(l, p.jogadorId)) : null;
   const recusa = (motivo: string): Passo => {
     const a = { ...acaoVazia(p, lanc, agora), motivo };
     return { livro: gravar(l, a), efeitos: [cartao(a)] };
   };
   if (!f) return recusa('A ficha do jogador não chegou ao mestre.');
-  if (!lanc) return recusa('Magia desconhecida.');
+  if (!lanc) return recusa(p.item ? 'A ficha não tem este item.' : 'Magia desconhecida.');
   if (!cena) return recusa('A página mudou.');
   if (lanc.bloqueios.length) return recusa(lanc.bloqueios.join(' '));
+  // pergaminho de magia que não conhece: Misticismo antes (falhando, o pergaminho fica)
+  const teste = (lanc as Partial<LancamentoDeItem>).teste;
+  const lido = teste ? testarPergaminho(teste, rng) : null;
+  const dito = lido && teste ? `Misticismo: d20 ${lido.d20} + ${teste.bonus} = ${lido.total} contra CD ${teste.cd}` : '';
+  // o Misticismo foi rolado: o que vale um teste se gasta, passando ou não
+  const gastaTeste = (x: Passo): Passo => (lido ? { ...x, efeitos: [...x.efeitos, propostaDoTeste(p, lanc.magia.nome, 'misticismo')] } : x);
+  if (lido && !lido.passou) return gastaTeste(recusa(`${dito}. Não conseguiu ler; o pergaminho não é gasto.`));
   const r = montarAcao(p, lanc, cena, amb, rng, agora, false);
-  if ('motivo' in r) return recusa(r.motivo);
+  if ('motivo' in r) return gastaTeste(recusa(r.motivo));
+  if (dito) r.acao.notas = [`${dito}: leu o pergaminho.`, ...r.acao.notas];
   const livro = gravar(l, r.acao);
-  if (l.tudoAutomatico || l.automaticos.includes(chaveAutomaticoMagia(p))) return confirmarMagia(livro, r.acao.id, amb, rng);
-  return { livro, efeitos: [cartao(r.acao)] };
+  if (l.tudoAutomatico || l.automaticos.includes(chaveAutomaticoMagia(p))) return gastaTeste(confirmarMagia(livro, r.acao.id, amb, rng));
+  return gastaTeste({ livro, efeitos: [cartao(r.acao)] });
 }
 
 /** O que a ameaça tem na hora de lançar. */
@@ -484,7 +539,7 @@ export function resolverAlvo(a: AcaoMagia, alvo: AlvoMagia, info: InfoAlvoMagia 
   const res = resistenciaDo(e, alvo.papel);
   const conta = contaCondicoes(info?.condicoes ?? [], cat, info?.livro ?? true);
   const golpes: Golpe[] = alvo.papel === 'secundario' ? [{ condicoes: e.secundario?.condicoes }] : a.golpes;
-  const r: ResultadoAlvo = { testes: [], passou: null, rolado: 0, dano: 0, rd: 0, vulnerabilidade: 0, imune: false, cura: 0, pvTemp: 0, condicoes: [], remove: [], golpes: [] };
+  const r: ResultadoAlvo = { testes: [], passou: null, rolado: 0, dano: 0, rd: 0, vulnerabilidade: 0, imune: false, cura: 0, pvTemp: 0, condicoes: [], remove: [], golpes: [], ...(res ? { pericia: res.pericia } : {}) };
   const usaAlternativa = alvo.alternativa && !!e.alternativa;
   const ajuste = res ? (alvo.ajuste ?? ajusteDoAlvo(a, alvo, info).valor) : 0;
   // morto-vivo numa magia de dano que o cura: nem dano, nem condição
@@ -637,7 +692,8 @@ function aplicarNosAlvos(l: LivroCombate, a: AcaoMagia, amb: AmbienteMagia, resu
     drenado += r.golpes.length ? r.dano : 0;
     const jogadorId = info.jogadorId;
     if (jogadorId) {
-      const nada = !r.golpes.length && !r.cura && !r.pvTemp && !r.condicoes.length && !r.remove.length;
+      // resistência rolada sem efeito também vai: o que vale um teste se gasta, passando ou não
+      const nada = !r.golpes.length && !r.cura && !r.pvTemp && !r.condicoes.length && !r.remove.length && !r.testes.length;
       const novo: AlvoMagia = { ...x, jogadorId, resultado: r, estado: nada ? 'aplicado' : 'aguardando_jogador' };
       if (!nada) efeitos.push(proposta(a, novo, i));
       return novo;
@@ -682,7 +738,7 @@ export function confirmarMagia(l: LivroCombate, id: string, amb: AmbienteMagia, 
   const efeitos = feito.efeitos;
   const dreno = a.efeito.drena ? Math.floor(feito.drenado * a.efeito.drena.fracao) : 0;
   const conj: AcaoMagia['conjurador'] = { estado: 'aplicado', cura: a.efeito.drena?.como === 'cura' ? dreno : 0, pvTemp: a.efeito.drena?.como === 'pv_temp' ? dreno : 0 };
-  const temConta = !a.ameaca && (a.pm > 0 || conj.cura > 0 || conj.pvTemp > 0);
+  const temConta = !a.ameaca && (a.pm > 0 || conj.cura > 0 || conj.pvTemp > 0 || !!a.gasta || !!a.recupera);
   if (temConta) conj.estado = 'aguardando_jogador';
   // a ameaça que drena recupera no próprio token
   if (a.ameaca && conj.cura > 0 && a.pedido.atacanteToken) {
@@ -730,11 +786,14 @@ function efeitoDoAlvo(a: AcaoMagia, x: AlvoMagia): EfeitoMagiaJogador {
   return {
     nome: a.magiaNome,
     golpes: r.golpes,
+    ...(r.pericia && r.testes.length ? { testes: [r.pericia] } : {}),
     ...(r.cura ? { cura: r.cura } : {}),
     ...(r.pvTemp ? { pvTemp: r.pvTemp } : {}),
     ...(r.condicoes.length ? { condicoes: r.condicoes } : {}),
     ...(a.efeito.remove ? { remove: a.efeito.remove } : {}),
     ...(a.efeito.agrava_magia ? { agravaMagia: true } : {}),
+    // o Bálsamo não é mágico: a Costela de Lich não o impede
+    ...(a.pedido.item === 'balsamo-restaurador' ? { naoMagica: true } : {}),
   };
 }
 const proposta = (a: AcaoMagia, x: AlvoMagia, i: number): Efeito => ({
@@ -742,12 +801,21 @@ const proposta = (a: AcaoMagia, x: AlvoMagia, i: number): Efeito => ({
   jogadorId: x.jogadorId!,
   proposta: { id: idDaProposta(a.id, i), atacante: a.pedido.nome, acerto: true, previsto: x.resultado?.dano ?? 0, magia: efeitoDoAlvo(a, x), ...(a.oculto ? { oculto: true } : {}) },
 });
+/** Teste que a mesa rolou por quem usa (Misticismo do pergaminho): só leva o gasto do que vale um teste. */
+const propostaDoTeste = (p: PedidoMagia, nome: string, pericia: 'misticismo'): Efeito => ({
+  tipo: 'enviarDano',
+  jogadorId: p.jogadorId,
+  proposta: { id: `${p.id}-t`, atacante: p.nome, acerto: true, previsto: 0, magia: { nome, golpes: [], testes: [pericia] } },
+});
 const propostaDoConjurador = (a: AcaoMagia): Efeito => ({
   tipo: 'enviarDano',
   jogadorId: a.pedido.jogadorId,
   proposta: {
     id: idDaProposta(a.id, 'c'), atacante: a.pedido.nome, acerto: true, previsto: 0,
-    magia: { nome: a.magiaNome, golpes: [], pm: a.pm, ...(a.conjurador.cura ? { cura: a.conjurador.cura } : {}), ...(a.conjurador.pvTemp ? { pvTemp: a.conjurador.pvTemp } : {}) },
+    magia: {
+      nome: a.magiaNome, golpes: [], pm: a.pm, ...(a.conjurador.cura ? { cura: a.conjurador.cura } : {}), ...(a.conjurador.pvTemp ? { pvTemp: a.conjurador.pvTemp } : {}),
+      ...(a.gasta ? { gasta: a.gasta } : {}), ...(a.recupera ? { recupera: a.recupera } : {}),
+    },
   },
 });
 /** `remove` tira as condições em quem tem o app antigo; `encerra` diz ao novo quais registros acabaram. */
@@ -835,7 +903,8 @@ export function desfazerMagia(l: LivroCombate, id: string, amb: AmbienteMagia): 
       efeitos.push({ tipo: 'tokenMagia', pagina: a.pedido.pagina, token: conjurador.token, ...(conjurador.pmGasto ? { pmDelta: conjurador.pmGasto } : {}), ...(conjurador.pvGanho && info && info.pv !== null ? { pv: info.pv - conjurador.pvGanho } : {}) });
     }
     conjurador = { ...conjurador, estado: 'desfeito' };
-  } else if (!a.pai && (a.pm > 0 || conjurador.cura || conjurador.pvTemp)) {
+  } else if (!a.pai && (a.pm > 0 || conjurador.cura || conjurador.pvTemp || a.gasta || a.recupera)) {
+    // a poção não custa PM: o que volta é o item gasto
     efeitos.push({ tipo: 'enviarDesfazer', jogadorId: a.pedido.jogadorId, id: idDaProposta(a.id, 'c') });
     conjurador = { ...conjurador, estado: 'desfeito', desfazerPendente: true };
   }
@@ -958,6 +1027,7 @@ function resultadoAMao(m: AplicacaoManual, x: AlvoMagia, info: InfoAlvoMagia): R
   const t = x.token ? m.testes?.[x.token] : undefined;
   if (t) {
     r.testes.push({ d20: t.d20, bonus: t.total - t.d20, total: t.total, passou: t.passou, falhaAutomatica: false });
+    r.pericia = t.pericia;
     r.passou = t.passou;
   }
   const valor = Math.max(0, Math.min(100_000, Math.trunc(m.valor ?? 0)));

@@ -6,6 +6,7 @@
   import { NOME_TIPO_DANO } from '../regras/defesas';
   import { ehDirecional, escolheNaArea, maximoDeAlvos, modoDaMira, precisaDeToken, rotuloArea, rotuloResistencia } from '../regras/magias/lancamento';
   import { circuloExigido, podeRepetir } from '../regras/magias/preparar';
+  import type { LancamentoDeItem } from '../regras/usoItem';
   import { ABERTURA_CONE } from '../regras/magias/area';
   import { cantoLivre } from './combateTela';
   import { paraPx, type Ponto } from './combateMagia';
@@ -37,6 +38,10 @@
   const precisaMirar = $derived(modo === 'alvos' || modo === 'area');
   const escolhe = $derived(!!efeito && (modo === 'alvos' || (modo === 'area' && escolheNaArea(efeito))));
   const repete = $derived((efeito?.projeteis ?? 0) > 1);
+  /** o que o lançamento de um item traz (teste do pergaminho, PM recuperados) */
+  const doItem = $derived(l?.item ? (lanc as Partial<LancamentoDeItem> | null) : null);
+  const titulo = $derived(doItem?.uso?.nome ?? lanc?.magia.nome ?? 'Carregando…');
+  const verbo = $derived(l?.item ? 'Usar' : 'Lançar');
 
   const celula = $derived(pagina.celulaPx);
   const tela = (p: Ponto) => ({ x: vista.x + p.x * vista.zoom, y: vista.y + p.y * vista.zoom });
@@ -199,13 +204,13 @@
 {/if}
 
 {#if l}
-  <div class="painel-magia flutua {canto}" bind:offsetHeight={alturaPainel} role="dialog" aria-label="Lançar magia">
+  <div class="painel-magia flutua {canto}" bind:offsetHeight={alturaPainel} role="dialog" aria-label={l.item ? 'Usar item' : 'Lançar magia'}>
     <header>
-      <strong><Wand2 size={13} /> {ameaca ? `${ameaca.nome}: ` : ''}{lanc?.magia.nome ?? 'Carregando…'}</strong>
+      <strong><Wand2 size={13} /> {ameaca ? `${ameaca.nome}: ` : ''}{titulo}</strong>
       <button type="button" class="fechar" aria-label="Cancelar a magia (Esc)" title="Cancelar (Esc)" onclick={() => ctrl.cancelarMagia()}><X size={13} /></button>
     </header>
     {#if lanc && efeito}
-      {#if lanc.magia.id !== 'habilidade'}<div class="resumo">{lanc.magia.circulo}º círculo · {lanc.magia.alcance || 'sem alcance'}{resumoEfeito ? ` · ${resumoEfeito}` : ''}</div>{/if}
+      {#if lanc.magia.id !== 'habilidade' && doItem?.uso?.tipo !== 'alquimico'}<div class="resumo">{lanc.magia.circulo}º círculo · {lanc.magia.alcance || 'sem alcance'}{resumoEfeito ? ` · ${resumoEfeito}` : ''}</div>{/if}
       {#if ameaca}
         <div class="da-ameaca">
           {#if lancadores.length > 1 || (lancadores.length && !ameaca.token)}
@@ -226,9 +231,31 @@
           <details class="texto-magia" open={lanc.magia.id === 'habilidade'}><summary>Texto</summary>{lanc.magia.descricao}</details>
         {/if}
       {/if}
+      {#if !ameaca && !l.item && (lanc.esotericos.length || lanc.catalisadores.length)}
+        <div class="da-ameaca" data-testid="componentes">
+          {#if lanc.esotericos.length}
+            <label>Esotérico
+              <select aria-label="Esotérico usado" value={lanc.esoterico} disabled={!!l.enviando} onchange={(e) => ctrl.mudarMagia({ esoterico: e.currentTarget.value })}>
+                <option value="">nenhum</option>
+                {#each lanc.esotericos as x (x.chave)}<option value={x.chave}>{x.nome}</option>{/each}
+              </select>
+            </label>
+          {/if}
+          {#if lanc.catalisadores.length}
+            <label>Catalisador (gasta 1)
+              <select aria-label="Catalisador gasto" value={l.catalisador ?? ''} disabled={!!l.enviando} onchange={(e) => ctrl.mudarMagia({ catalisador: e.currentTarget.value })}>
+                <option value="">nenhum</option>
+                {#each lanc.catalisadores as x (x.chave)}<option value={x.chave}>{x.nome} (x{x.quantidade})</option>{/each}
+              </select>
+            </label>
+          {/if}
+        </div>
+      {/if}
+      {#if doItem?.teste}<div class="nota">Magia que você não conhece: o mestre rola Misticismo ({doItem.teste.bonus >= 0 ? '+' : ''}{doItem.teste.bonus}) contra CD {doItem.teste.cd}; falhando, o pergaminho continua.</div>{/if}
+      {#if doItem?.recuperaPm}<div class="nota">Recupera {doItem.recuperaPm} PM.</div>{/if}
       {#if l.etapa === 'aprimorar'}
         <ul class="aprimoramentos">
-          {#each lanc.magia.aprimoramentos ?? [] as ap, i (i)}
+          {#each (doItem?.fixo ? [] : lanc.magia.aprimoramentos ?? []) as ap, i (i)}
             {@const vezes = l.escolhas[i] ?? 0}
             {@const exige = circuloExigido(lanc.magia, i)}
             {@const travado = exige > lanc.conj.circuloMax}
@@ -304,13 +331,14 @@
       {#if lanc.magia.combate.nota}<div class="nota">{lanc.magia.combate.nota}</div>{/if}
       {#each lanc.avisos as a (a)}<div class="nota">{a}</div>{/each}
       {#if lanc.preparo.sacrificioPm}<div class="nota">Sacrifício de {lanc.preparo.sacrificioPm} PM: o app não desconta.</div>{/if}
-      <div class="custo">Custa <strong>{lanc.custo} PM</strong> {#if ameaca}({ctrl.conjurador()?.barras.pm ? `o token tem ${lanc.pm}` : 'sem barra de PM: nada é descontado'}){:else}(você tem {lanc.pm}){/if}</div>
+      <div class="custo">{doItem?.uso?.gasta ? 'Gasta 1 item · ' : ''}Custa <strong>{lanc.custo} PM</strong> {#if ameaca}({ctrl.conjurador()?.barras.pm ? `o token tem ${lanc.pm}` : 'sem barra de PM: nada é descontado'}){:else}(você tem {lanc.pm}){/if}</div>
+      {#if !ameaca && lanc.conj.notas.length}<div class="nota">Na conta: {lanc.conj.notas.join('; ')}.</div>{/if}
       {#if l.erro}<div class="aviso erro" role="alert">{l.erro}</div>{:else if falta}<div class="aviso" role="status">{falta}</div>{/if}
       <div class="botoes">
         {#if precisaMirar && l.etapa === 'aprimorar' && !(manual && modo === 'alvos')}
           <button type="button" class="pri" onclick={seguir} disabled={!!lanc.bloqueios.length}>{modo === 'area' ? 'Posicionar área' : 'Escolher alvos'}</button>
         {:else}
-          <button type="button" class="pri" onclick={seguir} disabled={!!falta || !!l.enviando}>{l.enviando ? 'Enviando…' : `Lançar (${lanc.custo} PM)`}</button>
+          <button type="button" class="pri" onclick={seguir} disabled={!!falta || !!l.enviando}>{l.enviando ? 'Enviando…' : `${verbo} (${lanc.custo} PM)`}</button>
         {/if}
         {#if manual && modo === 'alvos' && l.etapa === 'aprimorar'}<button type="button" class="sec" onclick={() => ctrl.mudarMagia({ etapa: 'mirar' })}>Marcar alvos</button>{/if}
         {#if mirando}<button type="button" class="sec" onclick={() => ctrl.mudarMagia({ etapa: 'aprimorar', ponto: null, mouse: null })}>Voltar</button>{/if}

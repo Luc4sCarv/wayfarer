@@ -2,6 +2,7 @@
 // Fluxo: o jogador manda a ficha com cada homebrew marcado "pendente" (ou com a decisão já recebida); o mestre decide por entrada
 // (`homebrewDecisao` -> jogador); o mestre guarda as decisões por campanha e as reenvia quando a ficha chega de novo.
 // A decisão vale para a versão exata da entrada: a chave é "<id>@<atualizadoEm>"; se o jogador editar, volta a pendente.
+import { doSistema } from '../sistemaAtivo';
 import type { Ficha } from '../regras/tipos';
 import { ehIdHomebrew, type EntradaHb } from './modelo';
 
@@ -49,7 +50,7 @@ export function decisoesAReenviar(f: unknown, guardadas: Decisoes): Decisoes {
 }
 
 // ---- guardadas do mestre (por campanha e jogador), em localStorage ----
-const CHAVE = 'wayfarer-hb-decisoes-v1';
+const CHAVE = doSistema('wayfarer-hb-decisoes-v1');
 type Tudo = Record<string, Record<string, Decisoes>>;
 function ler(): Tudo {
   try {

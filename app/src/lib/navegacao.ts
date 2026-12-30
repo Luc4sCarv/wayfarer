@@ -32,34 +32,3 @@ export function abrirMesaNav(e: EstadoNav, mesa: { id: string; papel: 'mestre' |
 export function sairDaMesaNav(e: EstadoNav): EstadoNav {
   return { ...e, tela: 'inicio', mesaId: null, origem: undefined };
 }
-
-export interface Migalha {
-  rotulo: string;
-  destino: Tela;
-}
-
-const ROTULOS: Record<Tela, string> = {
-  inicio: 'Início',
-  mapas: 'Mapas e recursos',
-  fichas: 'Fichas',
-  ficha: 'Fichas',
-  assistente: 'Nova ficha',
-  diario: 'Diário de jogo',
-  homebrew: 'Homebrew',
-  tokens: 'Tokens',
-  config: 'Configurações',
-  entrar: 'Entrar numa campanha',
-  mesa: 'Mesa',
-  'mesa-jogador': 'Mesa',
-  'mesa-rede': 'Mesa',
-  'mesa-offline': 'Mesa',
-};
-
-/** Trilha do topo. A última migalha é a tela atual (a UI não a torna clicável). */
-export function breadcrumb(tela: Tela, nomeFicha = ''): Migalha[] {
-  const inicio: Migalha = { rotulo: ROTULOS.inicio, destino: 'inicio' };
-  if (tela === 'inicio') return [inicio];
-  if (tela === 'ficha') return [inicio, { rotulo: ROTULOS.fichas, destino: 'fichas' }, { rotulo: nomeFicha.trim() || 'Sem nome', destino: 'ficha' }];
-  if (tela === 'assistente') return [inicio, { rotulo: ROTULOS.fichas, destino: 'fichas' }, { rotulo: ROTULOS.assistente, destino: 'assistente' }];
-  return [inicio, { rotulo: ROTULOS[tela], destino: tela }];
-}

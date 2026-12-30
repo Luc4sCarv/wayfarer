@@ -232,7 +232,12 @@ async fn conexao(stream: TcpStream, addr: SocketAddr, est: Arc<Mutex<Compartilha
             }
             e.0 += 1;
           }
-          let _ = tx.send(Fora::Texto(json!({ "tipo": "recusado", "motivo": r.motivo() }).to_string()));
+          let mut recusa = json!({ "tipo": "recusado", "motivo": r.motivo() });
+          // quem tem o código fica sabendo de que sistema é a mesa, para trocar para o certo
+          if r == Recusa::Sistema {
+            recusa["sistema"] = json!(s.mesa.sistema());
+          }
+          let _ = tx.send(Fora::Texto(recusa.to_string()));
           let _ = tx.send(Fora::Fechar);
           break;
         }
@@ -296,24 +301,21 @@ mod testes {
   async fn enviar(ws: &mut Ws, v: Value) {
     ws.send(Message::text(v.to_string())).await.unwrap();
   }
-  /// Próxima mensagem do tipo pedido (ignora as outras); falha se nada chegar em 15 s (2 s estourava com a máquina cheia).
+  /// Próxima mensagem do tipo pedido (ignora as outras). Espera por avanço: o prazo recomeça a cada mensagem que chega
+  /// (as partes de uma imagem grande), e não há prazo total, que estourava com a máquina cheia.
   async fn esperar(ws: &mut Ws, tipo: &str) -> Value {
-    tokio::time::timeout(Duration::from_secs(15), async {
-      loop {
-        match ws.next().await {
-          Some(Ok(Message::Text(t))) => {
-            let v: Value = serde_json::from_str(t.as_str()).unwrap();
-            if v["tipo"] == tipo {
-              return v;
-            }
+    loop {
+      match tokio::time::timeout(Duration::from_secs(60), ws.next()).await.unwrap_or_else(|_| panic!("nada chegou em 60 s esperando {tipo}")) {
+        Some(Ok(Message::Text(t))) => {
+          let v: Value = serde_json::from_str(t.as_str()).unwrap();
+          if v["tipo"] == tipo {
+            return v;
           }
-          Some(Ok(_)) => {}
-          _ => panic!("conexão fechada esperando {tipo}"),
         }
+        Some(Ok(_)) => {}
+        outro => panic!("conexão acabou esperando {tipo}: {outro:?}"),
       }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("nada do tipo {tipo} em 15 s"))
+    }
   }
   async fn nada(ws: &mut Ws, tipo: &str) {
     let r = tokio::time::timeout(Duration::from_millis(300), async {
@@ -334,11 +336,11 @@ mod testes {
     assert!(r.is_err(), "não deveria receber {tipo}: {r:?}");
   }
   fn jogador(id: &str, nome: &str, codigo: &str) -> Value {
-    json!({ "tipo": "entrar", "v": 24, "nome": nome, "codigo": codigo, "papel": "jogador", "clienteId": id,
+    json!({ "tipo": "entrar", "v": crate::mesa::VERSAO, "nome": nome, "codigo": codigo, "papel": "jogador", "clienteId": id,
             "resumo": { "personagem": nome }, "ficha": { "nome": nome } })
   }
   fn mestre(chave: &str) -> Value {
-    json!({ "tipo": "entrar", "v": 24, "nome": "Mestre", "papel": "mestre", "clienteId": "mestre", "chave": chave })
+    json!({ "tipo": "entrar", "v": crate::mesa::VERSAO, "nome": "Mestre", "papel": "mestre", "clienteId": "mestre", "chave": chave })
   }
   async fn srv() -> Servidor {
     Servidor::iniciar_com(0, 0, "123456".into(), "chave-secreta".into()).await.unwrap()
@@ -396,6 +398,42 @@ mod testes {
         let v = esperar(ws, "mensagem").await;
         if v["mensagem"]["id"] == "m1" {
           assert_eq!(v["deId"], "a");
+          break;
+        }
+      }
+    }
+    s.fechar();
+  }
+
+  #[tokio::test]
+  async fn secreta_nao_chega_ao_mestre_nem_a_outro_jogador() {
+    let s = srv().await;
+    let mut m = conectar(s.porta).await;
+    enviar(&mut m, mestre("chave-secreta")).await;
+    esperar(&mut m, "bemvindo").await;
+    let mut a = conectar(s.porta).await;
+    enviar(&mut a, jogador("a", "Ana", "123456")).await;
+    esperar(&mut a, "bemvindo").await;
+    let mut b = conectar(s.porta).await;
+    enviar(&mut b, jogador("b", "Bia", "123456")).await;
+    esperar(&mut b, "bemvindo").await;
+    enviar(&mut a, json!({ "tipo": "mensagem", "destino": "secreto", "mensagem": { "id": "so-ana", "autor": "Ana", "tipo": "texto", "texto": "psiu", "visibilidade": "secreto" } })).await;
+    enviar(&mut a, json!({ "tipo": "mensagem", "mensagem": { "id": "depois", "autor": "Ana", "tipo": "texto", "texto": "todos" } })).await;
+    // quem enviou vê (antes dela podem vir os avisos de entrada)
+    loop {
+      let v = esperar(&mut a, "mensagem").await;
+      if v["mensagem"]["tipo"] == "sistema" {
+        continue;
+      }
+      assert_eq!(v["mensagem"]["id"], "so-ana");
+      break;
+    }
+    // mestre e Bia: a pública chega, e antes dela nada da secreta
+    for ws in [&mut m, &mut b] {
+      loop {
+        let v = esperar(ws, "mensagem").await;
+        assert_ne!(v["mensagem"]["id"], "so-ana", "a secreta vazou");
+        if v["mensagem"]["id"] == "depois" {
           break;
         }
       }

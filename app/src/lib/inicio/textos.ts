@@ -39,3 +39,64 @@ export const PASSOS_GUIA: PassoGuia[] = [
   { titulo: 'Monte o mapa', texto: 'Na mesa, ponha uma imagem de mapa, crie tokens e ajuste a grade. As imagens ficam em Mapas e recursos.' },
   { titulo: 'Convide os jogadores', texto: 'Na mesa do mestre, abra a aba Jogadores e use Convidar jogadores. Passe o endereço (IP) e o código de 6 dígitos; eles usam Entrar numa campanha.' },
 ];
+
+export interface GrupoRegras {
+  titulo: string;
+  itens: string[];
+}
+
+/** Ajuda (início e mesa): o que o app faz das regras sozinho, o que se liga e o que fica à mão. */
+export const RESUMO_REGRAS: GrupoRegras[] = [
+  {
+    titulo: 'O app faz sozinho',
+    itens: [
+      'Defesa, resistências, perícias, ataques, dano, PV, PM, deslocamento, carga e CD a partir de raça, classe, origem, divindade, poderes e do que está em uso.',
+      'O que cresce com o nível cresce sozinho; poder ou habilidade de classe usa o nível naquela classe.',
+      'Itens comuns, melhorias, materiais e itens mágicos: encanto soma na arma, armadura ou escudo certo; acessório vale enquanto está vestido (até quatro).',
+      'Bônus que não se somam, limite de encantos e de itens vestidos, como no livro. "Seguir o livro à risca" (na ficha) desliga essas travas.',
+      'Na mesa, os testes de resistência pedidos pelo mestre usam os números da ficha.',
+      'Ficha antiga não muda sozinha: o aviso "antes e depois" mostra a diferença e você aceita quando quiser.',
+    ],
+  },
+  {
+    titulo: 'Você liga quando vale',
+    itens: [
+      'O que depende da situação (um tipo de inimigo, um terreno, uma condição) vira botão na perícia, no ataque ou em "Em uso e efeitos".',
+      'O que custa PM ou ação se liga no ataque, na magia ou em "Em uso e efeitos"; o PM é descontado no uso.',
+      'O botão de "próximo teste" desliga sozinho depois de qualquer teste rolado pela ficha ou pela mesa (perícia, atributo, iniciativa, resistência, Misticismo do pergaminho), passando ou não. Macro de dados não desliga.',
+      'Esotérico e catalisador se escolhem na hora de lançar a magia; o catalisador é gasto.',
+    ],
+  },
+  {
+    titulo: 'Botão "Usar"',
+    itens: [
+      'Poção, pergaminho e magia de item lançam a magia e gastam o que o livro manda. Pergaminho pede teste de Misticismo quando a magia não é sua.',
+      'Bálsamo Restaurador e Essência de Mana rolam os dados, aplicam em quem usa e gastam 1. Manual e tomo se usam com "Ler".',
+      'Na mesa, cura, dano e PM passam pelo mestre como as magias, com Desfazer. Fora da mesa, "Usar" e "Ler" também têm Desfazer.',
+    ],
+  },
+  {
+    titulo: 'Fica à mão (você e o mestre resolvem)',
+    itens: [
+      'Água benta, ácido, bomba e fogo alquímico: role o dano nos dados.',
+      'Venenos, elixir do amor, pó do desaparecimento e a condição da rede.',
+      'Comida e descanso, contagem de munição, Injeção Alquímica e Aço-Rubi.',
+      'Curas de Medicina e Curandeiro, e Venefício.',
+      'Itens mágicos que agem sobre a cena ou sobre outra criatura: Conjuradora, Excruciante, Sanguinária, Trovejante, Fortificado, Refletor, anéis do Sustento, do Escudo Mental, Refletor, da Liberdade e da Regeneração, corda da escalada, ferraduras da velocidade, lanterna da revelação, pingente da saúde, brincos de Marah, estatueta animista e os espelhos.',
+      'Onde o livro diz "o mestre decide", o app só mostra o texto.',
+    ],
+  },
+  {
+    titulo: 'O que os termos querem dizer',
+    itens: [
+      'PM: pontos de mana, o que se gasta para usar habilidades e magias.',
+      'CD: classe de dificuldade, o número que o teste precisa alcançar.',
+      'Encanto: propriedade mágica de uma arma, armadura ou escudo.',
+      'Esotérico: item levado na mão (cajado, varinha, orbe...) que melhora as magias de quem lança.',
+      'Catalisador: material gasto no lançamento para reforçar a magia.',
+      'Tomo e manual: livro mágico que, lido, aumenta um atributo para sempre.',
+      'Venefício: poder que evita se envenenar com o próprio veneno e torna o veneno mais difícil de resistir.',
+      'Aço-Rubi: material que atravessa as proteções dos lefeu, as criaturas da Tormenta.',
+    ],
+  },
+];

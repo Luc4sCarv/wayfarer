@@ -67,10 +67,32 @@ fn filtrar_efeito(v: &Value) -> Option<Value> {
     golpes.push(golpe);
   }
   let mut e = json!({ "nome": texto(o, "nome", 80), "golpes": golpes });
-  for k in ["cura", "pvTemp", "pm"] {
+  for k in ["cura", "pvTemp", "pm", "recupera"] {
     if let Some(n) = inteiro(o, k, 0, MAX_DANO) {
       e[k] = json!(n);
     }
+  }
+  // o item que se gasta (poção, pergaminho, alquímico, catalisador)
+  if let Some(g) = o.get("gasta").and_then(Value::as_object) {
+    let id = |k: &str| g.get(k).and_then(Value::as_str).filter(|s| id_valido(s));
+    if let Some(item) = id("item") {
+      let mut x = json!({ "item": item });
+      if verdadeiro(g, "magico") {
+        x["magico"] = json!(true);
+      }
+      if let Some(m) = id("magia") {
+        x["magia"] = json!(m);
+      }
+      e["gasta"] = x;
+    }
+  }
+  if verdadeiro(o, "naoMagica") {
+    e["naoMagica"] = json!(true);
+  }
+  // os testes que a mesa rolou pelo jogador: o que vale um teste se gasta
+  let testes: Vec<&str> = ids(o.get("testes"), 3).into_iter().filter(|p| matches!(*p, "fortitude" | "reflexos" | "vontade")).collect();
+  if !testes.is_empty() {
+    e["testes"] = json!(testes);
   }
   let condicoes = ids(o.get("condicoes"), 20);
   if !condicoes.is_empty() {
@@ -201,6 +223,15 @@ fn filtrar_ataque(v: &Value) -> Option<Value> {
   if !nota.is_empty() {
     a["nota"] = json!(nota);
   }
+  // o que volta a quem atacou se errar
+  let volta = texto(o, "volta", 120);
+  if !volta.is_empty() {
+    a["volta"] = json!(volta);
+  }
+  // quanto do dano é extra (não multiplica): a revisão de quem levou o separa
+  if let Some(x) = inteiro(r, "extra", -MAX_DANO, MAX_DANO) {
+    a["rolagem"]["extra"] = json!(x);
+  }
   Some(a)
 }
 
@@ -246,6 +277,9 @@ fn filtrar_proposta(v: &Value) -> Option<Value> {
       a["rolagem"][k] = json!(v);
     }
     a["rolagem"]["detalhe"] = json!("");
+    if let Some(r) = a["rolagem"].as_object_mut() {
+      r.remove("extra");
+    }
   }
   Some(p)
 }
@@ -291,6 +325,11 @@ fn filtrar_cartao(v: &Value) -> Option<Value> {
   let nota = texto(o, "nota", 200);
   if !nota.is_empty() {
     c["nota"] = json!(nota);
+  }
+  // o dano veio de uma condição (Em Chamas), não de um ataque
+  let condicao = texto(o, "condicao", 40);
+  if !condicao.is_empty() {
+    c["condicao"] = json!(condicao);
   }
   for k in ["ajustado", "oculto", "animar"] {
     if verdadeiro(o, k) {
@@ -503,7 +542,7 @@ impl Mesa {
     });
     let Some(mut mensagem) = montada else { return Self::responder_erro(conn, "mensagem_invalida") };
     self.esconder_alvos(&mut mensagem);
-    let r = Registro { de_id: self.clientes[&conn].id.clone(), destino: Destino::Todos, para: None, mensagem, revelar: mostrar_alvo };
+    let r = Registro { de_id: self.clientes[&conn].id.clone(), de_mestre: true, destino: Destino::Todos, para: None, mensagem, revelar: mostrar_alvo };
     let para_mestre = Self::envelope(&r, Papel::Mestre);
     let para_jogadores = Self::envelope(&r, Papel::Jogador);
     match self.historico.iter_mut().find(|x| x.mensagem["tipo"] == "acao" && x.mensagem["id"] == r.mensagem["id"]) {

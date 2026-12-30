@@ -153,7 +153,7 @@
   .previa { min-width: 0; border: 1px solid var(--borda); }
   @media (min-width: 1000px) {
     .edicao { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-    .previa { position: sticky; top: 0; max-height: calc(100vh - 140px); overflow: auto; }
+    .previa { position: sticky; top: 0; max-height: calc(100vh - 80px); overflow: auto; }
   }
   .fundo { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(0, 0, 0, 0.6); }
   .caixa { display: flex; flex-direction: column; gap: 8px; width: 360px; max-width: 92vw; padding: 20px; background: var(--painel); border: 1px solid var(--borda); border-radius: var(--raio-g); box-shadow: var(--elev-3); }

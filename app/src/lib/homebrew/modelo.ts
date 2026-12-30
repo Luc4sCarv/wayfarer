@@ -4,6 +4,7 @@
 // com id próprio prefixado "hb-". Assim a ficha usa o id em ficha.armas / poderesGerais / magiasIds / itens e os
 // cálculos existentes funcionam depois de `mesclarNoCatalogo` (ver catalogo.ts).
 import type { Arma, AtributoId, Item, Magia, Poder, Prereq } from '../regras/tipos';
+import { dadosExtra, danoExtra, textoExtra } from '../dados';
 
 export type TipoHb = 'arma' | 'poder' | 'magia' | 'item';
 
@@ -143,6 +144,8 @@ export function validarHomebrew(e: EntradaHb): string[] {
         if (!inteiro(d.critico.multiplicador) || d.critico.multiplicador < 2 || d.critico.multiplicador > 6) erros.push('Multiplicador de crítico entre 2 e 6.');
       }
       if (!d.tipo_dano?.length) erros.push('Marque ao menos um tipo de dano.');
+      if (d.dano_extra !== undefined && !inteiro(d.dano_extra)) erros.push('Dano extra deve ser um número inteiro.');
+      if (d.dados_extra && !dadosExtra(d.dados_extra)) erros.push('Dados extra no formato 2d6 ou 1d6+1d4.');
       if (!naoNeg(d.espacos)) erros.push('Espaços não pode ser negativo.');
       if (d.preco_ts != null && !naoNeg(d.preco_ts)) erros.push('Preço não pode ser negativo.');
       break;
@@ -205,7 +208,7 @@ export function resumoHb(e: EntradaHb): string {
   switch (e.tipo) {
     case 'arma': {
       const d = e.dados as ArmaHb;
-      return `${rotuloTipo('arma')} · ${d.dano}${d.critico ? ` · ${d.critico.margem === 20 ? '20' : `${d.critico.margem}-20`}/x${d.critico.multiplicador}` : ''}`;
+      return `${rotuloTipo('arma')} · ${d.dano}${textoExtra(danoExtra(d.dano_extra, d.dados_extra)) && ` · extra ${textoExtra(danoExtra(d.dano_extra, d.dados_extra))}`}${d.critico ? ` · ${d.critico.margem === 20 ? '20' : `${d.critico.margem}-20`}/x${d.critico.multiplicador}` : ''}`;
     }
     case 'poder':
       return `${rotuloTipo('poder')} · ${(e.dados as PoderHb).categoria}`;
@@ -272,7 +275,7 @@ export function estruturaHbValida(e: EntradaHb): boolean {
       return (
         ehTexto(d.dano) && Array.isArray(d.tipo_dano) && d.tipo_dano.every(ehTexto) && ehTexto(d.proficiencia) && ehTexto(d.empunhadura) && ehTexto(d.alcance_tipo) &&
         (c === null || c === undefined || (typeof c === 'object' && numOuNulo(c.margem) && numOuNulo(c.multiplicador))) && numOuNulo(d.espacos) && numOuNulo(d.preco_ts) &&
-        (d.alcance === undefined || ehTexto(d.alcance))
+        (d.alcance === undefined || ehTexto(d.alcance)) && (d.pericia === undefined || ehTexto(d.pericia)) && numOuNulo(d.dano_extra) && (d.dados_extra === undefined || ehTexto(d.dados_extra))
       );
     }
     case 'poder':

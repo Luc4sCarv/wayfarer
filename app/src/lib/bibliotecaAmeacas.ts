@@ -1,8 +1,9 @@
 // Biblioteca de ameaças do mestre (fora das campanhas) e cópias entre ela e as mesas. Nada daqui vai aos jogadores.
+import { doSistema } from './sistemaAtivo';
 import { lerArquivoMapa, salvarArquivoMapa } from './arquivos';
 import { ameacasDeJson, ameacasParaJson, MAX_AMEACAS, normalizarAmeaca, novoIdAmeaca, type AmeacaMestre } from './mesa/ameacas';
 
-export const CH_BIBLIOTECA_AMEACAS = 'wayfarer-biblioteca-ameacas-v1';
+export const CH_BIBLIOTECA_AMEACAS = doSistema('wayfarer-biblioteca-ameacas-v1');
 /** "mesa" onde ficam as imagens das ameaças da biblioteca (apagar uma campanha não as leva junto) */
 export const PASTA_IMAGENS_BIBLIOTECA = 'biblioteca-ameacas';
 

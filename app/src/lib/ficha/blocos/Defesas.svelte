@@ -20,6 +20,11 @@
     else delete ficha.defesas;
   }
   const defesasAuto = $derived(d.notasRaca.filter((n) => /^(imunidade|redução de dano)/i.test(n)));
+  // o que os poderes, a origem e a raça dão pela conta (F2b)
+  const dosPoderes = $derived([
+    ...d.poderes.rd.map((x) => `redução de dano ${x.valor}${x.dano ? ` (${x.dano})` : ''}: ${x.fonte}`),
+    ...d.poderes.imunidades.map((x) => `imunidade a ${x.alvo}: ${x.fonte}`),
+  ]);
 </script>
 
 <section class="bloco">
@@ -31,5 +36,9 @@
   {#if defesasAuto.length}
     <p class="rot auto-t">Da raça</p>
     <ul class="auto">{#each defesasAuto as n}<li>{n}</li>{/each}</ul>
+  {/if}
+  {#if dosPoderes.length}
+    <p class="rot auto-t">Dos poderes</p>
+    <ul class="auto" data-testid="defesas-poderes">{#each dosPoderes as n}<li>{n}</li>{/each}</ul>
   {/if}
 </section>

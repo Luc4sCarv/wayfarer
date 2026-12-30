@@ -7,7 +7,10 @@
   import { NOME_ATRIBUTO } from '../../regras/tipos';
   import { usarFicha } from '../contexto';
   import { casa } from '../util';
+  import ComponentesMagia from './ComponentesMagia.svelte';
   import { textoMagia } from '../../textoChat';
+  import { passaNoFiltro, siglaDe } from '../../livros/mostrar';
+  import FiltroLivro from '../../ui/FiltroLivro.svelte';
   import { magiaDoCatalogo, podeLancar } from '../../regras/magias/lancamento';
 
   const c = usarFicha();
@@ -15,20 +18,24 @@
   const d = $derived(c.d);
   const contas = $derived(c.contas);
   let buscaMagiaJ = $state('');
+  let livroJ = $state('');
   let circuloJ = $state(0);
   // cartões abertos por id (a magia muda de lugar ao editar nome/círculo; sem isso o cartão fecharia)
   let abertas = $state<Record<string, boolean>>({});
+  /** o PM do botão "Lançar" do cartão aberto (esotérico e catalisador mudam): o cartão mostra o mesmo */
+  let custos = $state<Record<string, number | undefined>>({});
   $effect(() => {
     if (c.novoHb?.tipo === 'magia') {
       abertas[c.novoHb.id] = true;
       buscaMagiaJ = '';
       circuloJ = 0;
+      livroJ = '';
     }
   });
   const circulosJogo = $derived([...new Set(d.magias.map((m) => m.circulo))].sort((a, b) => a - b));
   const magiasPorCirculo = $derived.by(() => {
     const m = new Map<number, typeof d.magias>();
-    const vis = d.magias.filter((x) => casa(x.nome, buscaMagiaJ) && (!circuloJ || x.circulo === circuloJ));
+    const vis = d.magias.filter((x) => casa(x.nome, buscaMagiaJ) && (!circuloJ || x.circulo === circuloJ) && passaNoFiltro(catalogo.magias[x.id], livroJ));
     for (const x of [...vis].sort((a, b) => a.circulo - b.circulo || a.nome.localeCompare(b.nome))) m.set(x.circulo, [...(m.get(x.circulo) ?? []), x]);
     return [...m.entries()];
   });
@@ -45,6 +52,7 @@
         <option value={0}>Todos os círculos</option>
         {#each circulosJogo as k}<option value={k}>{k}º círculo</option>{/each}
       </select>
+      <FiltroLivro bind:valor={livroJ} rotulo="Filtrar magias por livro" />
     </div>
     <p class="info">
       {#each d.conjuradores as cj, i}
@@ -55,15 +63,20 @@
       {#if d.cdMagia}<span class="cd" data-conta={d.cdMagia.texto}>CD {d.cdMagia.total}</span>{/if}
     </p>
     {#if contas && d.cdMagia}<p class="conta">{d.cdMagia.texto}</p>{/if}
+    {#if d.poderes.aprimoramentos.length}
+      <p class="info">Dos seus poderes, ao lançar qualquer magia: {d.poderes.aprimoramentos.map((a) => `+${a.custo_pm} PM, ${a.descricao}`).join(' ')}</p>
+    {/if}
     {#each magiasPorCirculo as [circ, lista]}
       <h3>{circ}º círculo <span class="mut">({lista.length})</span></h3>
       <div class="cartoes magias">
         {#each lista as m (m.id)}
           {@const lancavel = c.temChat && podeLancar(magiaDoCatalogo(catalogo, m.id))}
           <!-- com o botão Lançar o cabeçalho fica curto: a escola desce para o corpo -->
-          <Cartao titulo={m.nome} etiqueta="{m.pm} PM" resumo={lancavel ? m.alcance : `${m.escola} · ${m.alcance}`} bind:aberto={abertas[m.id]} onchat={c.temChat ? () => c.emitir({ ...textoMagia(m), linhas: [] }) : undefined} onlancar={lancavel ? () => c.emitir({ titulo: m.nome, linhas: [], magia: m.id }) : undefined}>
+          <Cartao titulo={m.nome} sigla={siglaDe(catalogo.magias[m.id])} etiqueta="{(abertas[m.id] ? custos[m.id] : undefined) ?? m.pm} PM" resumo={lancavel ? m.alcance : `${m.escola} · ${m.alcance}`} bind:aberto={abertas[m.id]} onchat={c.temChat ? () => c.emitir({ ...textoMagia(m), linhas: [] }) : undefined} onlancar={lancavel ? () => c.emitir({ titulo: m.nome, linhas: [], magia: m.id }) : undefined}>
             {#if ehIdHomebrew(m.id)}<EditorLinhaHb id={m.id} />{:else}
             <p class="mut">{lancavel ? `Escola: ${m.escola} · ` : ''}Execução: {m.execucao} · Alcance: {m.alcance} · Duração: {m.duracao}</p>
+            {#if m.concedida}<p class="mut">Dada por {m.concedida.fonte}; atributo-chave {NOME_ATRIBUTO[m.concedida.atributo]}{m.concedida.truque ? '; só com o aprimoramento Truque' : ''}.</p>{/if}
+            {#if abertas[m.id] && !lancavel}<ComponentesMagia magia={m.id} oncusto={(pm) => (custos[m.id] = pm)} />{/if}
             <p>{m.descricao}</p>
             {#if m.aprimoramentos.length}<ul>{#each m.aprimoramentos as ap}<li>{ap}</li>{/each}</ul>{/if}
             {/if}

@@ -1,6 +1,7 @@
+import { classeBaseId } from './classes';
 // "Criar rápido" no modelo da ameaça: nome, nível, papel e tamanho. O que ficar em branco é sorteado.
 // O papel escolhe uma classe que combine; o tamanho sorteia só as raças daquele tamanho. TS puro; RNG injetável.
-import { DINHEIRO_POR_NIVEL, fichaFinal, type Rng } from './criacao';
+import { analisar, DINHEIRO_POR_NIVEL, fichaFinal, type Rng } from './criacao';
 import { rascunhoAleatorio, type Preferencias } from './criacaoAleatoria';
 import { finalizarNivel, subirAte } from './niveisCriacao';
 import { NIVEL_MAX } from './niveis';
@@ -42,6 +43,7 @@ export interface PedidoRapido {
   nivel?: number;
   papel?: PapelPersonagem | '';
   tamanho?: string;
+  complicacoes?: boolean;
 }
 
 export function fichaRapidaDe(cat: Catalogo, fichaId: string, pedido: PedidoRapido, rng: Rng = Math.random): Ficha {
@@ -49,7 +51,8 @@ export function fichaRapidaDe(cat: Catalogo, fichaId: string, pedido: PedidoRapi
   const pref: Preferencias = {};
   const papel = pedido.papel ? PAPEIS_PERSONAGEM[pedido.papel] : null;
   if (papel) {
-    pref.classeId = pick(papel.classes.filter((c) => cat.classes[c]));
+    const variantes = Object.values(cat.classes).filter((c) => c.variante_de && !c.faltando && papel.classes.includes(classeBaseId(c)));
+    pref.classeId = pick([...papel.classes.filter((c) => cat.classes[c]), ...variantes.map((c) => c.id)]);
     pref.chave = papel.chave;
     pref.distancia = papel.distancia;
   }
@@ -64,6 +67,17 @@ export function fichaRapidaDe(cat: Catalogo, fichaId: string, pedido: PedidoRapi
   if (n > 1) {
     r.nivel = n;
     r.dinheiroInicial = DINHEIRO_POR_NIVEL[n];
+  }
+  if (pedido.complicacoes) {
+    const opcoes = Object.values(cat.complicacoes ?? {}).filter((c) => !c.faltando && (!c.classe || classeBaseId(c.classe, cat) === classeBaseId(r.classeId, cat)));
+    const c = opcoes.length ? pick(opcoes) : undefined;
+    if (c) {
+      const d = analisar(r, cat).d;
+      const possui = new Set(d.habilidades.map((h) => h.id));
+      const poderes = Object.values(cat.poderes).filter((p) =>
+        !p.faltando && p.categoria !== 'concedido' && !possui.has(p.id) && !d.faltaPrereq(p.id).length);
+      if (poderes.length) r.complicacao = { ativa: true, id: c.id, poder: pick(poderes).id };
+    }
   }
   return finalizarNivel(subirAte(fichaFinal(r, cat), n, cat, rng), cat);
 }

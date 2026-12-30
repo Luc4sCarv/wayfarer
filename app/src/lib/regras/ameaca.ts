@@ -3,6 +3,8 @@
 // que também serve às fichas de ameaça/NPC do mestre (basta montar um `DadosAmeaca`).
 import { nomeSentido, nomeTamanho, quadradosDe } from '../fichaUi';
 import { comSinal } from './formato';
+import { textoExtra, type DanoExtra } from '../dados';
+import { semCritico } from '../rolagens';
 import { tiposDeTexto, type Defesas } from './defesas';
 import { ATRIBUTOS, type AtributoId, type Derivados, type Ficha } from './tipos';
 
@@ -17,7 +19,14 @@ export interface AtaqueAmeaca {
   texto: string;
   /** tipo(s) de dano ("corte", "corte, perfuracao"); ausente = sem tipo */
   tipoDano?: string;
+  /** dano que não multiplica no crítico */
+  extra?: DanoExtra;
+  /** nome da perícia do ataque, se não for Luta/Pontaria (só o nome: o bônus é o digitado) */
+  pericia?: string;
 }
+/** "Espada +8 (1d8+6, extra +2d6, 19/x3)": a linha do ataque no bloco. */
+export const textoDoAtaque = (a: Pick<AtaqueAmeaca, 'nome' | 'bonus' | 'dano' | 'critico' | 'extra' | 'pericia'>) =>
+  `${a.nome} ${a.bonus}${a.pericia ? ` em ${a.pericia}` : ''} (${[a.dano, a.extra ? `extra ${textoExtra(a.extra)}` : '', semCritico(a.critico) ? 'sem crítico' : a.critico].filter(Boolean).join(', ')})`;
 export interface HabilidadeAmeaca {
   nome: string;
   descricao: string;
@@ -78,12 +87,18 @@ export function gerarAmeaca(ficha: Ficha, d: Derivados): DadosAmeaca {
 
   const montar = (a: Derivados['ataques'][number]): AtaqueAmeaca => {
     const bonus = comSinal(a.teste.total);
-    const critico = a.critico && a.critico !== '—' ? a.critico : '';
+    // arma sem crítico leva um traço: vazio valeria 20/x2 no combate
+    const critico = semCritico(a.critico) ? '–' : a.critico;
     const tipoDano = tiposDeTexto(a.tipoDano).join(', ');
-    return { nome: a.nome, bonus, dano: a.dano, critico, texto: `${a.nome} ${bonus} (${juntar([a.dano, critico], ', ')})`, ...(tipoDano ? { tipoDano } : {}) };
+    // no bloco a perícia só aparece quando não é a de costume
+    const costume = ehCorpoACorpo(a.alcance) ? 'luta' : 'pontaria';
+    const pericia = a.pericia !== costume ? per(a.pericia)?.nome : undefined;
+    const x = { nome: a.nome, bonus, dano: a.dano, critico, ...(a.extra ? { extra: a.extra } : {}), ...(pericia ? { pericia } : {}) };
+    return { ...x, texto: textoDoAtaque(x), ...(tipoDano ? { tipoDano } : {}) };
   };
-  const corpoACorpo = d.ataques.filter((a) => ehCorpoACorpo(a.alcance)).map(montar);
-  const aDistancia = d.ataques.filter((a) => !ehCorpoACorpo(a.alcance)).map(montar);
+  const usaveis = d.ataques.filter((a) => !a.indisponivel);
+  const corpoACorpo = usaveis.filter((a) => ehCorpoACorpo(a.alcance)).map(montar);
+  const aDistancia = usaveis.filter((a) => !ehCorpoACorpo(a.alcance)).map(montar);
 
   const habilidades: HabilidadeAmeaca[] = d.habilidades.map((h) => ({ nome: h.nome, descricao: h.descricao.trim() }));
   if (d.magias.length) {

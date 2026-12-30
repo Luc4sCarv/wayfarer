@@ -1,18 +1,23 @@
 <script lang="ts">
-  import { CLASSES_COM_ESCOLAS, escolasDeMagia, magiasPermitidas } from '../regras/criacao';
+  import { escolheEscolas } from '../regras/classes';
+  import { escolasDeMagia, magiasPermitidas } from '../regras/criacao';
   import { casa } from '../ficha/util';
   import { NOME_ATRIBUTO } from '../regras/tipos';
   import { alternar, usarAssist } from './contexto';
 
+  import { passaNoFiltro } from '../livros/mostrar';
+  import Sigla from '../ui/Sigla.svelte';
+  import FiltroLivro from '../ui/FiltroLivro.svelte';
   const c = usarAssist();
   const cat = c.cat;
   const r = $derived(c.r);
   const classe = $derived(cat.classes[r.classeId]);
   const info = $derived(c.an.d.magiasInfo);
   const conhecidas = $derived(info.conhecidas ?? 0);
-  const comEscolas = $derived(CLASSES_COM_ESCOLAS.includes(r.classeId));
+  const comEscolas = $derived(escolheEscolas(cat.classes[r.classeId]));
   const escolas = $derived(c.magiasCarregadas ? escolasDeMagia(cat) : []);
   let busca = $state('');
+  let filtroLivro = $state('');
   const livro = $derived(r.livroARisca !== false);
   const lista = $derived(c.magiasCarregadas ? magiasPermitidas(r.classeId, livro ? r.escolasMagia : null, cat).filter((m) => casa(m.nome, busca)) : []);
   const cheio = $derived(livro && r.magiasIds.length >= conhecidas);
@@ -39,16 +44,18 @@
         {/each}
       </div>
     {/if}
-    {#if semEscolas}
+    {#if conhecidas === 0 && livro}
+      {#if classe.magias.magias_conhecidas}<p class="mut">{classe.magias.magias_conhecidas}</p>{/if}
+    {:else if semEscolas}
       <p class="alerta">Escolha as 3 escolas para ver as magias disponíveis.</p>
     {:else}
       <h3>Magias de 1º círculo: {r.magiasIds.length}/{conhecidas}</h3>
-      <div class="filtros"><input type="search" placeholder="Buscar magia" aria-label="Buscar magia" bind:value={busca} /><span class="mut peq">{lista.length} disponíveis</span></div>
+      <div class="filtros"><input type="search" placeholder="Buscar magia" aria-label="Buscar magia" bind:value={busca} /><FiltroLivro bind:valor={filtroLivro} rotulo="Filtrar magias por livro" /><span class="mut peq">{lista.length} disponíveis</span></div>
       <div class="lista-rolagem">
-        {#each lista as m (m.id)}
+        {#each lista.filter((x) => passaNoFiltro(x, filtroLivro)) as m (m.id)}
           {@const marcado = r.magiasIds.includes(m.id)}
           <div class="linha-item magia">
-            <label class="nome-item"><input type="checkbox" checked={marcado} disabled={!marcado && cheio} onchange={() => c.alterar((q) => alternar(q.magiasIds, m.id))} /> <b>{m.nome}</b> <small class="mut">{m.escola} · {m.pm} PM · {m.alcance}</small></label>
+            <label class="nome-item"><input type="checkbox" checked={marcado} disabled={!marcado && cheio} onchange={() => c.alterar((q) => alternar(q.magiasIds, m.id))} /> <b>{m.nome}</b><Sigla de={m} /> <small class="mut">{m.escola} · {m.pm} PM · {m.alcance}</small></label>
             <details class="mini-det"><summary>detalhes</summary><p>{m.descricao}</p></details>
           </div>
         {:else}

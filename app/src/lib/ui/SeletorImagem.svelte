@@ -296,7 +296,8 @@
 
 <style>
   li.principal { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--borda); }
-  .fundo { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65); z-index: 60; }
+  /* por cima de qualquer janela do app que peça uma imagem (as do Mundos ficam em 2000), abaixo dos avisos (100000) */
+  .fundo { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65); z-index: 90000; }
   .janela { position: absolute; display: flex; flex-direction: column; gap: 10px; padding: 16px; box-sizing: border-box; background: var(--painel); border: 1px solid var(--borda); border-radius: var(--raio-g); box-shadow: var(--elev-3); outline: none; overflow: hidden; }
   .janela.soltando { border-color: var(--sage); }
   header { display: flex; align-items: center; justify-content: space-between; }

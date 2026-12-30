@@ -7,11 +7,15 @@
 // desenha por cima, e recortes e tokens da mesma camada se misturam na mesma pilha (a ponte pode ficar por cima ou por
 // baixo de um token só mudando a posição na pilha, ou de camada).
 //
+// Imagem (30/12, pedido do Lucas): o mesmo objeto serve de imagem solta no mapa (arte da galeria que não é token nem
+// fundo). Os campos `rot`, `opacidade`, `espelho` e `encaixar` só existem quando fogem do padrão, então peças antigas
+// são lidas e salvas como antes. Geometria (cantos, giro, tamanho) e histórico ficam em imagens.ts.
+//
 // Grupos (avaliação da Fase 8.1): `grupo` é só um nome ("Ponte", "Telhado"). Mostrar/ocultar por grupo é ligar/desligar
 // `oculto` em todas as peças do grupo, sem estrutura nova na página; a Fase 9 (telhados somem ao entrar) usa o mesmo
 // `grupo` para achar as peças. Peça oculta não vai aos jogadores.
 import type { ObjetoMapa, Pagina } from './paginas';
-import { ehCamadaToken, CAMADAS_TOKEN, MAX_TOKENS_CAMADA, type CamadaToken, type TokenImagem } from './tokens';
+import { ehCamadaToken, CAMADAS_TOKEN, MAX_TOKENS_CAMADA, normalizarGraus, type CamadaToken, type TokenImagem } from './tokens';
 
 export interface Recorte extends ObjetoMapa {
   tipo: 'recorte';
@@ -25,13 +29,24 @@ export interface Recorte extends ObjetoMapa {
   grupo: string;
   /** escondida (a peça e o grupo): os jogadores não recebem */
   oculto?: boolean;
-  /** travada: não se mexe pela lista (só no computador do mestre) */
+  /** travada: não se mexe nem se seleciona no mapa (o clique passa por ela); só no computador do mestre */
   travado?: boolean;
+  /** graus, no sentido horário, em torno do centro (ausente = 0) */
+  rot?: number;
+  /** 0,1 a 1 (ausente = 1) */
+  opacidade?: number;
+  /** espelhada na horizontal */
+  espelho?: boolean;
+  /** encaixa na grade ao mover (desligado por padrão; só no computador do mestre) */
+  encaixar?: boolean;
 }
 
 export const MAX_NOME_GRUPO = 40;
 export const MAX_NOME_RECORTE = 60;
 export const MAX_LADO_RECORTE = 100_000;
+export const OPACIDADE_MIN = 0.1;
+
+export const normalizarOpacidade = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(OPACIDADE_MIN, Math.round(v * 100) / 100)) : 1);
 
 const ehObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const ehNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -51,8 +66,14 @@ export interface DadosRecorte {
   grupo?: string;
   oculto?: boolean;
   travado?: boolean;
+  rot?: number;
+  opacidade?: number;
+  espelho?: boolean;
+  encaixar?: boolean;
 }
 export function novoRecorte(base: DadosRecorte): Recorte {
+  const rot = ehNum(base.rot) ? normalizarGraus(base.rot) : 0;
+  const opacidade = normalizarOpacidade(base.opacidade);
   return {
     tipo: 'recorte',
     id: base.id,
@@ -65,6 +86,10 @@ export function novoRecorte(base: DadosRecorte): Recorte {
     grupo: limpo(base.grupo, MAX_NOME_GRUPO),
     ...(base.oculto === true ? { oculto: true } : {}),
     ...(base.travado === true ? { travado: true } : {}),
+    ...(rot ? { rot } : {}),
+    ...(opacidade < 1 ? { opacidade } : {}),
+    ...(base.espelho === true ? { espelho: true } : {}),
+    ...(base.encaixar === true ? { encaixar: true } : {}),
   };
 }
 
@@ -73,7 +98,7 @@ export function recorteDeJson(v: unknown): Recorte | null {
   if (!ehObj(v) || v.tipo !== 'recorte' || !idRede(v.id)) return null;
   const { x, y, largura, altura, imagem } = v;
   if (!ehNum(x) || !ehNum(y) || !ehNum(largura) || !ehNum(altura) || largura <= 0 || altura <= 0 || !ehObj(imagem) || !idRede(imagem.id)) return null;
-  const mime = typeof imagem.mime === 'string' && /^image\/[A-Za-z0-9+.-]{1,30}$/.test(imagem.mime) ? imagem.mime : 'image/png';
+  const mime = typeof imagem.mime === 'string' && /^(image\/[A-Za-z0-9+.-]{1,30}|video\/(webm|mp4))$/.test(imagem.mime) ? imagem.mime : 'image/png';
   return novoRecorte({
     id: v.id as string,
     x: Math.min(1e7, Math.max(-1e7, x)),
@@ -85,12 +110,19 @@ export function recorteDeJson(v: unknown): Recorte | null {
     grupo: limpo(v.grupo, MAX_NOME_GRUPO),
     oculto: v.oculto === true,
     travado: v.travado === true,
+    rot: ehNum(v.rot) ? v.rot : 0,
+    opacidade: ehNum(v.opacidade) ? v.opacidade : 1,
+    espelho: v.espelho === true,
+    encaixar: v.encaixar === true,
   });
 }
 
-/** O que os jogadores recebem de um recorte (sem o caminho do arquivo e sem a trava). */
+/** O que os jogadores recebem (sem o caminho e o nome do arquivo, sem a trava nem o encaixe: nada disso aparece para eles). */
 export const recorteParaRede = (r: Recorte): Record<string, unknown> => ({
-  tipo: 'recorte', id: r.id, x: r.x, y: r.y, nome: r.nome, largura: r.largura, altura: r.altura, imagem: { id: r.imagem.id, mime: r.imagem.mime }, grupo: r.grupo,
+  tipo: 'recorte', id: r.id, x: r.x, y: r.y, largura: r.largura, altura: r.altura, imagem: { id: r.imagem.id, mime: r.imagem.mime }, grupo: r.grupo,
+  ...(r.rot ? { rot: r.rot } : {}),
+  ...(r.opacidade !== undefined ? { opacidade: r.opacidade } : {}),
+  ...(r.espelho ? { espelho: true } : {}),
 });
 
 // ---------- consultas ----------
@@ -142,11 +174,12 @@ export function adicionarRecortes(p: Pagina, recortes: readonly Recorte[], camad
   return { ...p, objetos: { ...p.objetos, [camada]: [...p.objetos[camada], ...novos] } };
 }
 
-export function mudarRecorte(p: Pagina, id: string, patch: Partial<Pick<Recorte, 'nome' | 'grupo' | 'oculto' | 'travado'>>): Pagina {
+export type PatchRecorte = Partial<Pick<Recorte, 'nome' | 'grupo' | 'oculto' | 'travado' | 'x' | 'y' | 'largura' | 'altura' | 'rot' | 'opacidade' | 'espelho' | 'encaixar'>>;
+export function mudarRecorte(p: Pagina, id: string, patch: PatchRecorte): Pagina {
   return trocarObjetos(p, (o) => {
     if (o.id !== id || !ehRecorte(o)) return o;
     const prox = novoRecorte({ ...o, ...patch, id: o.id, imagem: o.imagem });
-    return prox.nome === o.nome && prox.grupo === o.grupo && (prox.oculto === true) === (o.oculto === true) && (prox.travado === true) === (o.travado === true) ? o : prox;
+    return JSON.stringify(prox) === JSON.stringify(novoRecorte(o)) ? o : prox;
   });
 }
 

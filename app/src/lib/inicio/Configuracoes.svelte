@@ -7,10 +7,13 @@
   import { carregarPorta, portaValida, salvarPorta } from '../rede/porta';
 
   import TextoLegal from '../ui/TextoLegal.svelte';
+  import ListaLivros from '../ui/ListaLivros.svelte';
+  import { carregarLivrosPadrao, salvarLivrosPadrao } from '../livros/preferencias';
+  import { atualizacao, procurar, procuraAoAbrir, definirProcurarAoAbrir } from '../atualizacao.svelte';
   import PerfilForm from './PerfilForm.svelte';
   import type { Perfil } from '../perfil';
 
-  let { perfil, urlArte = () => '', onperfil }: { perfil: Perfil; urlArte?: (rel: string) => string; onperfil: (nome: string, avatar: string) => void } = $props();
+  let { perfil, urlArte = () => '', onperfil, onlivros }: { perfil: Perfil; urlArte?: (rel: string) => string; onperfil: (nome: string, avatar: string) => void; onlivros?: (ids: string[]) => void } = $props();
   let tema = $state<TemaApp>(carregarTemaApp());
   let raio = $state(carregarRaio());
   let cores = $state(carregarCores());
@@ -21,6 +24,19 @@
   function verAvisoDeNovo() {
     salvarAvisoLegalOculto(false);
     avisoOculto = false;
+  }
+
+  let livros = $state(carregarLivrosPadrao());
+  function mudarLivros(ids: string[]) {
+    livros = ids;
+    salvarLivrosPadrao(ids);
+    onlivros?.(ids);
+  }
+
+  let aoAbrir = $state(procuraAoAbrir());
+  function mudarAoAbrir(v: boolean) {
+    aoAbrir = v;
+    definirProcurarAoAbrir(v);
   }
 
   let porta = $state(String(carregarPorta()));
@@ -106,6 +122,31 @@
   </section>
 
   <section>
+    <h2>Atualizações</h2>
+    <div class="linha">
+      <div class="txt">
+        <span class="rot" id="atualizar-t">Procurar versão nova ao abrir</span>
+        <span class="dica">O Wayfarer pergunta antes de instalar, e nunca com uma mesa aberta. Suas fichas e campanhas continuam.</span>
+      </div>
+      <div class="seg" role="group" aria-labelledby="atualizar-t">
+        {#each [true, false] as v (v)}
+          <button type="button" class:ativo={aoAbrir === v} aria-pressed={aoAbrir === v} onclick={() => mudarAoAbrir(v)}>{v ? 'Sim' : 'Não'}</button>
+        {/each}
+      </div>
+    </div>
+    <div class="linha">
+      <span class="dica" role="status">{atualizacao.recado}</span>
+      <button type="button" class="abrir" disabled={atualizacao.procurando} onclick={() => procurar(true)}>{atualizacao.procurando ? 'Procurando...' : 'Procurar agora'}</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Livros</h2>
+    <p class="dica">O que vale nas fichas fora de mesa. Cada campanha escolhe os seus.</p>
+    <ListaLivros escolhidos={livros} onmudar={mudarLivros} />
+  </section>
+
+  <section>
     <h2>Jogar em rede</h2>
     <div class="linha">
       <div class="txt">
@@ -154,6 +195,8 @@
   .sobre p { margin: 0; }
   .cores .abrir, .raio .abrir, .sobre .abrir { flex: none; align-self: flex-start; padding: 6px 12px; border: 1px solid var(--borda); border-radius: var(--raio); background: none; color: var(--texto); font: inherit; font-size: 13px; cursor: pointer; }
   .cores .abrir:hover:not(:disabled), .raio .abrir:hover:not(:disabled), .sobre .abrir:hover { background: var(--hover); }
+  .linha > .abrir { flex: none; padding: 6px 12px; border: 1px solid var(--borda); border-radius: var(--raio); background: none; color: var(--texto); font: inherit; font-size: 13px; cursor: pointer; }
+  .linha > .abrir:hover:not(:disabled) { background: var(--hover); }
   .abrir:disabled { opacity: 0.45; cursor: default; }
   .cor { flex: none; width: 48px; height: 30px; padding: 2px; border: 1px solid var(--borda-forte); border-radius: var(--raio-p); background: var(--campo); cursor: pointer; }
   .cor:focus-visible, .raio input:focus-visible, .abrir:focus-visible { outline: 2px solid var(--sage); outline-offset: 1px; }

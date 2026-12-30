@@ -4,16 +4,24 @@
   import { ExternalLink, Link2, Dices, Minus, Plus, MessageSquare, ChevronRight, Wand2 } from 'lucide-svelte';
   import { catalogo } from '../conteudo';
   import { agruparProficiencias, inicialDe } from '../fichaUi';
+  import { textoExtra } from '../dados';
   import { calcular } from '../regras/calculos';
+  import { avisosDeLivros } from '../livros/origem';
   import { estadoPv, pisoPv } from '../regras/pontos';
   import { aplicarPontos } from '../rede/pontos';
   import { miniaturaDoRetrato } from '../rede/miniatura';
   import { textoMagia, textoPoder } from '../textoChat';
   import type { FichaSalva } from '../fichas';
   import { campoNumero } from './campoNumero';
+  import EscolhaRolagem from '../ficha/blocos/EscolhaRolagem.svelte';
+  import EmUso from '../ficha/blocos/EmUso.svelte';
+  import Historia from '../ficha/paineis/Historia.svelte';
+  import LigarEfeitos from '../ficha/blocos/LigarEfeitos.svelte';
   import { ATRIBUTOS, NOME_ATRIBUTO, type AtaqueCalculado, type AtributoId, type Ficha, type PericiaCalculada } from '../regras/tipos';
 
-  let { fichas, vinculada, onvincular, onpericia, onataque, onatacar, onabrir, onatributo, onalterar, onmensagem, soResumo = false, onlancar, lancaveis }: {
+  let { fichas, vinculada, onvincular, onpericia, onataque, onatacar, onabrir, onatributo, onalterar, onmensagem, soResumo = false, onlancar, onusar, lancaveis, comVisibilidade = false }: {
+    /** as rolagens vão para o chat de uma mesa: dá para escolher quem vê */
+    comVisibilidade?: boolean;
     fichas: FichaSalva[];
     vinculada: FichaSalva | null;
     onvincular: (id: string | undefined) => void;
@@ -24,8 +32,10 @@
     onabrir?: (id: string) => void;
     /** magias com automação: o botão "Lançar" abre os aprimoramentos e a mira no mapa */
     onlancar?: (id: string) => void;
+    /** "Usar" um item na mesa (jogador conectado) */
+    onusar?: (item: string, magia: string) => void;
     lancaveis?: ReadonlySet<string>;
-    onatributo: (nome: string, total: number) => void;
+    onatributo: (nome: string, total: number, atributo: AtributoId) => void;
     onalterar: (f: Ficha) => void;
     onmensagem: (t: { titulo: string; texto: string }) => void;
     /** só a leitura da ficha resumida ("Ver como jogador" na ficha): sem trocar de ficha */
@@ -44,6 +54,7 @@
   const pmAtual = $derived(f && d ? (f.pmAtual ?? d.pmMax.total) : 0);
   const profs = $derived(d ? agruparProficiencias(d.proficiencias) : null);
   const nomeCondicao = (id: string) => catalogo.condicoes[id]?.nome ?? id;
+  const dosPoderes = $derived(d?.interruptores.filter((b) => b.peca.startsWith('poder:')) ?? []);
   const sinal = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
   const nomeFicha = (s: FichaSalva) => s.ficha.nome.trim() || 'Sem nome';
   let escolha = $state('');
@@ -69,6 +80,13 @@
     const n = aplicarPontos(f, alvo === 'pv' ? { pv: valor } : { pm: valor }, d.pvMax.total, d.pmMax.total);
     onalterar(n);
     return alvo === 'pv' ? (n.pvAtual ?? d.pvMax.total) : (n.pmAtual ?? d.pmMax.total);
+  }
+  /** "Em uso" muda uma cópia da ficha e grava */
+  function mudar<T>(fn: (x: Ficha) => T): T {
+    const copia = structuredClone($state.snapshot(f!)) as Ficha;
+    const r = fn(copia);
+    onalterar(copia);
+    return r;
   }
   function xp(valor: number): number {
     const novo = Math.max(0, Math.round(valor));
@@ -125,17 +143,20 @@
       <div class="def" title={d.defesa.texto}><span>Defesa</span><strong>{d.defesa.total}</strong></div>
     </header>
 
+    {#each avisosDeLivros(f, catalogo) as a (a)}<p class="faltando" role="status">{a}</p>{/each}
+
     <div class="pontos">
       {@render barraPontos('pv', 'PV', pvAtual, d.pvMax.total, f.pvTemp ?? 0, pisoPv(d.pvMax.total))}
       {@render barraPontos('pm', 'PM', pmAtual, d.pmMax.total, f.pmTemp ?? 0, 0)}
     </div>
     {#if f.condicoes.length}<p class="conds">{#each f.condicoes as c (c)}<span class="tag" title={catalogo.condicoes[c]?.descricao}>{nomeCondicao(c)}</span>{/each}</p>{/if}
 
+    <EscolhaRolagem {comVisibilidade} />
     <div class="atrs" role="group" aria-label="Atributos (clique para rolar)">
       {#each ATRIBUTOS as a (a)}
         {@const teste = d.testesAtributo[a]}
         {@const comCondicao = teste.total !== d.atributos[a].total}
-        <button type="button" class="atr" title={comCondicao ? `Rolar teste de ${NOME_ATRIBUTO[a as AtributoId]}: ${teste.texto}` : `Rolar teste de ${NOME_ATRIBUTO[a as AtributoId]}`} onclick={() => onatributo(NOME_ATRIBUTO[a], teste.total)}>
+        <button type="button" class="atr" title={comCondicao ? `Rolar teste de ${NOME_ATRIBUTO[a as AtributoId]}: ${teste.texto}` : `Rolar teste de ${NOME_ATRIBUTO[a as AtributoId]}`} onclick={() => onatributo(NOME_ATRIBUTO[a], teste.total, a as AtributoId)}>
           <span>{a.toUpperCase()}</span><strong>{sinal(d.atributos[a].total)}</strong>{#if comCondicao}<small>teste {sinal(teste.total)}</small>{/if}
         </button>
       {/each}
@@ -150,19 +171,26 @@
     {#if abaResumo === 'ataques'}
       <ul class="lista">
         {#each d.ataques as a (a.armaId + a.nome)}
-          <li class:dois={!!onatacar}>
-            <button onclick={() => (onatacar ?? onataque)(a)} title={`${onatacar ? 'Atacar: escolher o alvo no mapa' : 'Rolar ataque e dano'}. ${a.teste.texto}`}>
+          <li class:dois={!!onatacar} class:fora={!!a.indisponivel}>
+            <button disabled={!!a.indisponivel} onclick={() => (onatacar ?? onataque)(a)} title={a.indisponivel ?? `${onatacar ? 'Atacar: escolher o alvo no mapa' : 'Rolar ataque e dano'}. ${a.teste.texto}`}>
               <span class="n">{a.nome}</span>
               <span class="v">{sinal(a.teste.total)}</span>
-              <span class="x">{a.dano} · crít. {a.critico}</span>
+              <span class="x">{a.dano}{a.extra ? ` · extra ${textoExtra(a.extra)}` : ''} · crít. {a.critico}</span>
             </button>
-            {#if onatacar}<button class="sem-alvo" onclick={() => onataque(a)} title="Rolar sem alvo" aria-label="Rolar {a.nome} sem alvo"><Dices size={14} /></button>{/if}
+            {#if onatacar}<button class="sem-alvo" disabled={!!a.indisponivel} onclick={() => onataque(a)} title="Rolar sem alvo" aria-label="Rolar {a.nome} sem alvo"><Dices size={14} /></button>{/if}
           </li>
         {:else}
           <li class="txt">Nenhum ataque.</li>
         {/each}
       </ul>
     {:else if abaResumo === 'habilidades'}
+      {#if !soResumo && dosPoderes.length}
+        <!-- os poderes de ligar ficam à mão, sem abrir "Em uso" -->
+        <fieldset class="liga-mesa" data-testid="interruptores-poderes">
+          <legend>Ligar quando valer</legend>
+          <LigarEfeitos lista={dosPoderes} pmMax={d.pmMax.total} {mudar} ficha={f ?? undefined} rolou={(titulo, texto) => onmensagem({ titulo, texto })} />
+        </fieldset>
+      {/if}
       <ul class="lista">
         {#each d.habilidades as h (h.id + h.origem)}
           <li class="item">
@@ -188,6 +216,13 @@
           <li class="txt">Nenhuma magia conhecida.</li>
         {/each}
       </ul>
+    {/if}
+
+    {#if !soResumo}
+      <details class="sec-d em-uso-mesa" data-testid="em-uso-mesa">
+        <summary>Em uso</summary>
+        <EmUso fonte={{ ficha: f, d, mudar }} compacto {onusar} rolou={(titulo, texto) => onmensagem({ titulo, texto })} />
+      </details>
     {/if}
 
     <details class="sec-d">
@@ -223,7 +258,12 @@
       </ul>
     </details>
 
-    {#if f.anotacoes.trim()}
+    {#if !soResumo}
+      <details class="sec-d" data-testid="historia-mesa">
+        <summary>Anotações e história</summary>
+        <Historia ficha={f} retrato="" semQuem onmudar={(p) => onalterar({ ...f, ...p })} />
+      </details>
+    {:else if f.anotacoes.trim()}
       <details class="sec-d">
         <summary>Anotações</summary>
         <p class="desc">{f.anotacoes}</p>
@@ -301,4 +341,11 @@
   .sec-d { border-top: 1px solid var(--borda); padding-top: 8px; }
   .sec-d summary { cursor: pointer; font-size: 13px; color: var(--texto-2); margin-bottom: 4px; }
   .rodape { border-top: 1px solid var(--borda); padding-top: 10px; }
+  /* os nomes que o "Em uso" da ficha usa, com as cores do app */
+  .em-uso-mesa { --f-texto: var(--texto); --f-muted: var(--muted); --f-linha: var(--borda); --f-linha-suave: var(--borda); --f-acento: var(--sage); --f-aviso: var(--aviso); --f-raio: var(--raio-p); }
+  .liga-mesa { display: flex; flex-direction: column; gap: 1px; margin: 0 0 6px; padding: 4px 8px 6px; border: 1px solid var(--f-linha); border-radius: var(--f-raio); min-width: 0; }
+  .liga-mesa legend { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--f-muted); padding: 0 4px; }
+  .liga-mesa :global(button.mini) { padding: 2px 8px; border: 1px solid var(--f-linha); border-radius: var(--f-raio); background: none; color: var(--f-texto); font: inherit; font-size: 11.5px; cursor: pointer; }
+  .liga-mesa :global(button.mini:hover:not(:disabled)) { border-color: var(--f-acento); }
+  .faltando { margin: 0; font-size: 12px; color: var(--aviso); line-height: 1.5; overflow-wrap: anywhere; }
 </style>

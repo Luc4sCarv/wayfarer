@@ -1,11 +1,12 @@
 // Persistência do rascunho do assistente de criação (um rascunho por vez, em localStorage).
 // A leitura valida e completa cada campo: JSON antigo, truncado ou adulterado nunca derruba o app.
+import { doSistema } from './sistemaAtivo';
 import { PASSOS_TODOS, rascunhoNovo, type Metodo, type PassoId, type Rascunho, type Rolagem } from './regras/criacao';
 import { ATRIBUTOS, type AtributoId } from './regras/tipos';
-import { fichaDeJson, retratoValido } from './regras/ficha';
+import { escolhaComplicacaoDe, fichaDeJson, retratoValido } from './regras/ficha';
 import { temaDe } from './fichaUi';
 
-export const CH_ASSISTENTE = 'wayfarer-assistente-v1';
+export const CH_ASSISTENTE = doSistema('wayfarer-assistente-v1');
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const str = (v: unknown, pad = ''): string => (typeof v === 'string' ? v : pad);
@@ -56,6 +57,7 @@ export function rascunhoDeJson(texto: string | null | undefined): Rascunho | nul
     racaPericias: strs(o.racaPericias),
     racaPoderes: strs(o.racaPoderes),
     versatilTroca: o.versatilTroca === true,
+    ...(Object.keys(obj(o.escolhasPoder)).length ? { escolhasPoder: Object.fromEntries(Object.entries(obj(o.escolhasPoder)).map(([k, v]) => [k, strs(v)])) } : {}),
     classeId: str(o.classeId),
     caminhoArcanista: (['bruxo', 'mago', 'feiticeiro'] as const).find((c) => c === o.caminhoArcanista) ?? 'mago',
     metodo: (o.metodo === 'rolagem' ? 'rolagem' : 'pontos') as Metodo,
@@ -89,6 +91,8 @@ export function rascunhoDeJson(texto: string | null | undefined): Rascunho | nul
     tema: temaDe(o.tema),
     nivel: Math.min(20, Math.max(1, inteiro(o.nivel, 1))),
   };
+  const complicacao = escolhaComplicacaoDe(o.complicacao);
+  if (complicacao) r.complicacao = complicacao;
   if (o.evolucao && typeof o.evolucao === 'object') {
     try {
       r.evolucao = fichaDeJson(JSON.stringify(o.evolucao));

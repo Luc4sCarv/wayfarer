@@ -3,6 +3,7 @@
   import { X } from 'lucide-svelte';
   import { dur } from '../anim';
   import { PASSOS_GUIA } from './textos';
+  import ResumoRegras from '../ui/ResumoRegras.svelte';
 
   let { onfechar }: { onfechar: () => void } = $props();
 </script>
@@ -19,6 +20,7 @@
         <li><span class="n">{i + 1}</span><div><strong>{p.titulo}</strong><span>{p.texto}</span></div></li>
       {/each}
     </ol>
+    <div class="mais"><ResumoRegras /></div>
     <div class="acoes"><button type="button" class="pri" onclick={onfechar}>Entendi</button></div>
   </div>
 </div>
@@ -35,6 +37,7 @@
   .n { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: var(--raio-circ); background: var(--sel); color: var(--sage); font-size: 13px; font-weight: 600; }
   li div { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--texto-2); line-height: 1.5; }
   li strong { color: var(--texto); font-weight: 600; }
+  .mais { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--borda); }
   .acoes { display: flex; justify-content: flex-end; margin-top: 20px; }
   .pri { padding: 9px 18px; border-radius: var(--raio); border: 1px solid var(--sage); background: var(--sage); color: var(--sobre-sage); font-size: 13px; font-weight: 600; cursor: pointer; }
 </style>

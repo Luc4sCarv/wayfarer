@@ -6,6 +6,7 @@ import { calcular } from './calculos';
 import { fichaNova } from './ficha';
 import { niveisDePoder } from './niveis';
 import { beneficiosOrigem } from './origem';
+import { dadosExtra, danoExtra, textoExtra } from '../dados';
 import { ATRIBUTOS, type AtaqueOpcoes, type AtributoId, type Catalogo, type Classe, type Derivados, type Ficha } from './tipos';
 
 export interface AtaqueRoll20 {
@@ -13,6 +14,9 @@ export interface AtaqueRoll20 {
   resumo: string;
   distancia: boolean;
   notas: string;
+  /** colunas "Dano Extra" e "Dados Extra" da linha, quando o arquivo as traz */
+  danoExtra?: string;
+  dadosExtra?: string;
 }
 export interface TextoRoll20 {
   nome: string;
@@ -146,16 +150,19 @@ export type Usar = Partial<Record<string, 'roll20' | 'app'>>;
 
 const DEFESA_PERICIAS = [['fort', 'fortitude'], ['ref', 'reflexos'], ['von', 'vontade']] as const;
 
-/** "+12 (1d6+4, 19/x2)" -> teste, dado, bônus e crítico; o que não der para ler fica `null`. */
+/** "+12 (1d6+4, 19/x2)" -> teste, dado, bônus e crítico; o que não der para ler fica `null`. Dados a mais
+ * ("2d12+22+1d6") são dano extra, que não multiplica no crítico. */
 export function lerAtaque(resumo: string) {
   const m = /^\s*([+-]?\s*\d+)?\s*(?:\(([^)]*)\))?/.exec(resumo)!;
   const [dano = '', ...crit] = (m[2] ?? '').split(',').map((x) => x.trim());
-  const d = /^(\d*d\d+)\s*([+-]\s*\d+)?$/i.exec(dano);
+  const d = /^(\d*d\d+)((?:\s*\+\s*\d*d\d+|\s*[+-]\s*\d+(?![\dd]))*)$/i.exec(dano);
+  const resto = (d?.[2] ?? '').replace(/\s/g, '').match(/[+-](\d*d\d+|\d+)/gi) ?? [];
   const c = crit.join(' ').trim();
   return {
     teste: m[1] ? Number(m[1].replace(/\s/g, '')) : null,
     dado: d ? d[1].toLowerCase() : null,
-    bonus: d ? Number((d[2] ?? '0').replace(/\s/g, '')) : null,
+    bonus: d ? resto.filter((x) => !/d/i.test(x)).reduce((s, x) => s + Number(x), 0) : null,
+    dadosExtra: dadosExtra(resto.filter((x) => /d/i.test(x)).map((x) => x.slice(1)).join('+')),
     critico: c ? critico(c) : null,
   };
 }
@@ -164,6 +171,13 @@ function critico(texto: string): string | null {
   const mult = Number(/x\s*(\d)/i.exec(texto)?.[1] ?? 2);
   if (!/(?:1\d|20)|x\s*\d/i.test(texto)) return null;
   return margem === 20 ? `x${mult}` : `${margem}/x${mult}`;
+}
+/** O que está nas colunas de dano extra e não é número nem dado ("5 fogo"): não entra na conta. */
+function extraIlegivel(a: { danoExtra?: string; dadosExtra?: string }): string[] {
+  const numero = (t: string) => /^[+\-−]?\s*\d+$/.test(t);
+  const fixo = a.danoExtra?.trim() ?? '';
+  const dados = a.dadosExtra?.trim() ?? '';
+  return [...(fixo && !numero(fixo) ? [fixo] : []), ...(dados && dados !== '0' && !dadosExtra(dados) ? [dados] : [])];
 }
 const comSinal = (n: number) => (n < 0 ? String(n) : `+${n}`);
 const igualDado = (a: string, b: string) => a.toLowerCase().replace(/^1d/, 'd') === b.toLowerCase().replace(/^1d/, 'd');
@@ -288,7 +302,8 @@ export function montarFicha(b: Roll20Bruto, e: Escolhas, cat: Catalogo, usar: Us
     const item: Item = { grupo: 'ataque', nome, situacao: arma ? 'certo' : 'nao', destino: 'não é uma arma do livro: fica anotado' };
     itens.push(item);
     if (!arma) {
-      notas.push(`Ataque ${nome} ${a.resumo}${a.notas.trim() ? ` - ${a.notas.trim()}` : ''}`);
+      const extra = [textoExtra(danoExtra(a.danoExtra, a.dadosExtra)), ...extraIlegivel(a).map((t) => `"${t}"`)].filter(Boolean).join(' ');
+      notas.push(`Ataque ${nome} ${a.resumo}${extra ? ` (dano extra ${extra})` : ''}${a.notas.trim() ? ` - ${a.notas.trim()}` : ''}`);
       continue;
     }
     const k = `${arma.id} ${a.distancia}`;
@@ -408,6 +423,8 @@ export function montarFicha(b: Roll20Bruto, e: Escolhas, cat: Catalogo, usar: Us
     const difDado = lido.dado !== null && (!igualDado(lido.dado, dm) || lido.bonus !== atual.danoCalculo.total);
     const difCrit = lido.critico !== null && lido.critico !== atual.critico;
     const ilegivel = lido.teste === null || lido.dado === null;
+    // dano extra: das colunas da linha ou dos dados a mais no resumo
+    const extraLido = danoExtra(l.a.danoExtra, l.a.dadosExtra || lido.dadosExtra);
     const segunda = aplicados.has(l.chave!);
     aplicados.add(l.chave!);
     const opc: AtaqueOpcoes = segunda ? {} : l.a.notas.trim() ? { descricao: l.a.notas.trim() } : {};
@@ -434,6 +451,18 @@ export function montarFicha(b: Roll20Bruto, e: Escolhas, cat: Catalogo, usar: Us
       l.item.situacao = 'duvida';
       l.item.destino = `não consegui comparar todos os números (${l.a.resumo}): confira; ficam anotados`;
       if (!(difTeste || difDado || difCrit)) anotar();
+    }
+    if (extraLido && !segunda) {
+      if (extraLido.fixo) opc.danoExtra = String(extraLido.fixo);
+      if (extraLido.dados) opc.dadosExtra = extraLido.dados;
+      l.item.destino += `; dano extra ${textoExtra(extraLido)} (não multiplica no crítico)`;
+    }
+    const ruins = extraIlegivel(l.a);
+    if (ruins.length) {
+      const texto = ruins.map((t) => `"${t}"`).join(' e ');
+      l.item.situacao = 'duvida';
+      l.item.destino += `; dano extra ${texto} não é número nem dado: não entra na conta, fica nas Anotações`;
+      notas.push(`Ataque ${l.nome} no Roll20, dano extra ${texto}: confira`);
     }
     if (Object.keys(opc).length) f.ataqueOpcoes = { ...f.ataqueOpcoes, [l.chave!]: opc };
   }

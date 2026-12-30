@@ -1,6 +1,6 @@
 // Chat local da mesa: modelo das mensagens, limite e (de)serialização. TS puro.
 import { cartaoDeJson, type CartaoAcao } from './cartaoAcao';
-import { comandoRolagem, rolar, separarRotulo, type Rng, type Rolagem } from '../dados';
+import { comandoRolagem, rolar, separarRotulo, type ModoRolagem, type Rng, type Rolagem } from '../dados';
 import { inicialDe } from '../iniciais';
 import { mensagemDoChat } from '../textoChat';
 import type { RolagemAtaque } from '../rolagens';
@@ -28,7 +28,7 @@ export interface Sussurro { deId: string; paraId: string; paraNome: string }
 export type Mensagem =
   | (Base & { tipo: 'texto'; texto: string; visibilidade?: Visibilidade; sussurro?: Sussurro })
   | (Base & { tipo: 'rolagem'; titulo: string; rolagem: Rolagem; visibilidade?: Visibilidade })
-  | (Base & { tipo: 'ataque'; titulo: string; ataque: RolagemAtaque; tipoDano?: string; descricao?: string })
+  | (Base & { tipo: 'ataque'; titulo: string; ataque: RolagemAtaque; tipoDano?: string; descricao?: string; visibilidade?: Visibilidade })
   | (Base & { tipo: 'sistema'; texto: string })
   | (Base & { tipo: 'acao'; acao: CartaoAcao });
 
@@ -123,12 +123,12 @@ export function mensagemRolagem(autor: string, titulo: string, rolagem: Rolagem,
 }
 
 /** Rola uma expressão (painel de Dados): card de rolagem ou aviso de erro. */
-export function mensagemDeExpressao(autor: string, expr: string, visibilidade: Visibilidade = 'todos', rng: Rng = Math.random, agora = Date.now()): Mensagem {
-  const r = rolar(expr, rng);
+export function mensagemDeExpressao(autor: string, expr: string, visibilidade: Visibilidade = 'todos', rng: Rng = Math.random, agora = Date.now(), modo?: ModoRolagem): Mensagem {
+  const r = rolar(expr, rng, modo);
   if (!r.ok) return { id: novoId(agora), quando: agora, autor, tipo: 'sistema', texto: r.erro };
   return mensagemRolagem(autor, '', r.valor, agora, visibilidade);
 }
-export function mensagemAtaque(autor: string, titulo: string, ataque: RolagemAtaque, agora = Date.now(), extras: { tipoDano?: string; descricao?: string } = {}): Mensagem {
+export function mensagemAtaque(autor: string, titulo: string, ataque: RolagemAtaque, agora = Date.now(), extras: { tipoDano?: string; descricao?: string; visibilidade?: Visibilidade } = {}): Mensagem {
   return { id: novoId(agora), quando: agora, autor, tipo: 'ataque', titulo, ataque, ...extras };
 }
 
@@ -174,6 +174,9 @@ export function mensagemDeEntrada(autor: string, entrada: string, rng: Rng = Mat
   return mensagemRolagem(autor, rotulo, r.valor, agora);
 }
 
+/** O que veio da janela da ficha é conferido: só "mestre" e "secreto" restringem. */
+export const comVisibilidade = (v: unknown): { visibilidade?: Visibilidade } => (v === 'mestre' || v === 'secreto' ? { visibilidade: v } : {});
+
 /**
  * Converte o resultado de uma rolagem da ficha (toast / onrolar) em mensagens do chat.
  * Ataque + dano viram um card de ataque; os demais, um card por linha.
@@ -185,10 +188,10 @@ export function mensagensDeResultadoFicha(autor: string, r: ResultadoFicha, agor
     const d20 = a.rolagem.termos[0]?.tipo === 'dados' ? a.rolagem.termos[0].resultados[0] : 0;
     const critico = a.destaque === 'critico';
     const ataque: RolagemAtaque = { teste: a.rolagem, dano: b?.rolagem ?? null, critico, margem: critico ? d20 : 20, mult: 2, d20, falhaCritica: a.destaque === 'falha' };
-    return [mensagemAtaque(autor, r.titulo, ataque, agora, { tipoDano: r.subtitulo && r.subtitulo !== 'ataque' ? r.subtitulo : undefined })];
+    return [mensagemAtaque(autor, r.titulo, ataque, agora, { tipoDano: r.subtitulo && r.subtitulo !== 'ataque' ? r.subtitulo : undefined, ...comVisibilidade(r.visibilidade) })];
   }
   return r.linhas.map((l, i) =>
-    mensagemRolagem(autor, r.linhas.length > 1 ? `${r.titulo} — ${l.rotulo}` : r.titulo, l.rolagem, agora + i),
+    mensagemRolagem(autor, r.linhas.length > 1 ? `${r.titulo} — ${l.rotulo}` : r.titulo, l.rolagem, agora + i, comVisibilidade(r.visibilidade).visibilidade),
   );
 }
 

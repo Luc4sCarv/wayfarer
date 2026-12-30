@@ -2,7 +2,7 @@
 // É uma máquina de estados pura: recebe (conexão, mensagem) e devolve quem deve receber o quê.
 // `servidor.rs` só liga isso a sockets. Todo texto vindo da rede é dado: nada é executado.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -33,11 +33,17 @@ use serde_json::{json, Map, Value};
 /// `segredo` da instalação: outro computador não entra com o id de um jogador já conhecido nesta mesa.
 /// Versão 23: magias na mesa (`magia` -> `magiaPedido` ao mestre, `mesa/magia.rs`); `danoJogador` e o cartão levam `magia`.
 /// Versão 24: resolver à mão, magias das ameaças e `encerra` (a condição sai da lista de quem a sustenta); a 23 ignoraria o `encerra`.
-pub const VERSAO: u32 = 24;
+/// Versão 25: destino `secreto` no chat (só quem enviou recebe, nem o mestre) e `extra` na rolagem do ataque (a revisão de dano o separa).
+/// Versão 27: a magia leva `esoterico`, `catalisador` e `item` (poção, pergaminho, acessório, alquímico).
+/// Versão 30: imagens no mapa. O recorte leva `rot`, `opacidade` e `espelho` (só quando fogem do padrão) e não leva mais o nome do arquivo.
+pub const VERSAO: u32 = 30;
+/// quem não diz o sistema joga este
+const SISTEMA_PADRAO: &str = "tormenta20";
 /// molduras de token que o app sabe desenhar (`lib/regras/molduras.ts`)
 const MOLDURAS: [&str; 8] = ["ouro", "prata", "ferro", "madeira", "runas", "espinhos", "folhas", "pedra"];
 const MAX_HISTORIA_RESUMO: usize = 2000;
 mod combate;
+mod livros;
 mod magia;
 mod fx;
 mod partilha;
@@ -104,6 +110,8 @@ pub enum Destino {
   Mestre,
   /// só o mestre e um jogador específico (`para`): sussurro do mestre
   Jogador,
+  /// só quem enviou (rolagem "Secreta"): nem o mestre recebe
+  Secreto,
 }
 
 impl Destino {
@@ -112,6 +120,7 @@ impl Destino {
       Destino::Todos => "todos",
       Destino::Mestre => "mestre",
       Destino::Jogador => "jogador",
+      Destino::Secreto => "secreto",
     }
   }
 }
@@ -120,6 +129,9 @@ impl Destino {
 #[serde(rename_all = "camelCase")]
 pub struct Entrar {
   pub v: u32,
+  /// sistema de jogo de quem entra (ausente = Tormenta20); o do mestre vale para a mesa
+  #[serde(default)]
+  pub sistema: Option<String>,
   pub nome: String,
   #[serde(default)]
   pub codigo: String,
@@ -142,6 +154,9 @@ pub struct Entrar {
   /// só vale vindo do mestre: id do jogador -> resumo (SHA-256) do segredo, como o app dele guardou desta mesa
   #[serde(default)]
   pub identidades: Option<HashMap<String, String>>,
+  /// (v29) do mestre, os livros da mesa; do jogador, os que o app dele tem. Sem o Básico.
+  #[serde(default)]
+  pub livros: Option<Value>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -228,6 +243,13 @@ pub enum Entrada {
     ponto: Option<Value>,
     #[serde(default)]
     atacante_token: Option<String>,
+    /// Componentes e item (v27): o esotérico usado, o catalisador gasto e o item que gera a magia.
+    #[serde(default)]
+    esoterico: Option<String>,
+    #[serde(default)]
+    catalisador: Option<String>,
+    #[serde(default)]
+    item: Option<String>,
   },
   /// Mestre: dano para um jogador revisar.
   DanoJogador {
@@ -350,6 +372,10 @@ pub enum Entrada {
   FxConfig {
     jogadores: bool,
   },
+  /// (v29) Mestre: os livros da mesa mudaram (sem o Básico).
+  Livros {
+    livros: Value,
+  },
   /// Mestre: uma parte de um arquivo para os jogadores de `para` (ids). Ver `mesa/partilha.rs`.
   EnvioParte {
     id: String,
@@ -394,6 +420,8 @@ pub enum Recusa {
   Chave,
   Identidade,
   Bloqueado,
+  /// jogador com outro sistema de jogo aberto
+  Sistema,
 }
 
 impl Recusa {
@@ -404,6 +432,7 @@ impl Recusa {
       Recusa::Chave => "chave",
       Recusa::Identidade => "identidade",
       Recusa::Bloqueado => "bloqueado",
+      Recusa::Sistema => "sistema",
     }
   }
 }
@@ -438,10 +467,14 @@ struct Cliente {
   fx_recentes: Vec<u64>,
   /// resumo do segredo com que entrou
   segredo: Option<String>,
+  /// livros instalados no app dele
+  livros: Vec<livros::LivroRede>,
 }
 
 struct Registro {
   de_id: String,
+  /// quem enviou entrou como mestre: a "Secreta" dele não vai a um jogador que use o mesmo id
+  de_mestre: bool,
   destino: Destino,
   para: Option<String>,
   mensagem: Value,
@@ -546,6 +579,12 @@ pub struct Mesa {
   /// campanha aberta pelo mestre: (id, nome) e o nome do mestre; vão no `bemvindo`
   campanha: Option<(String, String)>,
   nome_mestre: String,
+  /// sistema de jogo da mesa: o do mestre
+  sistema: String,
+  /// livros além do Básico que a mesa usa (do mestre), o que eles somam e o que já foi avisado
+  livros: Vec<livros::LivroRede>,
+  acervo: Option<livros::Acervo>,
+  avisados: HashSet<(String, String)>,
   clientes: HashMap<ConnId, Cliente>,
   historico: VecDeque<Registro>,
   ini: Iniciativa,
@@ -852,7 +891,7 @@ fn filtrar_token(v: &Value) -> Option<Value> {
   }))
 }
 
-/// Um recorte (peça do "Separar camada") com só os campos conhecidos. `None` se não parecer um recorte ou se o mestre o escondeu.
+/// Um recorte (imagem ou peça do "Separar camada") com só os campos conhecidos. `None` se não parecer um recorte ou se o mestre o escondeu.
 fn filtrar_recorte(v: &Value) -> Option<Value> {
   let o = v.as_object()?;
   if o.get("tipo").and_then(Value::as_str) != Some("recorte") || o.get("oculto").and_then(Value::as_bool) == Some(true) {
@@ -867,10 +906,22 @@ fn filtrar_recorte(v: &Value) -> Option<Value> {
     let mime = i.get("mime").and_then(Value::as_str).filter(|m| mime_midia_ok(m)).unwrap_or("image/png");
     Some(json!({ "id": iid, "mime": mime }))
   })?;
-  Some(json!({
+  // o nome é o do arquivo e não aparece para o jogador: não sai
+  let mut r = json!({
     "tipo": "recorte", "id": id, "x": x, "y": y, "largura": largura, "altura": altura,
-    "nome": texto_curto(o, "nome", 60, ""), "grupo": texto_curto(o, "grupo", 40, ""), "imagem": imagem,
-  }))
+    "grupo": texto_curto(o, "grupo", 40, ""), "imagem": imagem,
+  });
+  let numero_de = |k: &str| o.get(k).and_then(Value::as_f64).filter(|n| n.is_finite());
+  if let Some(g) = numero_de("rot").map(|n| n.round().rem_euclid(360.0)).filter(|n| *n != 0.0) {
+    r["rot"] = json!(g);
+  }
+  if let Some(a) = numero_de("opacidade").map(|n| n.clamp(0.1, 1.0)).filter(|n| *n < 1.0) {
+    r["opacidade"] = json!(a);
+  }
+  if o.get("espelho").and_then(Value::as_bool) == Some(true) {
+    r["espelho"] = json!(true);
+  }
+  Some(r)
 }
 
 /// O que UM jogador vê da página: sem `dono` e `visBarras` (o servidor decide); as barras só para quem pode vê-las;
@@ -1160,6 +1211,10 @@ impl Mesa {
       chave,
       campanha: None,
       nome_mestre: String::new(),
+      sistema: SISTEMA_PADRAO.to_string(),
+      livros: Vec::new(),
+      acervo: None,
+      avisados: HashSet::new(),
       clientes: HashMap::new(),
       historico: VecDeque::new(),
       ini: Iniciativa::default(),
@@ -1246,6 +1301,11 @@ impl Mesa {
       let id = self.ordem_imagens.remove(p);
       self.imagens.remove(&id);
     }
+  }
+
+  /// sistema de jogo da mesa (o do mestre)
+  pub fn sistema(&self) -> &str {
+    &self.sistema
   }
 
   pub fn codigo(&self) -> &str {
@@ -1336,6 +1396,7 @@ impl Mesa {
     self.proximo_msg += 1;
     let r = Registro {
       de_id: String::new(),
+      de_mestre: false,
       destino: Destino::Todos,
       para: None,
       mensagem: json!({ "id": format!("s{agora}-{}", self.proximo_msg), "quando": agora, "autor": "", "tipo": "sistema", "texto": texto }),
@@ -1351,7 +1412,10 @@ impl Mesa {
     self
       .historico
       .iter()
-      .filter(|r| r.destino == Destino::Todos || papel == Papel::Mestre || r.de_id == id || (r.destino == Destino::Jogador && r.para.as_deref() == Some(id)))
+      .filter(|r| match r.destino {
+        Destino::Secreto => r.de_id == id && r.de_mestre == (papel == Papel::Mestre),
+        d => d == Destino::Todos || papel == Papel::Mestre || r.de_id == id || (d == Destino::Jogador && r.para.as_deref() == Some(id)),
+      })
       .map(|r| Self::envelope(r, papel))
       .collect()
   }
@@ -1369,6 +1433,10 @@ impl Mesa {
     }
     if !id_valido(&e.cliente_id) {
       return Err(Recusa::Identidade);
+    }
+    let sistema = e.sistema.as_deref().filter(|s| id_valido(s)).unwrap_or(SISTEMA_PADRAO).to_string();
+    if e.papel == Papel::Jogador && sistema != self.sistema {
+      return Err(Recusa::Sistema);
     }
     // o id aparece na presença: a mesa liga cada id ao segredo de quem entrou primeiro com ele, e outro computador não entra
     // (o mestre entra pela chave e pode esquecer a ligação)
@@ -1398,7 +1466,11 @@ impl Mesa {
     let nome = limpar_nome(&e.nome);
     let avatar = e.avatar.filter(|r| r.len() <= MAX_AVATAR && r.starts_with("data:image/"));
     if e.papel == Papel::Mestre {
+      self.sistema = sistema;
       self.nome_mestre = nome.clone();
+      if self.definir_livros(livros::filtrar_livros(e.livros.as_ref())) {
+        saidas.push(Saida::Enviar(Alvo::Jogadores, json!({ "tipo": "livros", "lista": self.livros })));
+      }
       self.campanha = e.campanha.as_ref().and_then(|c| {
         let id = c.get("id").and_then(Value::as_str).filter(|s| id_valido(s))?;
         let n = c.get("nome").and_then(Value::as_str).map(limpar_nome).unwrap_or_default();
@@ -1411,7 +1483,7 @@ impl Mesa {
     let reentrada = self.ini.entradas.iter().any(|x| x.dono.as_deref() == Some(e.cliente_id.as_str()));
     self.clientes.insert(
       conn,
-      Cliente { id: e.cliente_id.clone(), nome: nome.clone(), papel: e.papel, resumo, ficha, retrato, avatar, ultimo_ping: 0, fx_recentes: Vec::new(), segredo: segredo.clone() },
+      Cliente { id: e.cliente_id.clone(), nome: nome.clone(), papel: e.papel, resumo, ficha, retrato, avatar, ultimo_ping: 0, fx_recentes: Vec::new(), segredo: segredo.clone(), livros: livros::filtrar_livros(e.livros.as_ref()) },
     );
 
     self.lembrar_moldura(conn);
@@ -1422,6 +1494,9 @@ impl Mesa {
       "fx": self.fx_para(e.papel),
       "fxJogadores": self.fx_jogadores,
     });
+    if !self.livros.is_empty() {
+      estado["livros"] = json!(self.livros);
+    }
     // quem entra no meio da sessão já recebe a página atual dos jogadores (só o público dela)
     if e.papel == Papel::Jogador {
       estado["mapa"] = self.mapa.as_ref().map(|m| self.visao_de(m, &e.cliente_id)).unwrap_or(Value::Null);
@@ -1463,6 +1538,11 @@ impl Mesa {
       let txt = if e.papel == Papel::Mestre { format!("{nome} abriu a mesa.") } else { format!("{nome} entrou na mesa.") };
       saidas.push(self.aviso(txt, agora));
     }
+    // quem não tem um livro da mesa (quando o mestre volta com outros livros, todos são conferidos de novo)
+    let conferir: Vec<ConnId> = if e.papel == Papel::Jogador { vec![conn] } else { self.clientes.keys().copied().collect() };
+    for c in conferir {
+      saidas.extend(self.avisar_livros(c, agora));
+    }
     Ok(saidas)
   }
 
@@ -1494,6 +1574,8 @@ impl Mesa {
         if !ok {
           return responder(erro("mensagem_invalida"));
         }
+        // "Secreta" vale pelo que a mensagem diz: com outro destino também ninguém além de quem enviou a recebe
+        let destino = if mensagem.get("visibilidade").and_then(Value::as_str) == Some("secreto") { Destino::Secreto } else { destino };
         // sussurro a um jogador: só o mestre pode, e o jogador precisa estar conectado
         let alvo_conn = if destino == Destino::Jogador {
           if papel != Papel::Mestre {
@@ -1509,11 +1591,12 @@ impl Mesa {
         };
         let para = if destino == Destino::Jogador { para } else { None };
         let de_id = self.clientes[&conn].id.clone();
-        let r = Registro { de_id, destino, para, mensagem, revelar: false };
+        let r = Registro { de_id, de_mestre: papel == Papel::Mestre, destino, para, mensagem, revelar: false };
         let env = Self::envelope(&r, papel);
         self.guardar(r);
         match destino {
           Destino::Todos => vec![Saida::Enviar(Alvo::Todos, env)],
+          Destino::Secreto => vec![Saida::Enviar(Alvo::Conn(conn), env)],
           Destino::Jogador => vec![Saida::Enviar(Alvo::Mestres, env.clone()), Saida::Enviar(Alvo::Conn(alvo_conn.unwrap()), env)],
           Destino::Mestre => {
             let mut v = vec![Saida::Enviar(Alvo::Mestres, env.clone())];
@@ -1598,7 +1681,9 @@ impl Mesa {
         vec![Saida::Enviar(Alvo::Conn(alvo), json!({ "tipo": "homebrewDecisao", "decisoes": decisoes }))]
       }
       Entrada::Ataque { id, pagina, alvo, atacante_token, ataque } => self.ataque(conn, papel, id, pagina, alvo, atacante_token, ataque),
-      Entrada::Magia { id, pagina, magia, escolhas, alvos, ponto, atacante_token } => self.magia(conn, papel, id, pagina, magia, escolhas, alvos, ponto, atacante_token),
+      Entrada::Magia { id, pagina, magia, escolhas, alvos, ponto, atacante_token, esoterico, catalisador, item } => {
+        self.magia(conn, papel, id, pagina, magia, escolhas, alvos, ponto, atacante_token, magia::Componentes { esoterico, catalisador, item })
+      }
       Entrada::DanoJogador { jogador_id, dano } => self.dano_jogador(conn, papel, &jogador_id, &dano),
       Entrada::DanoDesfazer { jogador_id, id } => self.dano_desfazer(conn, papel, &jogador_id, &id),
       Entrada::DanoResposta { id, valor, ajustado, desfeito, condicoes } => self.dano_resposta(conn, papel, &id, valor, ajustado, desfeito, condicoes),
@@ -1609,6 +1694,7 @@ impl Mesa {
       Entrada::Mapa { pagina } => self.definir_mapa(conn, papel, pagina),
       Entrada::ImagemParte { id, mime, n, total, dados } => self.receber_parte(conn, papel, id, mime, n, total, dados),
       Entrada::PedirImagem { id } => self.pedir_imagem(conn, papel, &id),
+      Entrada::Livros { livros } => self.trocar_livros(conn, papel, &livros, _agora),
       Entrada::MoverTokens { pagina, movimentos } => self.mover_tokens(conn, papel, &pagina, movimentos),
       Entrada::ColocarToken { pagina, x, y, celulas, categoria } => self.colocar_token(conn, papel, &pagina, x, y, celulas, categoria),
       Entrada::AlternarPorta { pagina, id } => self.alternar_porta(conn, papel, &pagina, &id),
@@ -2290,7 +2376,7 @@ mod testes {
         ficha: Some(json!({ "nome": nome })),
         avatar: None,
         campanha: None,
-        segredo: None, identidades: None,
+        segredo: None, identidades: None, sistema: None, livros: None,
       },
       1000,
     )
@@ -2298,7 +2384,7 @@ mod testes {
   pub(super) fn entrar_mestre(m: &mut Mesa, conn: ConnId) -> Result<Vec<Saida>, Recusa> {
     m.entrar(
       conn,
-      Entrar { v: VERSAO, nome: "Mestre".into(), codigo: String::new(), papel: Papel::Mestre, cliente_id: "mestre1".into(), chave: Some("segredo".into()), resumo: None, retrato: None, ficha: None, avatar: None, campanha: None, segredo: None, identidades: None },
+      Entrar { v: VERSAO, nome: "Mestre".into(), codigo: String::new(), papel: Papel::Mestre, cliente_id: "mestre1".into(), chave: Some("segredo".into()), resumo: None, retrato: None, ficha: None, avatar: None, campanha: None, segredo: None, identidades: None, sistema: None, livros: None },
       1000,
     )
   }
@@ -2324,20 +2410,47 @@ mod testes {
   fn codigo_certo_entra_e_errado_e_recusado() {
     let mut m = mesa();
     assert!(entrar_jogador(&mut m, 1, "a", "Ana").is_ok());
-    let mut e = Entrar { v: VERSAO, nome: "B".into(), codigo: "000000".into(), papel: Papel::Jogador, cliente_id: "b".into(), chave: None, resumo: None, retrato: None, ficha: None, avatar: None, campanha: None, segredo: None, identidades: None };
+    let mut e = Entrar { v: VERSAO, nome: "B".into(), codigo: "000000".into(), papel: Papel::Jogador, cliente_id: "b".into(), chave: None, resumo: None, retrato: None, ficha: None, avatar: None, campanha: None, segredo: None, identidades: None, sistema: None, livros: None };
     assert_eq!(m.entrar(2, e_clone(&e), 1).unwrap_err(), Recusa::Codigo);
     e.codigo = String::new();
     assert_eq!(m.entrar(2, e, 1).unwrap_err(), Recusa::Codigo);
     assert_eq!(m.destinatarios(&Alvo::Todos), vec![1]);
   }
   fn e_clone(e: &Entrar) -> Entrar {
-    Entrar { v: e.v, nome: e.nome.clone(), codigo: e.codigo.clone(), papel: e.papel, cliente_id: e.cliente_id.clone(), chave: e.chave.clone(), resumo: None, retrato: None, ficha: None, avatar: None, campanha: None, segredo: None, identidades: None }
+    Entrar { v: e.v, nome: e.nome.clone(), codigo: e.codigo.clone(), papel: e.papel, cliente_id: e.cliente_id.clone(), chave: e.chave.clone(), resumo: None, retrato: None, ficha: None, avatar: None, campanha: None, segredo: None, identidades: None, sistema: None, livros: None }
+  }
+
+  #[test]
+  fn jogador_de_outro_sistema_e_recusado() {
+    let entrar = |papel: &str, id: &str, sistema: Option<&str>| {
+      let mut j = serde_json::json!({ "v": VERSAO, "nome": id, "clienteId": id, "papel": papel, "codigo": "123456", "chave": "segredo" });
+      if let Some(s) = sistema {
+        j["sistema"] = serde_json::json!(s);
+      }
+      serde_json::from_value::<Entrar>(j).unwrap()
+    };
+    // mesa de Tormenta20: quem não diz o sistema (ou diz lixo) é de Tormenta20
+    let mut m = mesa();
+    assert!(m.entrar(1, entrar("mestre", "m", None), 1).is_ok());
+    assert!(m.entrar(2, entrar("jogador", "a", None), 1).is_ok());
+    assert!(m.entrar(3, entrar("jogador", "b", Some("tormenta20")), 1).is_ok());
+    assert_eq!(m.entrar(4, entrar("jogador", "c", Some("outro")), 1).unwrap_err(), Recusa::Sistema);
+    // mesa de outro sistema: vale o do mestre
+    let mut m = mesa();
+    assert!(m.entrar(1, entrar("mestre", "m", Some("outro")), 1).is_ok());
+    assert_eq!(m.entrar(2, entrar("jogador", "a", None), 1).unwrap_err(), Recusa::Sistema);
+    assert_eq!(m.entrar(2, entrar("jogador", "a", Some("tormenta20")), 1).unwrap_err(), Recusa::Sistema);
+    assert!(m.entrar(2, entrar("jogador", "a", Some("outro")), 1).is_ok());
+    // o código continua conferido antes: quem erra o código não fica sabendo do sistema
+    let mut e = entrar("jogador", "z", None);
+    e.codigo = "000000".into();
+    assert_eq!(m.entrar(5, e, 1).unwrap_err(), Recusa::Codigo);
   }
 
   #[test]
   fn versao_e_identidade_invalidas() {
     let mut m = mesa();
-    let mut e = Entrar { v: 99, nome: "A".into(), codigo: "123456".into(), papel: Papel::Jogador, cliente_id: "a".into(), chave: None, resumo: None, retrato: None, ficha: None, avatar: None, campanha: None, segredo: None, identidades: None };
+    let mut e = Entrar { v: 99, nome: "A".into(), codigo: "123456".into(), papel: Papel::Jogador, cliente_id: "a".into(), chave: None, resumo: None, retrato: None, ficha: None, avatar: None, campanha: None, segredo: None, identidades: None, sistema: None, livros: None };
     assert_eq!(m.entrar(1, e_clone(&e), 1).unwrap_err(), Recusa::Versao);
     e.v = VERSAO;
     e.cliente_id = "a b!".into();
@@ -2347,7 +2460,7 @@ mod testes {
   #[test]
   fn mestre_precisa_da_chave_e_nao_do_codigo() {
     let mut m = mesa();
-    let mut e = Entrar { v: VERSAO, nome: "M".into(), codigo: "123456".into(), papel: Papel::Mestre, cliente_id: "m".into(), chave: Some("errada".into()), resumo: None, retrato: None, ficha: None, avatar: None, campanha: None, segredo: None, identidades: None };
+    let mut e = Entrar { v: VERSAO, nome: "M".into(), codigo: "123456".into(), papel: Papel::Mestre, cliente_id: "m".into(), chave: Some("errada".into()), resumo: None, retrato: None, ficha: None, avatar: None, campanha: None, segredo: None, identidades: None, sistema: None, livros: None };
     assert_eq!(m.entrar(1, e_clone(&e), 1).unwrap_err(), Recusa::Chave);
     e.chave = None;
     assert_eq!(m.entrar(1, e_clone(&e), 1).unwrap_err(), Recusa::Chave);
@@ -2400,7 +2513,7 @@ mod testes {
     };
     assert!(!ve(&mut m, 4, "b"));
     assert!(ve(&mut m, 5, "a"));
-    let s = m.entrar(6, Entrar { v: VERSAO, nome: "M".into(), codigo: String::new(), papel: Papel::Mestre, cliente_id: "mestre2".into(), chave: Some("segredo".into()), resumo: None, retrato: None, ficha: None, avatar: None, campanha: None, segredo: None, identidades: None }, 1).unwrap();
+    let s = m.entrar(6, Entrar { v: VERSAO, nome: "M".into(), codigo: String::new(), papel: Papel::Mestre, cliente_id: "mestre2".into(), chave: Some("segredo".into()), resumo: None, retrato: None, ficha: None, avatar: None, campanha: None, segredo: None, identidades: None, sistema: None, livros: None }, 1).unwrap();
     assert!(envios(&s, "bemvindo")[0].1["estado"]["chat"].as_array().unwrap().iter().any(|c| c["mensagem"]["id"] == "p1"));
   }
 
@@ -2438,6 +2551,33 @@ mod testes {
     assert_eq!(envios(&s, "erro")[0].1["motivo"], "jogador_ausente");
     let s = m.tratar(1, ent(json!({ "tipo": "mensagem", "destino": "jogador", "mensagem": msg("w4", "x") })), 5);
     assert_eq!(envios(&s, "erro")[0].1["motivo"], "jogador_ausente");
+  }
+
+  #[test]
+  fn secreta_so_chega_a_quem_enviou_e_so_volta_no_historico_dela() {
+    let mut m = mesa();
+    entrar_mestre(&mut m, 1).unwrap();
+    entrar_jogador(&mut m, 2, "a", "Ana").unwrap();
+    entrar_jogador(&mut m, 3, "b", "Bia").unwrap();
+    let secreta = |id: &str| json!({ "id": id, "autor": "x", "tipo": "rolagem", "visibilidade": "secreto", "quando": 1 });
+    let alvos = |s: &[Saida]| -> Vec<Alvo> { envios(s, "mensagem").into_iter().map(|x| x.0).collect() };
+    // jogadora: com o destino certo, e também quando o app manda "todos" ou "mestre"
+    for (id, destino) in [("s1", "secreto"), ("s2", "todos"), ("s3", "mestre")] {
+      let s = m.tratar(2, ent(json!({ "tipo": "mensagem", "destino": destino, "mensagem": secreta(id) })), 5);
+      assert_eq!(alvos(&s), vec![Alvo::Conn(2)], "{destino}");
+      assert_eq!(envios(&s, "mensagem")[0].1["destino"], "secreto");
+    }
+    // mestre: idem
+    let s = m.tratar(1, ent(json!({ "tipo": "mensagem", "destino": "secreto", "mensagem": secreta("s4") })), 5);
+    assert_eq!(alvos(&s), vec![Alvo::Conn(1)]);
+    let ids = |s: &[Saida]| -> Vec<String> {
+      envios(s, "bemvindo")[0].1["estado"]["chat"].as_array().unwrap().iter().filter_map(|c| c["mensagem"]["id"].as_str()).filter(|i| i.starts_with('s') && i.len() == 2).map(String::from).collect()
+    };
+    assert_eq!(ids(&entrar_jogador(&mut m, 4, "b", "Bia").unwrap()), Vec::<String>::new());
+    assert_eq!(ids(&entrar_jogador(&mut m, 5, "a", "Ana").unwrap()), vec!["s1", "s2", "s3"]);
+    assert_eq!(ids(&entrar_mestre(&mut m, 6).unwrap()), vec!["s4"]);
+    // um jogador que se apresente com o id do mestre não herda as secretas dele
+    assert_eq!(ids(&entrar_jogador(&mut m, 7, "mestre", "Impostor").unwrap()), Vec::<String>::new());
   }
 
   #[test]
@@ -2514,16 +2654,24 @@ mod testes {
     let mut m = mesa();
     entrar_mestre(&mut m, 1).unwrap();
     entrar_jogador(&mut m, 2, "a", "Ana").unwrap();
-    let s = m.tratar(2, ent(json!({ "tipo": "ficha", "ficha": { "nome": "Zed", "x": 1 }, "resumo": { "personagem": "Zed", "pv": 5 } })), 5);
+    let ficha = json!({
+      "nome": "Zed",
+      "divindadeId": "deus-menor-de-mentira",
+      "distincoes": ["sentinela-de-mentira"],
+      "complicacao": { "ativa": true, "id": "distracao-de-mentira", "poder": "guarda-de-mentira-geral" },
+      "deLivros": { "distincoes:sentinela-de-mentira": { "livro": "livro-de-mentira", "livroNome": "Livro de Mentira", "nome": "Sentinela de Mentira" } }
+    });
+    let s = m.tratar(2, ent(json!({ "tipo": "ficha", "ficha": ficha, "resumo": { "personagem": "Zed", "pv": 5 } })), 5);
+    assert_eq!(envios(&s, "fichaJogador")[0].1["ficha"], ficha);
     assert_eq!(envios(&s, "fichaJogador")[0].0, Alvo::Mestres);
     let p = envios(&s, "presenca");
     assert_eq!(p[0].0, Alvo::Todos);
-    assert!(!p[0].1.to_string().contains("\"x\":1"), "a ficha inteira não vai na presença");
+    assert!(!p[0].1.to_string().contains("sentinela-de-mentira"), "a ficha inteira não vai na presença");
     assert!(p[0].1.to_string().contains("Zed"));
     // mestre que entra depois recebe as fichas
     let mut m2 = m;
-    let s = m2.entrar(9, Entrar { v: VERSAO, nome: "M".into(), codigo: String::new(), papel: Papel::Mestre, cliente_id: "m9".into(), chave: Some("segredo".into()), resumo: None, retrato: None, ficha: None, avatar: None, campanha: None, segredo: None, identidades: None }, 1).unwrap();
-    assert_eq!(envios(&s, "bemvindo")[0].1["estado"]["fichas"]["a"]["nome"], "Zed");
+    let s = m2.entrar(9, Entrar { v: VERSAO, nome: "M".into(), codigo: String::new(), papel: Papel::Mestre, cliente_id: "m9".into(), chave: Some("segredo".into()), resumo: None, retrato: None, ficha: None, avatar: None, campanha: None, segredo: None, identidades: None, sistema: None, livros: None }, 1).unwrap();
+    assert_eq!(envios(&s, "bemvindo")[0].1["estado"]["fichas"]["a"], ficha);
     // jogador novo não recebe fichas
     let s = entrar_jogador(&mut m2, 10, "c", "Cid").unwrap();
     assert!(envios(&s, "bemvindo")[0].1["estado"].get("fichas").is_none());
@@ -2533,7 +2681,7 @@ mod testes {
   fn anotacoes_nao_passam_nem_ao_mestre_na_entrada_na_atualizacao_ou_na_reconexao() {
     let mut m = mesa();
     entrar_mestre(&mut m, 1).unwrap();
-    let ana = |ficha| Entrar { v: VERSAO, nome: "Ana".into(), codigo: "123456".into(), papel: Papel::Jogador, cliente_id: "a".into(), chave: None, resumo: None, retrato: None, ficha, avatar: None, campanha: None, segredo: None, identidades: None };
+    let ana = |ficha| Entrar { v: VERSAO, nome: "Ana".into(), codigo: "123456".into(), papel: Papel::Jogador, cliente_id: "a".into(), chave: None, resumo: None, retrato: None, ficha, avatar: None, campanha: None, segredo: None, identidades: None, sistema: None, livros: None };
     let tudo = |s: &[Saida]| format!("{:?}", s.iter().map(|x| match x { Saida::Enviar(_, v) => v.to_string(), _ => String::new() }).collect::<Vec<_>>());
     // entrada
     let s = m.entrar(2, ana(Some(json!({ "nome": "Zed", "historia": "longa", "anotacoes": "SEGREDO" }))), 1).unwrap();
@@ -2563,7 +2711,7 @@ mod testes {
     assert!(txt.contains(&"r".repeat(2000)) && !txt.contains(&"r".repeat(2001)));
     assert!(envios(&s, "fichaJogador").iter().all(|(a, _)| *a == Alvo::Mestres));
     // moldura desconhecida e campos a mais caem, também na entrada
-    let s = m.entrar(4, Entrar { v: VERSAO, nome: "Cid".into(), codigo: "123456".into(), papel: Papel::Jogador, cliente_id: "c".into(), chave: None, resumo: Some(json!({ "personagem": "K", "historia": "SEGREDO", "moldura": "../x" })), retrato: None, ficha: None, avatar: None, campanha: None, segredo: None, identidades: None }, 6).unwrap();
+    let s = m.entrar(4, Entrar { v: VERSAO, nome: "Cid".into(), codigo: "123456".into(), papel: Papel::Jogador, cliente_id: "c".into(), chave: None, resumo: Some(json!({ "personagem": "K", "historia": "SEGREDO", "moldura": "../x" })), retrato: None, ficha: None, avatar: None, campanha: None, segredo: None, identidades: None, sistema: None, livros: None }, 6).unwrap();
     let txt = envios(&s, "presenca")[0].1.to_string();
     assert!(!txt.contains("SEGREDO") && !txt.contains("../x"));
   }
@@ -3017,12 +3165,36 @@ mod testes {
   }
 
   #[test]
+  fn imagem_leva_giro_opacidade_e_espelho_dentro_dos_limites() {
+    let base = |extra: Value| {
+      let mut v = json!({ "tipo": "recorte", "id": "i1", "x": 1, "y": 2, "largura": 40, "altura": 30, "nome": "chefe secreto", "encaixar": true, "imagem": { "id": "img1", "mime": "video/webm", "arquivo": "C:/a.webm" } });
+      v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+      filtrar_recorte(&v).unwrap()
+    };
+    // sem os campos (peça antiga): sai como antes, sem eles
+    let simples = base(json!({}));
+    for k in ["rot", "opacidade", "espelho", "nome", "encaixar", "arquivo", "travado"] {
+      assert!(!simples.to_string().contains(k), "não devia ir: {k}");
+    }
+    assert_eq!(simples["imagem"], json!({ "id": "img1", "mime": "video/webm" }));
+    let v = base(json!({ "rot": -90, "opacidade": 0.5, "espelho": true }));
+    assert_eq!((v["rot"].as_f64(), v["opacidade"].as_f64(), v["espelho"].as_bool()), (Some(270.0), Some(0.5), Some(true)));
+    // absurdos: presos aos limites ou descartados
+    let v = base(json!({ "rot": 1e300, "opacidade": -5, "espelho": "sim" }));
+    assert!(v["rot"].as_f64().is_none_or(|g| (0.0..360.0).contains(&g)));
+    assert_eq!(v["opacidade"].as_f64(), Some(0.1));
+    assert!(v.get("espelho").is_none());
+    let v = base(json!({ "rot": "90", "opacidade": 99 }));
+    assert!(v.get("rot").is_none() && v.get("opacidade").is_none());
+  }
+
+  #[test]
   fn token_so_leva_os_campos_conhecidos_e_a_camada_do_mestre_nao_sai() {
     let mut m = mesa();
     entrar_mestre(&mut m, 1).unwrap();
     entrar_jogador(&mut m, 2, "a", "Ana").unwrap();
     let oculto = token("oculto", 5.0, 5.0, None, "mestre");
-    let s = mapa_com(&mut m, pagina_com(vec![token("t1", 50.0, 50.0, Some("a"), "todos")], vec![oculto], vec![json!({ "id": "recorte", "x": 1, "y": 1, "tipo": "recorte", "largura": 40, "altura": 30, "nome": "Ponte", "grupo": "Ponte", "imagem": { "id": "img1", "mime": "image/png", "arquivo": "C:/segredo.png" }, "travado": true, "notaDoMestre": "x" }), json!({ "id": "escondido", "x": 1, "y": 1, "tipo": "recorte", "largura": 4, "altura": 4, "oculto": true, "imagem": { "id": "img2", "mime": "image/png" } }), json!({ "id": "estranho", "x": 1, "y": 1, "tipo": "coisa" })]));
+    let s = mapa_com(&mut m, pagina_com(vec![token("t1", 50.0, 50.0, Some("a"), "todos")], vec![oculto, json!({ "id": "domestre", "x": 1, "y": 1, "tipo": "recorte", "largura": 4, "altura": 4, "nome": "planta secreta", "imagem": { "id": "img3", "mime": "image/png" } })], vec![json!({ "id": "recorte", "x": 1, "y": 1, "tipo": "recorte", "largura": 40, "altura": 30, "nome": "Ponte", "grupo": "Ponte", "imagem": { "id": "img1", "mime": "image/png", "arquivo": "C:/segredo.png" }, "travado": true, "notaDoMestre": "x" }), json!({ "id": "escondido", "x": 1, "y": 1, "tipo": "recorte", "largura": 4, "altura": 4, "oculto": true, "imagem": { "id": "img2", "mime": "image/png" } }), json!({ "id": "estranho", "x": 1, "y": 1, "tipo": "coisa" })]));
     let txt = envios(&s, "mapa")[0].1.to_string();
     for proibido in ["ameaca-secreta", "ligacao", "segredo do mestre", "notaDoMestre", "arquivoImagem", "oculto", "dono", "visBarras", "\"mestre\""] {
       assert!(!txt.contains(proibido), "vazou {proibido}: {txt}");
@@ -3031,6 +3203,7 @@ mod testes {
     assert!(txt.contains("recorte") && txt.contains("Ponte") && txt.contains("img1"), "recortes da frente passam");
     assert!(!txt.contains("escondido") && !txt.contains("img2"), "peça escondida não sai");
     assert!(!txt.contains("estranho"), "objeto desconhecido não sai");
+    assert!(!txt.contains("img3") && !txt.contains("planta secreta"), "imagem da camada do mestre não sai, nem o nome");
     // coordenada ou id inválidos: o token é descartado
     let mut ruim = token("ruim", 1.0, 1.0, None, "todos");
     ruim["x"] = json!("longe");
@@ -3063,17 +3236,17 @@ mod testes {
   #[test]
   fn perfil_entra_com_avatar_e_recebe_a_campanha_no_bemvindo() {
     let mut m = mesa();
-    let mut e = Entrar { v: VERSAO, nome: "Mestre Zé".into(), codigo: String::new(), papel: Papel::Mestre, cliente_id: "mestre1".into(), chave: Some("segredo".into()), resumo: None, retrato: None, ficha: None, avatar: None, campanha: Some(json!({ "id": "camp-1", "nome": "Reino" })), segredo: None, identidades: None };
+    let mut e = Entrar { v: VERSAO, nome: "Mestre Zé".into(), codigo: String::new(), papel: Papel::Mestre, cliente_id: "mestre1".into(), chave: Some("segredo".into()), resumo: None, retrato: None, ficha: None, avatar: None, campanha: Some(json!({ "id": "camp-1", "nome": "Reino" })), segredo: None, identidades: None, sistema: None, livros: None };
     let s = m.entrar(1, Entrar { campanha: e.campanha.take(), ..e }, 1).unwrap();
     let b = &envios(&s, "bemvindo")[0].1;
     assert_eq!(b["campanha"], json!({ "id": "camp-1", "nome": "Reino", "mestre": "Mestre Zé" }));
-    let s = m.entrar(2, Entrar { v: VERSAO, nome: "Ana".into(), codigo: "123456".into(), papel: Papel::Jogador, cliente_id: "perfil-ana".into(), chave: None, resumo: None, retrato: None, ficha: None, avatar: Some("data:image/png;base64,AAA".into()), campanha: Some(json!({ "id": "falsa", "nome": "x" })), segredo: None, identidades: None }, 2).unwrap();
+    let s = m.entrar(2, Entrar { v: VERSAO, nome: "Ana".into(), codigo: "123456".into(), papel: Papel::Jogador, cliente_id: "perfil-ana".into(), chave: None, resumo: None, retrato: None, ficha: None, avatar: Some("data:image/png;base64,AAA".into()), campanha: Some(json!({ "id": "falsa", "nome": "x" })), segredo: None, identidades: None, sistema: None, livros: None }, 2).unwrap();
     let b = &envios(&s, "bemvindo")[0].1;
     assert_eq!(b["campanha"]["id"], "camp-1", "jogador não troca a campanha");
     let pres = &b["estado"]["presenca"];
     assert!(pres.as_array().unwrap().iter().any(|j| j["id"] == "perfil-ana" && j["avatar"] == "data:image/png;base64,AAA"));
     // avatar que não é imagem é descartado
-    let s = m.entrar(3, Entrar { v: VERSAO, nome: "Bia".into(), codigo: "123456".into(), papel: Papel::Jogador, cliente_id: "perfil-bia".into(), chave: None, resumo: None, retrato: None, ficha: None, avatar: Some("javascript:alert(1)".into()), campanha: None, segredo: None, identidades: None }, 3).unwrap();
+    let s = m.entrar(3, Entrar { v: VERSAO, nome: "Bia".into(), codigo: "123456".into(), papel: Papel::Jogador, cliente_id: "perfil-bia".into(), chave: None, resumo: None, retrato: None, ficha: None, avatar: Some("javascript:alert(1)".into()), campanha: None, segredo: None, identidades: None, sistema: None, livros: None }, 3).unwrap();
     let pres = &envios(&s, "bemvindo")[0].1["estado"]["presenca"];
     assert!(pres.as_array().unwrap().iter().any(|j| j["id"] == "perfil-bia" && j["avatar"].is_null()));
   }

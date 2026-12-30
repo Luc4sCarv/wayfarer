@@ -20,6 +20,7 @@
   import VisorPdf from './VisorPdf.svelte';
 
   import { carregarDiarios, salvarDiarios, seguirImagem } from '../diario/modelo';
+  import { seguirImagemNosMundos } from '../mundo/galeria';
   import { seguirArquivoNasMesas } from '../mesa/envios';
 
   let { campanhas = [], avatar = '', onrefs }: {
@@ -134,6 +135,7 @@
     seguirArquivoNasMesas(de, para);
     const dj = seguirImagem(carregarDiarios(), de, para);
     if (dj.mudou) salvarDiarios(dj.diarios);
+    void seguirImagemNosMundos(de, para).catch((e) => (aviso = `A imagem mudou, mas não deu para atualizar os mundos: ${e instanceof Error ? e.message : e}`));
     const r = atualizarReferencias(dono, de, para);
     dono = { campanhas: r.campanhas, avatar: r.avatar };
     if (r.mudou) mudouRefs = true;

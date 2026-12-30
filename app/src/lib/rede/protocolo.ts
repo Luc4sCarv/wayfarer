@@ -1,6 +1,8 @@
 // Protocolo da mesa em rede (JSON por WebSocket). TS puro: tipos, validação do que chega e endereço digitado pelo usuário.
 // O servidor (Rust, src-tauri/src/mesa.rs) é a referência: a versão e os nomes dos campos precisam bater.
+import { livrosDaRede, type LivroRede } from '../livros/rede';
 import { decisoesValidas, type Decisoes } from '../homebrew/aprovacao';
+import { SISTEMAS } from '../sistemas';
 import { identidadesDeJson } from './identidades';
 import type { Mensagem } from '../mesa/chat';
 import { cartaoDeJson } from '../mesa/cartaoAcao';
@@ -66,12 +68,18 @@ import { eventoFxValido, type EventoFx, type LancamentoFx } from '../mesa/fx';
  *     mestre recebe `magiaPedido` e quem pediu recebe `magiaAceita` (recusado, o `erro` leva `magia` com o id). O que volta usa as mensagens do ataque: `danoJogador` leva `magia` (no lugar de `ataque`),
  *     `danoResposta` leva `condicoes` e o `cartao` leva `magia` (alvos; o servidor tira os ocultos e o `segredo` de cada um).
  * 24: magias resolvidas à mão e das ameaças; encerrar leva `encerra` (a condição sai da lista de quem a sustenta; a 23 ignoraria).
+ * 25: `destino: 'secreto'` (só quem enviou recebe; o servidor também trata assim toda mensagem com `visibilidade: 'secreto'`) e
+ *     `rolagem.extra` no ataque (o dano extra, separado na revisão de quem levou).
+ * 27: componentes e itens na magia. `magia` leva `esoterico` (chave da peça), `catalisador` e `item` (poção, pergaminho,
+ *     acessório, alquímico; erro `item_indisponivel`), e o efeito que volta leva `gasta`, `recupera`, `naoMagica` e `testes`.
+ * 30: imagens no mapa. O objeto `recorte` leva `rot` (graus), `opacidade` (0,1 a 1) e `espelho`, só quando fogem do padrão,
+ *     e não leva mais o nome (é o do arquivo, que o jogador não vê).
  */
-export const VERSAO_PROTOCOLO = 24;
+export const VERSAO_PROTOCOLO = 30;
 export const PORTA_PADRAO = 47820;
 
 export type PapelRede = 'mestre' | 'jogador';
-export type DestinoMsg = 'todos' | 'mestre' | 'jogador';
+export type DestinoMsg = 'todos' | 'mestre' | 'jogador' | 'secreto';
 
 /** O que todos veem de cada personagem (a ficha inteira só vai ao mestre). */
 export interface ResumoFicha {
@@ -219,7 +227,8 @@ export interface AtaqueRecebido extends EnvioAtaque {
 
 // ---------- cliente -> servidor ----------
 export type ParaServidor =
-  | { tipo: 'entrar'; v: number; nome: string; codigo: string; papel: PapelRede; clienteId: string; chave?: string; resumo?: ResumoFicha; retrato?: string; ficha?: unknown; avatar?: string; campanha?: { id: string; nome: string }; segredo?: string; identidades?: Record<string, string> }
+  | { tipo: 'entrar'; v: number; sistema?: string; nome: string; codigo: string; papel: PapelRede; clienteId: string; chave?: string; resumo?: ResumoFicha; retrato?: string; ficha?: unknown; avatar?: string; campanha?: { id: string; nome: string }; segredo?: string; identidades?: Record<string, string>; livros?: LivroRede[] }
+  | { tipo: 'livros'; livros: LivroRede[] }
   | { tipo: 'mensagem'; mensagem: Mensagem; destino: DestinoMsg; para?: string }
   | { tipo: 'ficha'; ficha: unknown; resumo: ResumoFicha; retrato?: string }
   | ({ tipo: 'alterarPontos'; jogadorId: string } & PatchPontos)
@@ -271,6 +280,8 @@ export interface EstadoInicial {
   /** mestre: id do jogador -> resumo do segredo dele nesta mesa */
   identidades?: Record<string, string>;
   playlistListas?: ListaRede[];
+  /** livros além do Básico que a mesa usa (ausente = nenhum) */
+  livros?: LivroRede[];
 }
 export interface EnvelopeMensagem {
   mensagem: Mensagem;
@@ -281,7 +292,8 @@ export interface EnvelopeMensagem {
 }
 export type DoServidor =
   | { tipo: 'bemvindo'; v: number; id: string; papel: PapelRede; campanha?: CampanhaRede | null; estado: EstadoInicial }
-  | { tipo: 'recusado'; motivo: string }
+  | { tipo: 'recusado'; motivo: string; sistema?: string }
+  | { tipo: 'livros'; lista: LivroRede[] }
   | ({ tipo: 'mensagem' } & EnvelopeMensagem)
   | { tipo: 'presenca'; lista: JogadorOnline[] }
   | { tipo: 'fichaJogador'; jogadorId: string; ficha: unknown }
@@ -433,7 +445,7 @@ export function iniciativaValida(e: unknown): EstadoIniciativa {
   return { ativa: e.ativa === true && (entradas.length > 0 || oculta), ...(oculta ? { vezOculta: true } : {}), turno, rodada: ehNum(e.rodada) ? Math.max(0, Math.trunc(e.rodada)) : 0, pedindo: e.pedindo === true, entradas };
 }
 
-const destinoValido = (d: unknown): DestinoMsg => (d === 'mestre' || d === 'jogador' ? d : 'todos');
+const destinoValido = (d: unknown): DestinoMsg => (d === 'mestre' || d === 'jogador' || d === 'secreto' ? d : 'todos');
 
 function envelopes(l: unknown): EnvelopeMensagem[] {
   if (!Array.isArray(l)) return [];
@@ -462,15 +474,17 @@ export function lerDoServidor(txt: unknown): DoServidor | null {
         id: v.id,
         papel: v.papel === 'mestre' ? 'mestre' : 'jogador',
         campanha: campanhaValida(v.campanha),
-        estado: { chat: envelopes(e.chat), presenca: jogadoresValidos(e.presenca), iniciativa: iniciativaValida(e.iniciativa), mapa: paginaPublicaDeJson(e.mapa), audio: audioValido(e.audio), fx: eventosFx(e.fx), fxJogadores: e.fxJogadores !== false, envios: enviosValidos(e.envios), playlistPode: e.playlistPode === true, playlistListas: listasValidas(e.playlistListas), ...(ehObjeto(e.identidades) ? { identidades: identidadesDeJson(e.identidades) } : {}), ...(ehObjeto(e.fichas) ? { fichas: e.fichas } : {}) },
+        estado: { chat: envelopes(e.chat), presenca: jogadoresValidos(e.presenca), iniciativa: iniciativaValida(e.iniciativa), mapa: paginaPublicaDeJson(e.mapa), audio: audioValido(e.audio), fx: eventosFx(e.fx), fxJogadores: e.fxJogadores !== false, envios: enviosValidos(e.envios), playlistPode: e.playlistPode === true, playlistListas: listasValidas(e.playlistListas), ...(ehObjeto(e.identidades) ? { identidades: identidadesDeJson(e.identidades) } : {}), ...(ehObjeto(e.fichas) ? { fichas: e.fichas } : {}), ...(Array.isArray(e.livros) ? { livros: livrosDaRede(e.livros) } : {}) },
       };
     }
     case 'recusado':
-      return { tipo: 'recusado', motivo: typeof v.motivo === 'string' ? v.motivo : 'desconhecido' };
+      return { tipo: 'recusado', motivo: typeof v.motivo === 'string' ? v.motivo : 'desconhecido', ...(typeof v.sistema === 'string' && v.sistema.length <= 40 ? { sistema: v.sistema } : {}) };
     case 'mensagem':
       return mensagemValida(v.mensagem) ? { tipo: 'mensagem', mensagem: v.mensagem, destino: destinoValido(v.destino), deId: typeof v.deId === 'string' ? v.deId : '', ...(typeof v.para === 'string' && v.para ? { para: v.para } : {}) } : null;
     case 'presenca':
       return { tipo: 'presenca', lista: jogadoresValidos(v.lista) };
+    case 'livros':
+      return { tipo: 'livros', lista: livrosDaRede(v.lista) };
     case 'fichaJogador':
       return typeof v.jogadorId === 'string' && ehObjeto(v.ficha) ? { tipo: 'fichaJogador', jogadorId: v.jogadorId, ficha: v.ficha } : null;
     case 'homebrewDecisao': {
@@ -619,6 +633,7 @@ const MOTIVOS: Record<string, string> = {
   codigo: 'Código incorreto. Confira os 6 dígitos com o mestre.',
   chave: 'Não foi possível se identificar como mestre desta mesa.',
   versao: 'Seu Wayfarer e o do mestre são de versões diferentes. Atualizem os dois.',
+  sistema: 'Esta mesa é de outro sistema de jogo, que este Wayfarer ainda não joga.',
   identidade: 'Este perfil já está ligado a outro computador nesta mesa. Se você trocou de computador, peça ao mestre para usar "Esquecer este computador" na aba Jogadores.',
   bloqueado: 'Muitas tentativas erradas. Aguarde um minuto e tente de novo.',
   mesa_fechada: 'O mestre fechou a mesa.',
@@ -662,6 +677,7 @@ const ERROS: Record<string, string> = {
   alvo_invalido: 'Esse alvo não está disponível.',
   ataque_invalido: 'Ataque inválido.',
   magia_invalida: 'Essa magia não pode ser lançada assim.',
+  item_indisponivel: 'O mestre não vê este item na sua ficha (acabou ou não está com você).',
   pm_insuficiente: 'PM insuficiente para essa magia.',
   mestre_offline: 'O mestre não está conectado agora: nada foi enviado.',
   desenho_invalido: 'Desenho inválido ou grande demais: ele ficou só para você.',
@@ -669,3 +685,9 @@ const ERROS: Record<string, string> = {
   desenho_limite: 'A mesa já tem desenhos demais nesta página. Peça ao mestre para apagar alguns.',
 };
 export const textoErro = (m: string) => ERROS[m] ?? `Erro da mesa (${m}).`;
+
+/** A recusa de sistema diz qual é o da mesa (se este app o conhece). */
+export function textoSistemaDaMesa(id: string | undefined): string | null {
+  const s = SISTEMAS.find((x) => x.id === id);
+  return s ? `Esta mesa é de ${s.nome}. Este Wayfarer ainda não joga esse sistema.` : null;
+}

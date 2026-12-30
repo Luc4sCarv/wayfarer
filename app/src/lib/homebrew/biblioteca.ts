@@ -1,5 +1,6 @@
 // Biblioteca de homebrew do usuário (A5): guardada em localStorage (por PC, vale para todas as janelas).
 // Armazenamento injetável para testes. Pacote = JSON para compartilhar (copiar/colar ou arquivo).
+import { doSistema } from '../sistemaAtivo';
 import { duplicar, ehIdHomebrew, novoIdHb, type EntradaHb, type TipoHb } from './modelo';
 
 type Armazem = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -11,7 +12,7 @@ const padrao = (): Armazem | null => {
   }
 };
 
-export const CH_HOMEBREW = 'wayfarer-homebrew-v1';
+export const CH_HOMEBREW = doSistema('wayfarer-homebrew-v1');
 export const VERSAO_PACOTE = 1;
 const TIPOS: TipoHb[] = ['arma', 'poder', 'magia', 'item'];
 

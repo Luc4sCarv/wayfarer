@@ -3,6 +3,7 @@
 // Perfil: um por PC. id estável (gerado uma vez), nome e avatar opcional.
 // Campanhas em que jogo: lista no app do jogador; cada entrada guarda onde reconectar e um snapshot
 // opcional (só o que o jogador via no fim da sessão; formato do snapshot é da Yura).
+import { doSistema } from './sistemaAtivo';
 
 type Armazem = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const padrao = (): Armazem | null => {
@@ -14,7 +15,7 @@ const padrao = (): Armazem | null => {
 };
 
 export const CH_PERFIL = 'wayfarer-perfil-v1';
-export const CH_JOGO_LISTA = 'wayfarer-jogo-lista-v1';
+export const CH_JOGO_LISTA = doSistema('wayfarer-jogo-lista-v1');
 export const chaveSnapshotJogo = (campanhaId: string) => `wayfarer-jogo-snap-v1:${campanhaId}`;
 
 export interface Perfil {
@@ -109,13 +110,16 @@ export interface Convite {
   ip: string;
   porta?: number;
   codigo: string;
+  /** sistema de jogo da mesa (a 0.1 ignora) */
+  sistema?: string;
 }
 
-/** Gera `wayfarer://entrar?ip=...&porta=...&codigo=...` */
+/** Gera `wayfarer://entrar?ip=...&porta=...&codigo=...&sistema=...` */
 export function montarLinkConvite(c: Convite): string {
   const q = new URLSearchParams({ ip: c.ip });
   if (c.porta) q.set('porta', String(c.porta));
   q.set('codigo', c.codigo);
+  if (c.sistema) q.set('sistema', c.sistema);
   return `wayfarer://entrar?${q.toString()}`;
 }
 
@@ -129,7 +133,8 @@ export function lerLinkConvite(txt: string): Convite | null {
     const codigo = (q.get('codigo') ?? '').trim();
     const p = Number(q.get('porta'));
     if (!ip || !/^\d{6}$/.test(codigo)) return null;
-    return { ip, codigo, ...(Number.isInteger(p) && p >= 1024 && p <= 65535 ? { porta: p } : {}) };
+    const sistema = q.get('sistema') ?? '';
+    return { ip, codigo, ...(Number.isInteger(p) && p >= 1024 && p <= 65535 ? { porta: p } : {}), ...(/^[a-z0-9-]{1,40}$/.test(sistema) ? { sistema } : {}) };
   } catch {
     return null;
   }

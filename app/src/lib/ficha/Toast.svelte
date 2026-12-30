@@ -1,5 +1,6 @@
 <script lang="ts">
   import { partesDetalhe } from '../dados';
+  import ParesDados from '../mesa/ParesDados.svelte';
   import type { ResultadoFicha } from '../rolagensFicha';
 
   let { itens, ondispensar, historico = [] }: { itens: (ResultadoFicha & { id: number })[]; ondispensar: (id: number) => void; historico?: (ResultadoFicha & { id: number })[] } = $props();
@@ -30,6 +31,7 @@
             {l.rolagem.expressao} =
             {#each partesDetalhe(l.rolagem) as p}{#if p.t === 'txt'}{p.texto}{:else}<span class:max={p.valor === p.faces} class:min={p.valor === 1 && p.faces > 1}>{p.valor}</span>{/if}{/each}
           </span>
+          <ParesDados rolagem={l.rolagem} />
         </span>
       {/each}
     </button>
@@ -41,7 +43,7 @@
   .hist-bt { padding: 3px 10px; font-size: 12px; background: var(--f-inv-fundo); color: var(--f-inv-texto); border: 1px solid var(--f-linha); border-radius: var(--f-raio); cursor: pointer; }
   .hist-lista { margin: 0; padding: 6px 8px 6px 24px; max-height: 240px; overflow: auto; background: var(--f-inv-fundo); color: var(--f-inv-texto); border: 1px solid var(--f-linha); border-radius: var(--f-raio); font-size: 12px; display: flex; flex-direction: column; gap: 3px; }
   .toasts { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; max-width: min(360px, calc(100vw - 32px)); pointer-events: none; }
-  .toast { pointer-events: auto; display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; padding: 6px 10px; background: var(--f-inv-fundo); color: var(--f-inv-texto); border: 1px solid var(--f-linha); border-left: 3px solid var(--f-inv-acento); border-radius: var(--f-raio); font: inherit; cursor: pointer; animation: sobe 0.16s ease-out; }
+  .toast { pointer-events: auto; display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; padding: 6px 10px; background: var(--f-inv-fundo); color: var(--f-inv-texto); border: 1px solid var(--f-inv-acento); border-radius: var(--f-raio); font: inherit; cursor: pointer; animation: sobe 0.16s ease-out; }
   .toast:hover { filter: brightness(1.15); }
   .tt { font-weight: 600; font-size: 13px; }
   .tt em { font-style: normal; font-weight: 400; color: var(--f-inv-muted); }

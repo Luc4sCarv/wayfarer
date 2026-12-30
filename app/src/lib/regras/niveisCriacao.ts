@@ -65,7 +65,13 @@ export function escolherPorMim(f: Ficha, r: RascunhoNivel, cat: Catalogo, rng: R
     // favorece os círculos mais altos (embaralha e ordena pelo círculo)
     const ids = embaralha(pool).sort((a, b) => b.circulo - a.circulo).map((m) => m.id);
     const fica = r.magias.filter((id) => ids.includes(id)).slice(0, an.magiasNovas);
-    r.magias = [...fica, ...ids.filter((id) => !fica.includes(id)).slice(0, an.magiasNovas - fica.length)];
+    // Necromante: primeiro as da escola, até pelo menos metade das conhecidas serem dela
+    const escola = an.classe?.magias?.metade_da_escola;
+    const daEscola = (id: string) => cat.magias[id]?.escola.toLowerCase() === escola;
+    const faltam = escola ? Math.max(0, Math.ceil((f.magiasIds.length + an.magiasNovas) / 2) - [...f.magiasIds, ...fica].filter(daEscola).length) : 0;
+    const dela = ids.filter((id) => !fica.includes(id) && daEscola(id)).slice(0, Math.min(faltam, an.magiasNovas - fica.length));
+    const ja = [...fica, ...dela];
+    r.magias = [...ja, ...ids.filter((id) => !ja.includes(id)).slice(0, an.magiasNovas - ja.length)];
   } else r.magias = [];
   if (an.periciasNovas > 0) {
     const treinadas = new Set(an.dAntes.pericias.filter((p) => p.treinada).map((p) => p.id));

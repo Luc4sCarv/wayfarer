@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { classeBaseId } from '../regras/classes';
   import { confirmar as perguntar } from '../ui/confirmar';
   import { onMount, untrack } from 'svelte';
   import '../ficha/ficha.css';
@@ -8,6 +9,7 @@
   import { alternar } from '../criacao/contexto';
   import { casa } from '../ficha/util';
   import { capitalizar, nomeProf } from '../regras/criacao';
+  import { oferendaKally } from '../regras/restricoesDeus';
   import { nivelTotal } from '../regras/niveis';
   import {
     PASSOS_NIVEL, aplicarNivel, analisarNivel, atributosBloqueadosNoPatamar, classesDisponiveis, historicoDoNivel, idxPassoNivel, magiasParaAprender,
@@ -16,6 +18,9 @@
   import { ATRIBUTOS, NOME_ATRIBUTO, type AtributoId, type Ficha } from '../regras/tipos';
   import { apagarRascunhoNivel, carregarRascunhoNivel, salvarRascunhoNivel } from './rascunho';
   import Cartoes from '../ui/Cartoes.svelte';
+  import { passaNoFiltro, sufixoLivro } from '../livros/mostrar';
+  import FiltroLivro from '../ui/FiltroLivro.svelte';
+  import Sigla from '../ui/Sigla.svelte';
   import { escolherPorMim } from '../regras/niveisCriacao';
   import { irParaFalta } from '../criacao/falta';
 
@@ -55,6 +60,8 @@
   });
 
   const an = $derived(analisarNivel(f, r, cat));
+  // Kallyadranoch cobra uma oferenda em tesouro por nível: o app lembra, não desconta
+  const oferenda = $derived(f.poderesNaConta === true && (f.divindadeId || r.divindadeId) === 'kallyadranoch' ? oferendaKally(an.nivelDepois) : null);
   const val = $derived(validarNivel(r.passo, an, r, f, cat));
   const total = $derived(validarNivel('resumo', an, r, f, cat));
   const indice = $derived(idxPassoNivel(r.passo));
@@ -115,19 +122,24 @@
   };
 
   // ----- escolhas -----
+  let filtroLivroPoder = $state('');
+  let filtroLivroMagia = $state('');
   const opcoes = $derived(r.passo === 'escolhas' && an.ganhaPoder ? opcoesDePoder(an, cat) : []);
-  const opcoesVisiveis = $derived(opcoes.filter((o) => !o.possui && (mostrarIndisp || !livro || o.falta.length === 0 || r.poder?.id === o.poder.id) && (!grupoPoder || o.grupo === grupoPoder) && casa(o.poder.nome, buscaPoder)));
+  const opcoesVisiveis = $derived(opcoes.filter((o) => !o.possui && (mostrarIndisp || !livro || o.falta.length === 0 || r.poder?.id === o.poder.id) && (!grupoPoder || o.grupo === grupoPoder) && casa(o.poder.nome, buscaPoder) && passaNoFiltro(o.poder, filtroLivroPoder)));
   const ocultas = $derived(opcoes.filter((o) => !o.possui && o.falta.length > 0).length);
   const bloqueados = $derived(r.passo === 'escolhas' && an.ganhaPoder ? atributosBloqueadosNoPatamar(an, cat) : []);
-  const listaMagias = $derived(r.passo === 'escolhas' && magiasOk && an.magiasNovas > 0 && (!an.precisaEscolas || r.escolas.length === 3) ? magiasParaAprender(an, r, f, cat).filter((m) => casa(m.nome, buscaMagia) && (!circuloMagia || m.circulo === circuloMagia)) : []);
-  const escolasTodas = $derived(magiasOk ? [...new Set(Object.values(cat.magias).map((m) => capitalizar(m.escola)))].sort((a, b) => a.localeCompare(b)) : []);
+  const listaMagias = $derived(r.passo === 'escolhas' && magiasOk && an.magiasNovas > 0 && (!an.precisaEscolas || r.escolas.length === 3) ? magiasParaAprender(an, r, f, cat).filter((m) => casa(m.nome, buscaMagia) && (!circuloMagia || m.circulo === circuloMagia) && passaNoFiltro(m, filtroLivroMagia)) : []);
+  const escolasTodas = $derived(magiasOk ? [...new Set(Object.values(cat.magias).filter((m) => !m.faltando).map((m) => capitalizar(m.escola)))].sort((a, b) => a.localeCompare(b)) : []);
   const treinadas = $derived(new Set(an.dAntes.pericias.filter((p) => p.treinada).map((p) => p.id)));
   const nomePericia = (id: string) => cat.pericias.find((p) => p.id === id)?.nome ?? id;
   const nomePoder = (id: string) => cat.poderes[id]?.nome ?? an.classe?.poderes.find((p) => p.id === id)?.nome ?? id;
   const semEscolhas = $derived(!an.ganhaPoder && an.magiasNovas === 0 && !an.precisaEscolas && !an.precisaCaminho && an.periciasNovas === 0 && !an.deus.precisa && !an.habilidades.some((h) => h.pedeEscolha));
   const concedidosDoDeus = $derived((cat.deuses[r.divindadeId]?.poderes_concedidos ?? []).map((id) => cat.poderes[id]).filter(Boolean));
   const historico = $derived(historicoDoNivel(an, r, cat));
-  const grupos = [['', 'Todos'], ['classe', 'Da classe'], ['combate', 'Combate'], ['destino', 'Destino'], ['magia', 'Magia'], ['tormenta', 'Tormenta']];
+  // de raça e de grupo vêm de outros livros: a aba só aparece se houver
+  const daCategoria = (c: string) => Object.values(cat.poderes).some((p) => p.categoria === c && !p.faltando);
+  const grupos = [['', 'Todos'], ['classe', 'Da classe'], ['combate', 'Combate'], ['destino', 'Destino'], ['magia', 'Magia'], ['tormenta', 'Tormenta'], ...[['raca', 'De raça'], ['grupo', 'De grupo'], ['distincao', 'Distinção']].filter(([c]) => daCategoria(c))];
+  const nomeGrupo = (g: string) => (g === 'raca' ? 'de raça' : g === 'grupo' ? 'de grupo' : g);
   const sa = (n: number) => (n > 0 ? `+${n}` : String(n));
 </script>
 
@@ -169,13 +181,14 @@
         <Cartoes
           rotulo="Classes"
           marcados={[r.classe]}
-          itens={classes.map((x) => ({ id: x.id, nome: x.nivel ? `${x.nome} (nv ${x.nivel})` : x.nome, resumo: cat.classes[x.id].descricao, motivo: livro ? (x.bloqueio ?? undefined) : undefined }))}
+          itens={classes.map((x) => ({ id: x.id, nome: x.nivel ? `${x.nome} (nv ${x.nivel})` : x.nome, resumo: cat.classes[x.id].descricao, livro: cat.classes[x.id].fonte?.livro, motivo: livro || x.mesmaClasse ? (x.bloqueio ?? undefined) : undefined }))}
           onescolher={escolherClasse}
         />
         {#if an.classe}
           <div class="detalhe">
-            <p><b>{an.classe.nome}</b>: {an.novaClasse ? 'nova classe (1º nível)' : `${an.ncAntes}º → ${an.ncDepois}º nível`} · atributo-chave: {an.classe.atributo_chave}</p>
-            <p><b>PV:</b> {an.classe.pv.por_nivel} + Constituição por nível (mín. 1). <b>PM:</b> {an.classe.pm_por_nivel} por nível{an.classe.magias ? ' + atributo-chave de magia ao entrar na classe' : ''}.</p>
+            <p><b>{an.classe.nome}</b>{#if an.classe.variante_de} · Variante de {cat.classes[classeBaseId(an.classe)]?.nome}{/if}: {an.novaClasse ? 'nova classe (1º nível)' : `${an.ncAntes}º → ${an.ncDepois}º nível`} · atributo-chave: {an.classe.atributo_chave}</p>
+            {#if oferenda}<p class="alerta" role="status">Devoto de Kallyadranoch: para chegar ao {an.nivelDepois}º nível, faça uma oferenda em tesouro {an.nivelDepois === 2 ? '' : 'de '}{oferenda} (o app não desconta).</p>{/if}
+            <p><b>PV:</b> {an.classe.pv.por_nivel} + Constituição por nível (mín. 1). <b>PM:</b> {an.classe.pm_por_nivel} por nível{an.classe.magias && !an.classe.magias.simuladas ? ' + atributo-chave de magia ao entrar na classe' : ''}.</p>
             {#if an.novaClasse}
               <ul class="regras">
                 <li><b>PV:</b> o 1º nível numa nova classe dá os PV de um nível subsequente ({an.classe.pv.por_nivel} + Con), não os iniciais ({an.classe.pv.inicial}).</li>
@@ -240,6 +253,7 @@
               {#each grupos as [v, rot] (v)}<option value={v}>{rot}</option>{/each}
             </select>
             <label><input type="checkbox" bind:checked={mostrarIndisp} /> mostrar também os sem pré-requisito</label>
+            <FiltroLivro bind:valor={filtroLivroPoder} rotulo="Filtrar poderes por livro" />
             <span class="mut peq">{opcoesVisiveis.length} poderes</span>
           </div>
           <div class="lista-rolagem">
@@ -248,8 +262,8 @@
               <div class="linha-item" class:indisp={o.falta.length > 0}>
                 <label class="nome-item">
                   <input type="radio" name="poder-n" checked={sel} disabled={livro && o.falta.length > 0} onchange={() => (r.poder = { id: o.poder.id, atributo: o.poder.id === 'aumento-de-atributo' ? (r.poder?.atributo ?? undefined) : undefined })} />
-                  <b>{o.poder.nome}</b>
-                  <small class="mut">{o.grupo === 'classe' ? `poder de ${an.classe?.nome.toLowerCase()}` : `geral · ${o.grupo}`}</small>
+                  <b>{o.poder.nome}</b><Sigla de={o.poder} />
+                  <small class="mut">{o.grupo === 'classe' ? `poder de ${an.classe?.nome.toLowerCase()}` : `geral · ${nomeGrupo(o.grupo)}`}</small>
                   {#if o.falta.length}<small class="alerta"> falta: {o.falta.join('; ')}</small>{/if}
                 </label>
                 <details class="mini-det"><summary>detalhes</summary><p>{o.poder.descricao}</p></details>
@@ -305,13 +319,14 @@
                 <option value={0}>Todos os círculos</option>
                 {#each Array(an.circuloMax) as _, i}<option value={i + 1}>{i + 1}º círculo</option>{/each}
               </select>
+              <FiltroLivro bind:valor={filtroLivroMagia} rotulo="Filtrar magias por livro" />
               <span class="mut peq">{listaMagias.length} disponíveis</span>
             </div>
             <div class="lista-rolagem">
               {#each listaMagias as m (m.id)}
                 {@const marcado = r.magias.includes(m.id)}
                 <div class="linha-item">
-                  <label class="nome-item"><input type="checkbox" checked={marcado} disabled={livro && !marcado && r.magias.length >= an.magiasNovas} onchange={() => alternar(r.magias, m.id)} /> <b>{m.nome}</b> <small class="mut">{m.circulo}º · {m.escola} · {m.pm} PM · {m.alcance}</small></label>
+                  <label class="nome-item"><input type="checkbox" checked={marcado} disabled={livro && !marcado && r.magias.length >= an.magiasNovas} onchange={() => alternar(r.magias, m.id)} /> <b>{m.nome}</b><Sigla de={m} /> <small class="mut">{m.circulo}º · {m.escola} · {m.pm} PM · {m.alcance}</small></label>
                   <details class="mini-det"><summary>detalhes</summary><p>{m.descricao}</p></details>
                 </div>
               {:else}
@@ -327,15 +342,15 @@
           <label>Divindade
             <select value={r.divindadeId} onchange={(e) => { r.divindadeId = e.currentTarget.value; r.concedidos = []; }}>
               <option value="">(escolher)</option>
-              {#each livro ? an.deus.compativeis : Object.values(cat.deuses) as dd (dd.id)}<option value={dd.id}>{dd.nome}</option>{/each}
+              {#each livro ? an.deus.compativeis : Object.values(cat.deuses).filter((x) => !x.faltando) as dd (dd.id)}<option value={dd.id}>{dd.nome}{sufixoLivro(dd)}</option>{/each}
             </select>
           </label>
-          {#if r.divindadeId}
+          {#if r.divindadeId && concedidosDoDeus.length}
             <p>Poderes concedidos: escolha {an.deus.qtd} ({r.concedidos.length}/{an.deus.qtd})</p>
             <div class="checks">
               {#each concedidosDoDeus as p (p.id)}
                 {@const m = r.concedidos.includes(p.id)}
-                <label title={p.descricao}><input type="checkbox" checked={m} disabled={livro && !m && r.concedidos.length >= an.deus.qtd} onchange={() => alternar(r.concedidos, p.id)} /> {p.nome}</label>
+                <label title={p.descricao}><input type="checkbox" checked={m} disabled={livro && !m && r.concedidos.length >= an.deus.qtd} onchange={() => alternar(r.concedidos, p.id)} /> {p.nome} <Sigla de={p} /></label>
               {/each}
             </div>
           {/if}

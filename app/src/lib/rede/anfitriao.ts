@@ -1,4 +1,5 @@
 // Lado do mestre: abre/fecha o servidor da mesa (comandos Tauri em src-tauri/src/lib.rs) e conecta o cliente do próprio mestre.
+import type { LivroRede } from '../livros/rede';
 import { invoke } from '@tauri-apps/api/core';
 import { noTauri } from '../janelas';
 import { ClienteRede } from './cliente';
@@ -25,6 +26,6 @@ export const infoServidor = () => invoke<InfoMesa | null>('mesa_info');
 export const enderecoCompleto = (ip: string, porta: number) => `${ip}:${porta}`;
 
 /** O cliente do mestre conecta no próprio PC, como qualquer jogador, mas com a chave de mestre. */
-export function clienteDoMestre(info: InfoMesa, nome: string, perfil?: Perfil, campanha?: { id: string; nome: string }): ClienteRede {
-  return new ClienteRede({ url: `ws://127.0.0.1:${info.porta}`, nome, papel: 'mestre', chave: info.chave, perfil, campanha });
+export function clienteDoMestre(info: InfoMesa, nome: string, perfil?: Perfil, campanha?: { id: string; nome: string }, livros?: LivroRede[]): ClienteRede {
+  return new ClienteRede({ url: `ws://127.0.0.1:${info.porta}`, nome, papel: 'mestre', chave: info.chave, perfil, campanha, livros });
 }

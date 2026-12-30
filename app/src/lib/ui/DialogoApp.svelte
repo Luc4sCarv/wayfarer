@@ -52,7 +52,7 @@
   .fundo { position: fixed; inset: 0; z-index: 100000; display: grid; place-items: center; background: rgba(0, 0, 0, 0.5); pointer-events: auto; }
   .caixa { width: min(420px, calc(100vw - 32px)); padding: 18px 20px; border: 1px solid var(--borda); border-radius: var(--raio); background: var(--painel); color: var(--texto); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45); box-shadow: var(--elev-3); }
   h2 { margin: 0 0 8px; font-family: var(--serif); font-weight: 400; font-size: 20px; }
-  p { margin: 0 0 16px; font-size: 13.5px; line-height: 1.5; white-space: pre-line; }
+  p { margin: 0 0 16px; font-size: 13.5px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
   .botoes { display: flex; justify-content: flex-end; gap: 8px; }
   button { padding: 7px 14px; border-radius: var(--raio); border: 1px solid var(--borda); background: none; color: var(--texto); font: inherit; font-size: 13px; cursor: pointer; }
   button:hover { background: var(--hover); }

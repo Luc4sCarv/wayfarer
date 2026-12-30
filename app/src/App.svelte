@@ -1,13 +1,12 @@
 <script lang="ts">
-  import { avisar } from './lib/ui/confirmar';
-  import { onMount } from 'svelte';
+  import { avisar, confirmar } from './lib/ui/confirmar';
+  import { onMount, untrack } from 'svelte';
   import logoUrl from './assets/logo.png';
-  import { LayoutGrid, Map, IdCard, FlaskConical, CircleDashed, NotebookPen, Settings, LogIn, Globe, ChevronUp, Check } from 'lucide-svelte';
+  import { LayoutGrid, Map, IdCard, FlaskConical, CircleDashed, Anvil, Settings } from 'lucide-svelte';
   import { listen } from '@tauri-apps/api/event';
   import TitleBar from './lib/inicio/TitleBar.svelte';
   import Fichas from './lib/inicio/Fichas.svelte';
-  import Ficha from './Ficha.svelte';
-  import Assistente from './lib/criacao/Assistente.svelte';
+  import { TELAS_ATIVAS } from './lib/telasDoSistema';
   import Inicio from './lib/inicio/Inicio.svelte';
   import Mesa from './lib/inicio/Mesa.svelte';
   import { nomeParaMesa } from './lib/inicio/textos';
@@ -17,20 +16,22 @@
   import type { ClienteRede } from './lib/rede/cliente';
   import MesaJogador from './lib/mesa/MesaJogador.svelte';
   import Configuracoes from './lib/inicio/Configuracoes.svelte';
-  import HomebrewHost from './lib/ui/HomebrewHost.svelte';
   import { podeSair } from './lib/ui/guardaSaida';
   import Tokens from './lib/inicio/Tokens.svelte';
-  import Diario from './lib/diario/Diario.svelte';
+  import Mundos from './lib/mundo/Mundos.svelte';
   import Mapas from './lib/inicio/Mapas.svelte';
   import { arquivosDisponivel, iniciarUrls, removerRetrato, urlArquivo } from './lib/arquivos';
   import { proximaFrase } from './lib/frases';
   import { atualizarFicha, criarFichaSalva, duplicarFicha, excluirFicha, type FichaSalva } from './lib/fichas';
   import { fichaNova } from './lib/regras/ficha';
   import type { Ficha as FichaT } from './lib/regras/tipos';
-  import { registrarJogo, vincularFicha, type Campanha } from './lib/campanhas';
-  import { abrirFichaNav, abrirMesaNav, breadcrumb, irPara, sairDaMesaNav, type Tela } from './lib/navegacao';
-  import { SISTEMAS, sistemaPorId } from './lib/sistemas';
+  import { definirLivrosDaCampanha, registrarJogo, vincularFicha, type Campanha } from './lib/campanhas';
+  import { abrirFichaNav, abrirMesaNav, irPara, sairDaMesaNav, type Tela } from './lib/navegacao';
+  import { SISTEMA_ATIVO } from './lib/sistemaAtivo';
+  import Atualizacao from './lib/inicio/Atualizacao.svelte';
   import { alternarLateral, aplicarArraste, larguraEfetiva } from './lib/lateral';
+  import { ativarLivros, livrosProntos } from './lib/conteudo';
+  import { carregarLivrosPadrao, idsDeLivros } from './lib/livros/preferencias';
   import { abrirOuFocarJanelaFicha, focarJanelaFicha, janelasFichaAbertas, noTauri } from './lib/janelas';
   import {
     CH_FICHAS,
@@ -38,8 +39,6 @@
     carregarFichas,
     carregarLateral,
     carregarNome,
-    carregarSistemaId,
-    salvarSistemaId,
     salvarCampanhas,
     salvarFichas,
     salvarLateral,
@@ -80,6 +79,7 @@
   }
   function entrouNaRede(cliente: ClienteRede, fichaId: string | undefined, info: { endereco: string; codigo: string }) {
     fecharEntrar();
+    livrosDaRede = cliente.atual.livros.map((l) => l.id);
     sessaoRede = { cliente, fichaId, nomeMestre: cliente.atual.jogadores.find((j) => j.papel === 'mestre')?.nome ?? '', ...info };
     tela = 'mesa-rede';
   }
@@ -112,14 +112,8 @@
   // perfil do PC: migra o "Seu nome" antigo sem perguntar; null = primeira abertura (tela de criação)
   let perfil = $state<Perfil | null>(obterOuMigrarPerfil(carregarNome()));
   const nome = $derived(perfil?.nome ?? '');
-  let sistemaId = $state(carregarSistemaId());
-  const sistema = $derived(sistemaPorId(sistemaId));
-  let menuSistema = $state(false);
-  function escolherSistema(id: string) {
-    sistemaId = id;
-    salvarSistemaId(id);
-    menuSistema = false;
-  }
+  // sistema das telas desta janela; o da ficha e o da campanha são escolhidos ao criar
+  const sistema = SISTEMA_ATIVO;
   let erroSalvar = $state(false);
   let fichas: FichaSalva[] = $state(carregarFichas());
   let emJanela: string[] = $state([]);
@@ -164,14 +158,16 @@
     fichas = l;
     erroSalvar = !salvarFichas(l);
   }
-  function criarEAbrir(f: FichaT) {
-    const s = criarFichaSalva(f, new Date(), sistema.nome);
+  function criarEAbrir(f: FichaT, sis = sistema.nome) {
+    const s = criarFichaSalva(f, new Date(), sis);
     persistirFichas([...fichas, s]);
     abrirFicha(s.id);
   }
   let assistModo: 'novo' | 'continuar' | 'aleatoria' = $state('continuar');
-  function abrirAssistente(m: 'novo' | 'continuar' | 'aleatoria') {
+  let assistSistema = $state(sistema.nome);
+  function abrirAssistente(m: 'novo' | 'continuar' | 'aleatoria', sis = sistema.nome) {
     assistModo = m;
+    assistSistema = sis;
     tela = 'assistente';
   }
   function concluirAssistente(s: FichaSalva) {
@@ -281,15 +277,17 @@
     };
   });
 
+  // o que é do sistema de jogo vem daqui; tela que ele não tem não aparece
+  const { Ficha, Assistente, Homebrew } = TELAS_ATIVAS;
+
   const itens: { id: Tela; rotulo: string; icone: typeof LayoutGrid }[] = [
     { id: 'inicio', rotulo: 'Início', icone: LayoutGrid },
     { id: 'mapas', rotulo: 'Mapas e recursos', icone: Map },
     { id: 'fichas', rotulo: 'Fichas', icone: IdCard },
-    { id: 'homebrew', rotulo: 'Homebrew', icone: FlaskConical },
+    ...(Homebrew ? [{ id: 'homebrew' as const, rotulo: 'Homebrew', icone: FlaskConical }] : []),
     { id: 'tokens', rotulo: 'Tokens', icone: CircleDashed },
-    { id: 'diario', rotulo: 'Diário', icone: NotebookPen },
+    { id: 'diario', rotulo: 'Mundos', icone: Anvil },
   ];
-  const migalhas = $derived(breadcrumb(tela, fichaAtual?.ficha.nome ?? ''));
   const mesa = $derived(campanhas.find((c) => c.id === mesaId) ?? null);
   const naMesa = $derived(tela === 'mesa-jogador' || tela === 'mesa' ? mesa : null);
   const campanhaRede = $derived(
@@ -302,16 +300,48 @@
       ? ({ id: 'offline-' + sessaoOffline.campanhaId, nome: sessaoOffline.nome, sistema: sistema.nome, papel: 'jogador', fichaId: sessaoOffline.fichaId, sessaoAtual: { numero: 1, titulo: '' }, ultimoJogo: '' } satisfies Campanha)
       : null,
   );
+  // ---- livros valendo: os da mesa aberta; fora de mesa, os de Configurações ----
+  let livrosPadrao = $state(carregarLivrosPadrao());
+  let livrosDaRede = $state<string[]>([]);
+  // jogador em rede: os livros da mesa vêm do mestre (e podem mudar no meio)
+  $effect(() =>
+    sessaoRede?.cliente.assinar((e) => {
+      const ids = e.livros.map((l) => l.id);
+      if (ids.join(',') !== untrack(() => livrosDaRede).join(',')) livrosDaRede = ids;
+    }),
+  );
+  const livrosDoContexto = $derived.by(() => {
+    if (naMesa) return naMesa.papel === 'mestre' ? (naMesa.livros ?? []) : livrosPadrao;
+    if (campanhaRede) return livrosDaRede;
+    const guardados = campanhaOffline ? idsDeLivros((sessaoOffline?.snapshot as { livros?: unknown } | undefined)?.livros) : [];
+    return guardados.length ? guardados : livrosPadrao;
+  });
+  // a mesa só aparece com os livros dela no catálogo; depois de aberta, trocar de livro não a remonta
+  const chaveMesa = $derived(naMesa?.id ?? (campanhaRede ? 'rede' : (campanhaOffline?.id ?? '')));
+  let mesaPronta = $state('');
+  $effect(() => {
+    const ids = livrosDoContexto;
+    const chave = chaveMesa;
+    if (!chave) mesaPronta = '';
+    if (livrosProntos(ids)) {
+      mesaPronta = chave;
+      return;
+    }
+    const pronta = () => (mesaPronta = chave);
+    void ativarLivros(ids).then(pronta, pronta);
+  });
+  const mesaMontavel = $derived(!!chaveMesa && (mesaPronta === chaveMesa || livrosProntos(livrosDoContexto)));
+
   // lê do disco antes: a ficha aberta em janela separada pode ter gravado sem o aviso ter chegado ainda
   const gravarFicha = (id: string, f: FichaT) => persistirFichas(atualizarFicha(carregarFichas(), id, f));
 </script>
-
-<svelte:window onclick={() => (menuSistema = false)} onkeydown={(e) => e.key === 'Escape' && (menuSistema = false)} />
 
 <div class="janela">
   <TitleBar titulo={naMesa?.nome ?? campanhaRede?.nome ?? campanhaOffline?.nome ?? ''} />
   {#if !perfil}
     <div class="shell"><main class="painel"><div class="conteudo"><PerfilInicial urlArte={urlArte} onconcluir={criouPerfil} /></div></main></div>
+  {:else if chaveMesa && !mesaMontavel}
+    <div class="shell"><main class="painel"><div class="conteudo"><p class="abrindo">Abrindo os livros da mesa...</p></div></main></div>
   {:else if naMesa}
     {#key naMesa.id}
       <MesaJogador
@@ -324,6 +354,7 @@
         oncriarficha={(s) => persistirFichas([...fichas, s])}
         papel={naMesa.papel}
         onalterarficha={gravarFicha}
+        onlivros={(ids) => persistir(definirLivrosDaCampanha(campanhas, naMesa.id, ids))}
       />
     {/key}
   {:else if campanhaRede && sessaoRede}
@@ -377,38 +408,11 @@
       </nav>
       <div class="fim">
         <button class="nav cfg" class:ativo={tela === 'config'} title={lateral.recolhida ? 'Configurações' : undefined} onclick={() => navegar('config')}><Settings size={16} /> <span class="rot">Configurações</span></button>
-        {#if SISTEMAS.length > 1}<div class="sis-wrap">
-          <button class="nav sis" title={'Sistema: ' + sistema.nome} aria-haspopup="menu" aria-expanded={menuSistema} aria-label={'Sistema de jogo: ' + sistema.nome} onclick={(e) => { e.stopPropagation(); menuSistema = !menuSistema; }}>
-            <Globe size={16} /> <span class="rot"><ChevronUp size={12} /></span>
-          </button>
-          {#if menuSistema}
-            <div class="menu-sis" role="menu">
-              <div class="menu-tit">Sistema de jogo</div>
-              {#each SISTEMAS as s (s.id)}
-                <button role="menuitem" class:marcado={s.id === sistemaId} onclick={() => escolherSistema(s.id)}>{s.nome} {#if s.id === sistemaId}<Check size={13} />{/if}</button>
-              {/each}
-            </div>
-          {/if}
-        </div>{/if}
       </div>
       <div class="alca" class:ativa={arrastando} role="separator" aria-orientation="vertical" aria-label="Redimensionar barra lateral" onpointerdown={iniciarArraste} ondblclick={alternar}></div>
     </aside>
 
     <main class="painel">
-      <header class="topo">
-        <div class="crumb">
-          {#each migalhas as m, i (i)}
-            {#if i > 0}<span class="sep">›</span>{/if}
-            {#if i < migalhas.length - 1}
-              <button class="mig" onclick={() => navegar(m.destino)}>{m.rotulo}</button>
-            {:else}
-              <strong>{m.rotulo}</strong>
-            {/if}
-          {/each}
-        </div>
-        {#if tela !== 'inicio'}<button class="btn-borda" onclick={() => abrirEntrar()}><LogIn size={14} /> Entrar numa campanha</button>{/if}
-      </header>
-
       <div class="conteudo" class:sem-pad={tela === 'ficha' || tela === 'diario'}>
         {#key tela}
           <div class="pagina" class:cheia={tela === 'diario'}>
@@ -422,14 +426,14 @@
                 {emJanela}
                 {urlArte}
                 onabrir={abrirFicha}
-                onnova={() => criarEAbrir(fichaNova())}
+                onnova={(sis) => criarEAbrir(fichaNova(), sis)}
                 onguiada={abrirAssistente}
-                onimportar={criarEAbrir}
+                onimportar={(f) => criarEAbrir(f)}
                 onduplicar={(id) => persistirFichas(duplicarFicha(fichas, id))}
                 onexcluir={(id) => { void removerRetrato(id); persistirFichas(excluirFicha(fichas, id)); }}
               />
-            {:else if tela === 'assistente'}
-              <Assistente modo={assistModo} sistema={sistema.nome} onconcluir={concluirAssistente} oncancelar={() => navegar('fichas')} />
+            {:else if tela === 'assistente' && Assistente}
+              <Assistente modo={assistModo} sistema={assistSistema} onconcluir={concluirAssistente} oncancelar={() => navegar('fichas')} />
             {:else if tela === 'ficha' && fichaAtual}
               <div class="ficha-area">
                 {#key fichaAtual.id}
@@ -443,18 +447,18 @@
                   />
                 {/key}
               </div>
-            {:else if tela === 'homebrew'}
-              <HomebrewHost pagina />
+            {:else if tela === 'homebrew' && Homebrew}
+              <Homebrew pagina />
             {:else if tela === 'tokens'}
               <Tokens {fichas} onmudar={gravarFicha} />
             {:else if tela === 'config'}
-              <Configuracoes {perfil} {urlArte} onperfil={mudarPerfil} />
+              <Configuracoes {perfil} {urlArte} onperfil={mudarPerfil} onlivros={(ids) => (livrosPadrao = ids)} />
             {:else if tela === 'mesa'}
               <Mesa campanha={mesa} onvoltar={sairDaMesa} />
             {:else if tela === 'mapas'}
               <Mapas {urlArte} {campanhas} avatar={perfil?.avatar ?? ''} onrefs={(c, av) => { persistir(c); if (perfil && (av ?? '') !== (perfil.avatar ?? '')) mudarPerfil(perfil.nome, av ?? ''); }} />
             {:else if tela === 'diario'}
-              <Diario personagens={fichas.map((s) => ({ id: s.id, nome: s.ficha.nome.trim() || 'Sem nome' }))} campanhas={campanhas.map((c) => ({ id: c.id, nome: c.nome }))} />
+              <Mundos personagens={fichas.map((s) => ({ id: s.id, nome: s.ficha.nome.trim() || 'Ficha sem nome' }))} campanhas={campanhas.map((c) => ({ id: c.id, nome: c.nome }))} onabrirficha={abrirFicha} />
             {/if}
           </div>
         {/key}
@@ -462,6 +466,7 @@
     </main>
   </div>
   {/if}
+  <Atualizacao adiar={!perfil || !!chaveMesa || entrarAberto} />
   {#if entrarAberto && perfil}
     {#key reconectando?.campanhaId ?? 'novo'}<Entrar {fichas} {perfil} {urlArte} reconectar={reconectando} onentrou={entrouNaRede} onfechar={fecharEntrar} />{/key}
   {/if}
@@ -484,16 +489,8 @@
   .nav.ativo { background: var(--sel); color: var(--sage); }
   .fim { margin-top: auto; border-top: 1px solid var(--borda); padding-top: 12px; display: flex; gap: 4px; }
   .cfg { flex: 1; min-width: 0; }
-  .sis-wrap { position: relative; flex: none; }
-  .sis { width: auto; }
   .recolhida .fim { flex-direction: column; }
-  .recolhida .cfg, .recolhida .sis, .recolhida .sis-wrap { width: 100%; }
-  .menu-sis { position: absolute; left: 0; bottom: 42px; min-width: 170px; z-index: 6; padding: 4px; background: var(--menu); border: 1px solid var(--borda); border-radius: var(--raio); display: flex; flex-direction: column; animation: entrar 0.12s ease-out; box-shadow: var(--elev-2); }
-  .recolhida .menu-sis { left: 8px; bottom: 0; transform: translateX(56px); animation: none; }
-  .menu-tit { padding: 6px 10px 4px; font-size: 10.5px; letter-spacing: 0.1em; color: var(--muted); text-transform: uppercase; }
-  .menu-sis button { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--raio-p); background: none; color: var(--texto); font-size: 12.5px; text-align: left; cursor: pointer; }
-  .menu-sis button:hover { background: var(--menu-hover); }
-  .menu-sis button.marcado { color: var(--sage); }
+  .recolhida .cfg { width: 100%; }
 
   /* recolhida: textos fazem fade (opacidade) e os ícones deslizam para o centro dos 64 px */
   .marca-txt, .rot { opacity: 1; transition: opacity 0.12s ease-out 0.1s; }
@@ -510,18 +507,11 @@
   .alca:hover::after, .alca.ativa::after { background: var(--alca); }
 
   .painel { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--painel-2); border: 1px solid var(--borda); border-radius: var(--raio-g); overflow: hidden; }
-  .topo { display: flex; align-items: center; justify-content: space-between; padding: 0 40px; height: 60px; flex: none; border-bottom: 1px solid var(--borda); background: var(--superf); }
-  .crumb { color: var(--muted); font-size: 13px; }
-  .mig { background: none; border: 0; padding: 0; color: var(--muted); font: inherit; cursor: pointer; }
-  .mig:hover { color: var(--texto); }
-  .crumb strong { color: var(--texto); font-weight: 500; }
-  .sep { margin: 0 8px; }
-  .btn-borda { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid var(--borda); border-radius: var(--raio); background: var(--superf); color: var(--texto); font-size: 12.5px; font-weight: 500; cursor: pointer; }
-  .btn-borda:hover { background: var(--hover); }
   .conteudo { flex: 1; overflow-y: auto; padding: 30px 40px 24px; }
   .conteudo.sem-pad { padding: 0; }
+  .abrindo { color: var(--muted); font-size: 13px; }
   .pagina { animation: entrar 0.22s ease-out; }
   .pagina.cheia { height: 100%; }
   @keyframes entrar { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-  .ficha-area { min-height: 100%; }
+  .ficha-area { min-height: 100%; padding-top: 8px; }
 </style>

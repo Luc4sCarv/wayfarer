@@ -1,5 +1,6 @@
 <script lang="ts">
   import { nomeTamanho } from '../fichaUi';
+  import { textoExtra } from '../dados';
   import { historicoDoRascunho, rotuloPasso } from '../regras/criacao';
   import { ATRIBUTOS, NOME_ATRIBUTO } from '../regras/tipos';
   import { sa } from '../ficha/util';
@@ -65,7 +66,7 @@
       <h3>Equipamento</h3>
       <ul>{#each d.inventario as i, k (k)}<li>{i.qtd > 1 ? `${i.qtd}× ` : ''}{i.nome}</li>{/each}</ul>
       <p>Dinheiro: <b>{dinheiro(f.dinheiro)}</b> · carga {d.carga.usados} / {d.carga.limite}</p>
-      <p class="mut peq">Ataques: {d.ataques.filter((a) => a.armaId !== 'desarmado').map((a) => `${a.nome} ${sa(a.teste.total)} (${a.dano})`).join('; ') || '—'}</p>
+      <p class="mut peq">Ataques: {d.ataques.filter((a) => a.armaId !== 'desarmado').map((a) => `${a.nome} ${sa(a.teste.total)} (${a.dano}${a.extra ? `, extra ${textoExtra(a.extra)}` : ''})`).join('; ') || '—'}</p>
     </div>
     {#if d.magias.length}
       <div class="resumo-bloco">

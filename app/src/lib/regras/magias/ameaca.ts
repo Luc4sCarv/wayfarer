@@ -218,5 +218,5 @@ export function lancamentoDaAmeaca(x: MagiaDeAmeaca, a: AmeacaQueLanca, cat: Cat
   for (const e of preparo.erros) e.startsWith('Um truque') ? bloqueios.push(e) : regra(e);
   if ((preparo.efeito.resistencia || preparo.efeito.secundario?.resistencia) && conj.cd <= 0) bloqueios.push('O bloco não diz a CD: escreva a CD.');
   if (a.pm !== null && custo > a.pm) regra(`PM insuficiente: custa ${custo}, o token tem ${a.pm}.`);
-  return { magia, preparo, conj, custo, pm: a.pm ?? custo, forca: 0, livro: a.livro, bloqueios, avisos, dadosDoBloco: ajustada };
+  return { magia, preparo, conj, custo, pm: a.pm ?? custo, forca: 0, livro: a.livro, bloqueios, avisos, esotericos: [], catalisadores: [], esoterico: '', catalisador: '', dadosDoBloco: ajustada };
 }

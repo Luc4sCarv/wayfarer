@@ -1,9 +1,10 @@
 // Diário de jogo (mapa mental): modelo puro. Tudo é imutável (cada mudança devolve um diário novo, reaproveitando o que não
 // mudou), o que torna o desfazer barato e a tela redesenha só o que mudou. Guardado neste computador, no localStorage.
+import { doSistema } from '../sistemaAtivo';
 import { reescreverReferencia } from '../biblioteca';
 import { ehCaminhoGaleria } from '../arquivos';
 
-export const CHAVE_DIARIO = 'wayfarer-diario-v1';
+export const CHAVE_DIARIO = doSistema('wayfarer-diario-v1');
 export const MIN_L = 90;
 export const MIN_A = 44;
 export const MAX_LADO = 2000;
@@ -21,9 +22,23 @@ export const CATEGORIAS = [
 export type Categoria = (typeof CATEGORIAS)[number]['id'];
 const categoriaValida = (v: unknown): Categoria | undefined => CATEGORIAS.find((c) => c.id === v)?.id;
 
+/** Formas do fluxograma. O quadro de fluxo usa o mesmo cartão de texto, com o desenho da forma. */
+export const FORMAS = [
+  { id: 'inicio', nome: 'Início ou fim' },
+  { id: 'passo', nome: 'Passo' },
+  { id: 'decisao', nome: 'Decisão' },
+  { id: 'dado', nome: 'Dado' },
+  { id: 'nota', nome: 'Nota' },
+] as const;
+export type Forma = (typeof FORMAS)[number]['id'];
+const formaValida = (v: unknown): Forma | undefined => FORMAS.find((f) => f.id === v)?.id;
+/** um grupo pode cercar o quadro inteiro */
+export const MAX_GRUPO = 8000;
+
 export interface NoDiario {
   id: string;
-  tipo: 'texto' | 'imagem';
+  /** grupo: a moldura com nome em volta de outros cartões (o nome é o texto) */
+  tipo: 'texto' | 'imagem' | 'grupo';
   x: number;
   y: number;
   w: number;
@@ -33,11 +48,25 @@ export interface NoDiario {
   img?: string;
   /** pessoa, lugar ou pista; sem isso a caixa é neutra */
   cat?: Categoria;
+  /** cartão de nota: o diário que ele mostra (o texto guarda o título, para quem abrir numa versão antiga) */
+  ref?: string;
+  /** fluxograma: a forma do cartão */
+  forma?: Forma;
+  /** cartão ou forma que é (ou aponta para) uma entrada do mundo; o texto do cartão de entrada guarda o nome dela */
+  entrada?: string;
 }
+/** lado de um cartão: cima, direita, baixo, esquerda */
+export type Lado = 't' | 'r' | 'b' | 'l';
+const ladoValido = (v: unknown): Lado | undefined => (v === 't' || v === 'r' || v === 'b' || v === 'l' ? v : undefined);
+/** Ligação de `a` para `b` (a ponta fica em `b`). Sem lado gravado, a tela escolhe pela posição dos dois. */
 export interface Ligacao {
   id: string;
   a: string;
   b: string;
+  la?: Lado;
+  lb?: Lado;
+  /** o nome escrito na seta */
+  nome?: string;
 }
 export interface Vista {
   x: number;
@@ -52,6 +81,8 @@ export interface Diario {
   ligacoes: Ligacao[];
   vista: Vista;
   editadoEm: string;
+  /** quadro de fluxograma (o mesmo quadro, com formas e conectores que contornam) */
+  fluxo?: true;
 }
 /** O que o desfazer guarda. */
 export interface Quadro {
@@ -87,10 +118,22 @@ export function deslocarLivre(nos: readonly NoDiario[], no: NoDiario, folga = 16
   return { ...no, x: no.x + 24, y: no.y + 24 };
 }
 
-export function ligar(q: Quadro, a: string, b: string): Quadro {
+export function ligar(q: Quadro, a: string, b: string, la?: Lado, lb?: Lado, nome?: string): Quadro {
   if (a === b || !q.nos.some((n) => n.id === a) || !q.nos.some((n) => n.id === b)) return q;
   if (q.ligacoes.some((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a))) return q;
-  return { nos: q.nos, ligacoes: [...q.ligacoes, { id: novoId(), a, b }] };
+  return { nos: q.nos, ligacoes: [...q.ligacoes, { id: novoId(), a, b, ...(la ? { la } : {}), ...(lb ? { lb } : {}), ...(nome ? { nome } : {}) }] };
+}
+/** Cópia das caixas escolhidas (e das ligações entre elas), deslocada; devolve também os ids das cópias, na mesma ordem. */
+export function duplicar(q: Quadro, ids: ReadonlySet<string>, dx = 32, dy = 32): { q: Quadro; ids: Set<string> } {
+  const novos = new Map<string, string>(q.nos.filter((n) => ids.has(n.id)).map((n) => [n.id, novoId()]));
+  if (!novos.size) return { q, ids: new Set() };
+  return {
+    ids: new Set(novos.values()),
+    q: {
+      nos: [...q.nos, ...q.nos.filter((n) => novos.has(n.id)).map((n) => ({ ...n, id: novos.get(n.id)!, x: n.x + dx, y: n.y + dy }))],
+      ligacoes: [...q.ligacoes, ...q.ligacoes.filter((l) => novos.has(l.a) && novos.has(l.b)).map((l) => ({ ...l, id: novoId(), a: novos.get(l.a)!, b: novos.get(l.b)! }))],
+    },
+  };
 }
 /** Apaga caixas (com as ligações delas) e/ou ligações escolhidas. */
 export function apagar(q: Quadro, ids: ReadonlySet<string>): Quadro {
@@ -107,7 +150,84 @@ export function trocarNo(q: Quadro, id: string, parte: Partial<NoDiario>): Quadr
   if (!n || (Object.keys(parte) as (keyof NoDiario)[]).every((k) => n[k] === parte[k])) return q;
   return { ligacoes: q.ligacoes, nos: q.nos.map((x) => (x.id === id ? { ...x, ...parte } : x)) };
 }
-export const tamanho = (w: number, h: number) => ({ w: Math.round(limitar(w, MIN_L, MAX_LADO)), h: Math.round(limitar(h, MIN_A, MAX_LADO)) });
+export const tamanho = (w: number, h: number, maximo = MAX_LADO) => ({ w: Math.round(limitar(w, MIN_L, maximo)), h: Math.round(limitar(h, MIN_A, maximo)) });
+export const maximoDe = (n: Pick<NoDiario, 'tipo'>) => (n.tipo === 'grupo' ? MAX_GRUPO : MAX_LADO);
+
+// ---------- grupos, alinhar e nomes de seta ----------
+
+/** Os escolhidos, mais o que está dentro dos grupos escolhidos (pelo meio do cartão): é o que se move junto. */
+export function comOConteudo(q: Quadro, ids: ReadonlySet<string>): Set<string> {
+  const r = new Set(ids);
+  const grupos = q.nos.filter((n) => n.tipo === 'grupo' && ids.has(n.id));
+  if (!grupos.length) return r;
+  for (const n of q.nos) {
+    const x = n.x + n.w / 2, y = n.y + n.h / 2;
+    if (grupos.some((g) => g.id !== n.id && x >= g.x && x <= g.x + g.w && y >= g.y && y <= g.y + g.h && n.w * n.h < g.w * g.h)) r.add(n.id);
+  }
+  return r;
+}
+
+/** folga da moldura em volta dos cartões, e a faixa do nome em cima */
+const FOLGA_GRUPO = 24;
+const FAIXA_GRUPO = 30;
+/** Um grupo em volta dos escolhidos. Vai para o começo da lista: fica atrás de todos. */
+export function agrupar(q: Quadro, ids: ReadonlySet<string>, nome = ''): { q: Quadro; id: string } | null {
+  const l = q.nos.filter((n) => ids.has(n.id));
+  if (!l.length) return null;
+  const x = Math.min(...l.map((n) => n.x)) - FOLGA_GRUPO, y = Math.min(...l.map((n) => n.y)) - FOLGA_GRUPO - FAIXA_GRUPO;
+  const w = Math.max(...l.map((n) => n.x + n.w)) + FOLGA_GRUPO - x, h = Math.max(...l.map((n) => n.y + n.h)) + FOLGA_GRUPO - y;
+  const g: NoDiario = { id: novoId(), tipo: 'grupo', x: Math.round(x), y: Math.round(y), ...tamanho(w, h, MAX_GRUPO), texto: nome };
+  return { q: { ligacoes: q.ligacoes, nos: [g, ...q.nos] }, id: g.id };
+}
+
+export type Alinhamento = 'esquerda' | 'centro' | 'direita' | 'topo' | 'meio' | 'base';
+export function alinhar(q: Quadro, ids: ReadonlySet<string>, como: Alinhamento): Quadro {
+  const l = q.nos.filter((n) => ids.has(n.id));
+  if (l.length < 2) return q;
+  const x0 = Math.min(...l.map((n) => n.x)), x1 = Math.max(...l.map((n) => n.x + n.w));
+  const y0 = Math.min(...l.map((n) => n.y)), y1 = Math.max(...l.map((n) => n.y + n.h));
+  const onde = (n: NoDiario): { x?: number; y?: number } =>
+    como === 'esquerda' ? { x: x0 } : como === 'direita' ? { x: x1 - n.w } : como === 'centro' ? { x: Math.round((x0 + x1 - n.w) / 2) }
+    : como === 'topo' ? { y: y0 } : como === 'base' ? { y: y1 - n.h } : { y: Math.round((y0 + y1 - n.h) / 2) };
+  return mudarLugares(q, new Map(l.map((n) => [n.id, onde(n)])));
+}
+/** Espaços iguais entre os escolhidos, mantendo os dois das pontas onde estão. */
+export function distribuir(q: Quadro, ids: ReadonlySet<string>, eixo: 'x' | 'y'): Quadro {
+  const lado = eixo === 'x' ? 'w' : 'h';
+  const l = q.nos.filter((n) => ids.has(n.id)).sort((a, b) => a[eixo] + a[lado] / 2 - (b[eixo] + b[lado] / 2));
+  if (l.length < 3) return q;
+  const ultimo = l[l.length - 1];
+  const vao = (ultimo[eixo] + ultimo[lado] - l[0][eixo] - l.reduce((s, n) => s + n[lado], 0)) / (l.length - 1);
+  let em = l[0][eixo];
+  const lugares = new Map<string, { x?: number; y?: number }>();
+  for (const n of l) {
+    lugares.set(n.id, { [eixo]: Math.round(em) });
+    em += n[lado] + vao;
+  }
+  return mudarLugares(q, lugares);
+}
+export function mudarLugares(q: Quadro, lugares: ReadonlyMap<string, { x?: number; y?: number }>): Quadro {
+  let mudou = false;
+  const nos = q.nos.map((n) => {
+    const p = lugares.get(n.id);
+    if (!p || ((p.x ?? n.x) === n.x && (p.y ?? n.y) === n.y)) return n;
+    mudou = true;
+    return { ...n, x: p.x ?? n.x, y: p.y ?? n.y };
+  });
+  return mudou ? { ligacoes: q.ligacoes, nos } : q;
+}
+export function nomearLigacao(q: Quadro, id: string, nome: string): Quadro {
+  const l = q.ligacoes.find((x) => x.id === id);
+  const n = nome.slice(0, 80);
+  if (!l || (l.nome ?? '') === n) return q;
+  return { nos: q.nos, ligacoes: q.ligacoes.map((x) => { if (x.id !== id) return x; const { nome: _, ...resto } = x; return n ? { ...resto, nome: n } : resto; }) };
+}
+/** No fluxo, a saída de uma decisão já nasce com nome: "Sim", depois "Não". */
+export function nomeDaSaida(q: Quadro, de: string): string {
+  if (q.nos.find((n) => n.id === de)?.forma !== 'decisao') return '';
+  const usados = q.ligacoes.filter((l) => l.a === de).map((l) => l.nome);
+  return ['Sim', 'Não'].find((n) => !usados.includes(n)) ?? '';
+}
 
 // ---------- vista (zoom e arrasto) ----------
 
@@ -164,19 +284,14 @@ export function enquadrar(nos: readonly NoDiario[], largura: number, altura: num
   return { z, x: largura / 2 - ((x0 + x1) / 2) * z, y: altura / 2 - ((y0 + y1) / 2) * z };
 }
 
-/** Linha de uma ligação: de borda a borda, na direção dos centros. */
-export function caminho(a: NoDiario, b: NoDiario): { x1: number; y1: number; x2: number; y2: number } {
-  const c = (n: NoDiario) => ({ x: n.x + n.w / 2, y: n.y + n.h / 2 });
-  const borda = (n: NoDiario, para: { x: number; y: number }) => {
-    const o = c(n);
-    const dx = para.x - o.x;
-    const dy = para.y - o.y;
-    const t = Math.min(1, dx ? n.w / 2 / Math.abs(dx) : 1, dy ? n.h / 2 / Math.abs(dy) : 1);
-    return { x: o.x + dx * t, y: o.y + dy * t };
-  };
-  const p = borda(a, c(b));
-  const q = borda(b, c(a));
-  return { x1: p.x, y1: p.y, x2: q.x, y2: q.y };
+/** A vista de um quadro que chegou pronto (modelo, importado): legível, centrado, começando pelo topo se não couber. */
+export function primeiraVista(nos: readonly NoDiario[], largura: number, altura: number): Vista {
+  if (!nos.length) return { x: 0, y: 0, z: 1 };
+  const cabe = enquadrar(nos, largura - 100, altura, 150);
+  const z = limitar(cabe.z, 0.7, 1);
+  const x0 = Math.min(...nos.map((n) => n.x)), x1 = Math.max(...nos.map((n) => n.x + n.w));
+  const y0 = Math.min(...nos.map((n) => n.y)), y1 = Math.max(...nos.map((n) => n.y + n.h));
+  return { z, x: largura / 2 - ((x0 + x1) / 2) * z, y: (y1 - y0) * z <= altura - 110 ? (altura - 70) / 2 - ((y0 + y1) / 2) * z : 24 - y0 * z };
 }
 
 // ---------- guardar ----------
@@ -197,20 +312,24 @@ export function lerDiarios(bruto: string | null | undefined): Diario[] {
   return lista.flatMap((d: any): Diario[] => {
     if (!d || typeof d !== 'object' || typeof d.id !== 'string') return [];
     const nos: NoDiario[] = (Array.isArray(d.nos) ? d.nos : []).flatMap((n: any): NoDiario[] => {
-      if (!n || typeof n.id !== 'string' || (n.tipo !== 'texto' && n.tipo !== 'imagem')) return [];
+      if (!n || typeof n.id !== 'string' || (n.tipo !== 'texto' && n.tipo !== 'imagem' && n.tipo !== 'grupo')) return [];
       const img = n.tipo === 'imagem' && typeof n.img === 'string' && ehCaminhoGaleria(n.img) ? n.img : undefined;
       const cat = categoriaValida(n.cat);
-      return [{ id: n.id, tipo: n.tipo, x: finito(n.x, 0), y: finito(n.y, 0), ...tamanho(finito(n.w, 200), finito(n.h, 80)), texto: texto(n.texto), ...(img ? { img } : {}), ...(cat ? { cat } : {}) }];
+      const ref = n.tipo === 'texto' && typeof n.ref === 'string' && n.ref ? n.ref.slice(0, 64) : undefined;
+      const forma = n.tipo === 'texto' ? formaValida(n.forma) : undefined;
+      const entrada = n.tipo === 'texto' && typeof n.entrada === 'string' && n.entrada ? n.entrada.slice(0, 64) : undefined;
+      return [{ id: n.id, tipo: n.tipo, x: finito(n.x, 0), y: finito(n.y, 0), ...tamanho(finito(n.w, 200), finito(n.h, 80), maximoDe(n)), texto: texto(n.texto), ...(img ? { img } : {}), ...(cat ? { cat } : {}), ...(ref ? { ref } : {}), ...(forma ? { forma } : {}), ...(entrada ? { entrada } : {}) }];
     });
     const ids = new Set(nos.map((n) => n.id));
     const ligacoes: Ligacao[] = (Array.isArray(d.ligacoes) ? d.ligacoes : []).flatMap((l: any): Ligacao[] =>
-      l && typeof l.id === 'string' && ids.has(l.a) && ids.has(l.b) && l.a !== l.b ? [{ id: l.id, a: l.a, b: l.b }] : []);
+      l && typeof l.id === 'string' && ids.has(l.a) && ids.has(l.b) && l.a !== l.b ? [{ id: l.id, a: l.a, b: l.b, ...(ladoValido(l.la) ? { la: l.la } : {}), ...(ladoValido(l.lb) ? { lb: l.lb } : {}), ...(texto(l.nome, 80) ? { nome: texto(l.nome, 80) } : {}) }] : []);
     const v = d.vinculo;
     const vinculo: Vinculo = v && (v.tipo === 'personagem' || v.tipo === 'campanha') && typeof v.id === 'string' ? { tipo: v.tipo, id: v.id } : { tipo: 'solto' };
     return [{
       id: d.id, titulo: texto(d.titulo, 120) || 'Diário sem título', vinculo, nos, ligacoes,
       vista: { x: finito(d.vista?.x, 0), y: finito(d.vista?.y, 0), z: limitar(finito(d.vista?.z, 1), ZOOM_MIN, ZOOM_MAX) },
       editadoEm: texto(d.editadoEm, 40),
+      ...(d.fluxo === true ? { fluxo: true as const } : {}),
     }];
   });
 }

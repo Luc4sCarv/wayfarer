@@ -2,6 +2,8 @@
   // Bloco de estatísticas de ameaça (stat block do T20). Só apresenta: os dados vêm de regras/ameaca.ts (gerarAmeaca) ou de uma
   // ficha de ameaça/NPC montada direto nesse formato. Folha clara com títulos e rótulos no acento; imprime em preto e branco/cor.
   import type { DadosAmeaca } from '../regras/ameaca';
+  import { textoExtra } from '../dados';
+  import { semCritico } from '../rolagens';
   import { NOME_TIPO_DANO, tiposDeTexto } from '../regras/defesas';
   import { corLegivel, corValida } from '../fichaCores';
   import { observarApp, temaDoApp } from '../temaApp';
@@ -40,10 +42,10 @@
   {#if parte === 'inteiro'}
   <hr />
   {#if dados.corpoACorpo.length}
-    <p><b class="am-r">Corpo a Corpo</b> {#each dados.corpoACorpo as a, i}{#if i > 0}{' ou '}{/if}<b>{a.nome}</b> {a.bonus} ({a.dano}{tipo(a.tipoDano)}{a.critico ? `, ${a.critico}` : ''}){/each}</p>
+    <p><b class="am-r">Corpo a Corpo</b> {#each dados.corpoACorpo as a, i}{#if i > 0}{' ou '}{/if}<b>{a.nome}</b> {a.bonus}{a.pericia ? ` em ${a.pericia}` : ''} ({a.dano}{tipo(a.tipoDano)}{a.extra ? `, extra ${textoExtra(a.extra)}` : ''}{a.critico ? `, ${semCritico(a.critico) ? 'sem crítico' : a.critico}` : ''}){/each}</p>
   {/if}
   {#if dados.aDistancia.length}
-    <p><b class="am-r">À Distância</b> {#each dados.aDistancia as a, i}{#if i > 0}{' ou '}{/if}<b>{a.nome}</b> {a.bonus} ({a.dano}{tipo(a.tipoDano)}{a.critico ? `, ${a.critico}` : ''}){/each}</p>
+    <p><b class="am-r">À Distância</b> {#each dados.aDistancia as a, i}{#if i > 0}{' ou '}{/if}<b>{a.nome}</b> {a.bonus}{a.pericia ? ` em ${a.pericia}` : ''} ({a.dano}{tipo(a.tipoDano)}{a.extra ? `, extra ${textoExtra(a.extra)}` : ''}{a.critico ? `, ${semCritico(a.critico) ? 'sem crítico' : a.critico}` : ''}){/each}</p>
   {/if}
   {#if dados.habilidades.length}
     <div class="am-habs">

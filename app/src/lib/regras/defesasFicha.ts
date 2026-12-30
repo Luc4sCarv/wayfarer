@@ -1,6 +1,8 @@
+import { poderDaComplicacao } from './regrasDosLivros';
 // Defesas efetivas de uma ficha e de uma ameaça (TS puro): efeitos estruturados + defesas estruturadas (ou o texto livre).
-import { efeitosRacaAtivos } from './calculos';
+import { calcular, efeitosRacaAtivos } from './calculos';
 import { defesasVazias, interpretarDefesas, juntarDefesas, tipoDeTexto, type Defesas, type OrigemEfeito, type RD, type TextoInterpretado } from './defesas';
+import { especificoDe } from './magicos';
 import type { Catalogo, Efeito, Ficha } from './tipos';
 
 export interface DefesasEfetivas {
@@ -48,10 +50,34 @@ export function defesasDasCondicoes(ids: readonly string[], cat: Pick<Catalogo, 
 
 /** RD/imunidades que a ficha ganha sozinha: raça, poderes com efeito estruturado, armadura/escudo e condições ativas. */
 export function defesasAutomaticas(f: Ficha, cat: Catalogo): Defesas {
-  const l: Defesas[] = [deEfeitos(efeitosRacaAtivos(f, cat), 'raça', 'habilidade')];
-  const poderes = [...f.poderesGerais, ...f.poderesConcedidos, ...f.poderesClasse.map((p) => p.id)];
-  for (const id of new Set(poderes)) l.push(deEfeitos((cat.poderes[id] as { efeitos?: Efeito[] } | undefined)?.efeitos, id, 'habilidade'));
-  for (const e of [f.armadura, f.escudo]) if (e) l.push(deEfeitos(cat.armaduras[e.id]?.efeitos, e.id, 'item'));
+  // o que é da F2b e das classes vem da conta da ficha (fórmulas, botões e só com o aceite)
+  const antigos = (e: Efeito[] | undefined) => e?.filter((x) => x.regra !== 'f2b' && x.regra !== 'classes' && (x.regra !== 'ate-classes' || f.classesNaConta !== true));
+  const l: Defesas[] = [deEfeitos(antigos(efeitosRacaAtivos(f, cat)), 'raça', 'habilidade')];
+  if (f.poderesNaConta === true || f.classesNaConta === true) {
+    const { rd, imunidades } = calcular(f, cat).poderes;
+    for (const x of rd) l.push(deEfeitos([{ tipo: 'reducao_dano', valor: x.valor, ...(x.dano ? { dano: x.dano } : {}) }], x.fonte, 'habilidade'));
+    for (const x of imunidades) l.push(deEfeitos([{ tipo: 'imunidade', alvo: x.alvo }], x.fonte, 'habilidade'));
+  }
+  // encantos, itens específicos e acessórios (F2e): a conta é a dos itens em uso
+  if (f.itensNaConta === true && f.magicosNaConta === true) {
+    for (const x of calcular(f, cat).rdMagicos ?? []) l.push(deEfeitos([{ tipo: 'reducao_dano', valor: x.valor, ...(x.dano ? { dano: x.dano } : {}) }], x.fonte, 'item'));
+  }
+  const poderes = [...f.poderesGerais, ...f.poderesConcedidos, ...f.poderesClasse.map((p) => p.id), poderDaComplicacao(f, cat) ?? ''];
+  for (const id of new Set(poderes.filter(Boolean))) l.push(deEfeitos(antigos((cat.poderes[id] as { efeitos?: Efeito[] } | undefined)?.efeitos), id, 'habilidade'));
+  for (const e of [f.armadura, f.escudo]) {
+    const peca = e && !e.guardado ? cat.armaduras[e.id] : undefined;
+    if (!peca) continue;
+    l.push(deEfeitos(peca.efeitos, e!.id, 'item'));
+    // adamante e gelo eterno na armadura ou no escudo dão RD (só com os itens na conta)
+    if (f.itensNaConta !== true) continue;
+    const tipo = peca.tipo === 'escudo' ? 'escudo' : `armadura_${peca.tipo}`;
+    // o item específico já vem com as melhorias dele (o Baluarte anão é de adamante)
+    const especifico = f.magicosNaConta === true ? especificoDe(cat, e!.id, e!.mods) : undefined;
+    for (const m of new Set([...(Array.isArray(e!.mods) ? e!.mods : []), ...(especifico?.melhorias ?? [])])) {
+      const efeitos = cat.melhorias[m]?.efeitos?.filter((x) => !Array.isArray(x.somente) || x.somente.includes(tipo));
+      l.push(deEfeitos(efeitos, `${especifico?.nome ?? peca.nome} (${cat.melhorias[m]?.nome})`, 'item'));
+    }
+  }
   if (f.livroARisca !== false) l.push(defesasDasCondicoes(f.condicoes, cat));
   return juntarDefesas(...l);
 }

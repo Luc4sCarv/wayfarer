@@ -2,6 +2,7 @@
   import MolduraCard from './MolduraCard.svelte';
   import CaixaNumero from './CaixaNumero.svelte';
   import ContaRolagem from './ContaRolagem.svelte';
+  import ParesDados from './ParesDados.svelte';
   import type { Rolagem } from '../dados';
 
   let { autor, rolagem, rotulo, etiqueta = '' }: { autor: string; rolagem: Rolagem; rotulo: string; etiqueta?: string } = $props();
@@ -13,6 +14,7 @@
     {#if etiqueta}<div class="etq">{etiqueta}</div>{/if}
     <CaixaNumero {rolagem} />
     <ContaRolagem {rolagem} />
+    <ParesDados {rolagem} />
     <div class="rot">{rotulo}</div>
   </div>
 </MolduraCard>

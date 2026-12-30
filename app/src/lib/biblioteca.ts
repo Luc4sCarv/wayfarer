@@ -309,10 +309,12 @@ export async function excluirItem(caminho: string): Promise<void> {
 }
 
 export function separarCaminho(caminho: string): { pasta: string; nome: string } {
-  const p = caminho.split('/');
+  // a raiz de outro sistema tem mais de um nível (sistemas/<id>/galerias)
+  const raiz = [RAIZ_GALERIAS, RAIZ_BIBLIOTECA].find((r) => caminho.startsWith(`${r}/`)) ?? caminho.split('/')[0];
+  const p = caminho.slice(raiz.length + 1).split('/');
   const nome = p[p.length - 1];
-  if (p[0] === RAIZ_GALERIAS) return { nome, pasta: `@${p.slice(1, -1).join('/')}` };
-  return { nome, pasta: p.slice(1, -1).join('/') };
+  if (raiz === RAIZ_GALERIAS) return { nome, pasta: `@${p.slice(0, -1).join('/')}` };
+  return { nome, pasta: p.slice(0, -1).join('/') };
 }
 
 /** Grava uma imagem ou PDF em `pasta` (criada se não existir). O nome ganha sufixo se repetir. */

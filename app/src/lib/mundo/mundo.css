@@ -1,0 +1,85 @@
+/* Controles das telas de Mundos (tudo sob .mu), com as variáveis do tema do app. */
+/* cor própria: nada aqui dentro herda de uma regra de outra tela */
+.mu { color: var(--texto); }
+.mu input:not([type='checkbox']):not([type='radio']):not([type='file']),
+.mu select {
+  min-width: 0;
+  height: 34px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-p);
+  background: var(--campo);
+  color: var(--texto);
+  font: inherit;
+  font-size: 13px;
+}
+.mu .mu-b {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-p);
+  background: var(--superf);
+  color: var(--texto);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mu .mu-b:hover:not(:disabled) { background: var(--hover); }
+.mu .mu-b:disabled { opacity: 0.45; cursor: default; }
+.mu .mu-b.pri { border-color: var(--sage); background: var(--sage); color: var(--sobre-sage); }
+.mu .mu-b.pri:hover:not(:disabled) { background: var(--sage); filter: brightness(1.08); }
+.mu .mu-b.perigo { color: var(--erro); }
+.mu .mu-b.ico { width: 34px; padding: 0; flex: none; }
+.mu .mu-b.mini { height: 26px; padding: 0 8px; font-size: 12px; }
+.mu .mu-b.ico.mini { width: 26px; padding: 0; }
+.mu .mu-b.solto { border-color: transparent; background: none; }
+.mu button:focus-visible, .mu [tabindex]:focus-visible, .mu input:focus-visible, .mu select:focus-visible, .mu [contenteditable]:focus-visible { outline: 2px solid var(--sage); outline-offset: 1px; }
+
+.mu .mu-erro { margin: 0; padding: 6px 12px; color: var(--erro); display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.mu .mu-vazio { color: var(--muted); }
+.mu .mu-rotulo { font-size: 12px; color: var(--muted); }
+
+.mu .mu-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 26px;
+  box-sizing: border-box;
+  padding: 0 4px 0 9px;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-pilula);
+  background: var(--chip);
+  font-size: 12.5px;
+}
+.mu .mu-chip > button { border: 0; background: none; padding: 0; color: var(--texto); font: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.mu .mu-chip > .nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mu .mu-chip > .x { width: 18px; height: 18px; justify-content: center; flex: none; color: var(--muted); border-radius: var(--raio-circ); }
+.mu .mu-chip > .x:hover { color: var(--texto); background: var(--hover); }
+
+.mu .mu-fundo { position: fixed; inset: 0; z-index: 2000; display: flex; justify-content: center; align-items: flex-start; padding: 10vh 16px 16px; background: rgba(0, 0, 0, 0.5); }
+.mu .mu-modal {
+  width: min(520px, 100%);
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  padding: 18px 20px;
+  overflow: auto;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio);
+  background: var(--painel);
+  color: var(--texto);
+  box-shadow: var(--elev-3);
+}
+.mu .mu-modal h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 20px; }
+.mu .mu-modal p { margin: 0; font-size: 13.5px; line-height: 1.5; }
+.mu .mu-botoes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }

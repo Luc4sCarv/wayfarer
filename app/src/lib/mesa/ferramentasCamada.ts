@@ -19,7 +19,7 @@ export interface FerramentaCamada {
 }
 
 const BASE: FerramentaCamada[] = [
-  { id: 'imagem', rotulo: 'Novo token com imagem' },
+  { id: 'imagem', rotulo: 'Colocar arte da galeria' },
   { id: 'branco', rotulo: 'Novo token em branco' },
   { id: 'selecionar', rotulo: 'Selecionar tudo desta camada' },
   { id: 'travar', rotulo: 'Travar a camada' },

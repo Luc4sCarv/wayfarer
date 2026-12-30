@@ -3,9 +3,11 @@
   import TriangleAlert from 'lucide-svelte/icons/triangle-alert';
   import { catalogo } from '../../conteudo';
   import { rolarTeste } from '../../rolagensFicha';
+  import { gastarNoTeste } from '../../regras/usosAtaque';
   import { usarFicha } from '../contexto';
   import { num, sa } from '../util';
   import MenuFicha from './MenuFicha.svelte';
+  import Sigla from '../../ui/Sigla.svelte';
   
   const c = usarFicha();
   const ficha = $derived(c.ficha);
@@ -20,6 +22,12 @@
   const dicaXp = $derived(c.xpProximo ? `XP ${ficha.xp} / ${c.xpProximo.xp} para o ${c.xpProximo.nivel}º nível${c.xpProximo.alcancou ? ' (alcançado)' : ''}` : 'Nível máximo');
   const rotulo = $derived(c.rotuloVoltar.replace(/^←\s*/, ''));
   let pop = $state<'avisos' | null>(null);
+  function rolarIniciativa() {
+    if (!iniciativa) return;
+    const r = rolarTeste(iniciativa.nome, iniciativa.calculo.total);
+    gastarNoTeste(ficha, d, 'iniciativa', iniciativa.nome);
+    c.emitir(r);
+  }
   function abrirPop(p: 'avisos', e: Event) {
     e.stopPropagation();
     pop = pop === p ? null : p;
@@ -65,14 +73,14 @@
           {#if c.podeDesfazerNivel}<button type="button" class="mini" title="Remove o último nível ganho pelo assistente" onclick={c.desfazerNivel}>Desfazer nível</button>{/if}
         </div>
       </div>
-      <div class="hc"><span class="rot">Raça</span><span class="v">{raca?.nome ?? '—'}</span></div>
-      <div class="hc"><span class="rot">Classe</span><span class="v" title={classesTexto}>{classesTexto}</span></div>
-      <div class="hc"><span class="rot">Origem</span><span class="v">{origem?.nome ?? 'Sem origem'}</span></div>
-      <div class="hc"><span class="rot">Divindade</span><span class="v">{deus?.nome ?? 'Sem divindade'}</span></div>
+      <div class="hc"><span class="rot">Raça<Sigla de={raca} /></span><span class="v" title={raca?.nome}>{raca?.nome ?? '—'}</span></div>
+      <div class="hc"><span class="rot">Classe<Sigla de={classe} /></span><span class="v" title={classesTexto}>{classesTexto}</span></div>
+      <div class="hc"><span class="rot">Origem<Sigla de={origem} /></span><span class="v" title={origem?.nome}>{origem?.nome ?? 'Sem origem'}</span></div>
+      <div class="hc"><span class="rot">Divindade<Sigla de={deus} /></span><span class="v" title={deus?.nome}>{deus?.nome ?? 'Sem divindade'}</span></div>
     </div>
     <div class="id-l3">
       {#if iniciativa}
-        <button type="button" class="inic" data-conta={iniciativa.calculo.texto} onclick={() => c.emitir(rolarTeste(iniciativa.nome, iniciativa.calculo.total))}>Iniciativa {sa(iniciativa.calculo.total)}</button>
+        <button type="button" class="inic" data-conta={iniciativa.calculo.texto} onclick={rolarIniciativa}>Iniciativa {sa(iniciativa.calculo.total)}</button>
       {/if}
       {@render avisosBt()}
     </div>

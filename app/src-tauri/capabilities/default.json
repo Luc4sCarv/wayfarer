@@ -4,7 +4,8 @@
   "description": "enables the default permissions",
   "windows": [
     "main",
-    "ficha-*"
+    "ficha-*",
+    "ameaca-*"
   ],
   "permissions": [
     "core:default",
@@ -109,6 +110,9 @@
         },
         {
           "path": "$APPDATA/galerias/**"
+        },
+        {
+          "path": "$APPDATA/sistemas/**"
         }
       ]
     },
@@ -120,6 +124,9 @@
         },
         {
           "path": "$APPDATA/galerias/**"
+        },
+        {
+          "path": "$APPDATA/sistemas/**"
         }
       ]
     }

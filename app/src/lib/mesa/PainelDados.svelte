@@ -2,7 +2,7 @@
   import PainelFlutuante from './PainelFlutuante.svelte';
   import IconeDado from './IconeDado.svelte';
   import { ABAS_VISIBILIDADE, LINHAS_DADOS, MODS, expressaoGrade } from './painelDados';
-  import { MAX_DADOS, type ModDado } from '../dados';
+  import { MAX_DADOS, ROTULO_MODO, type ModDado, type ModoRolagem } from '../dados';
   import { Play } from 'lucide-svelte';
   import type { Visibilidade } from './chat';
   import type { Posicao } from './mapa';
@@ -10,7 +10,7 @@
   let { pos, onrolar, onfechar, largReal = $bindable(0), altReal = $bindable(0) }: {
     pos: Posicao;
     /** rola a expressão (o pai manda para o chat) */
-    onrolar: (expressao: string, visibilidade: Visibilidade) => void;
+    onrolar: (expressao: string, visibilidade: Visibilidade, modo?: ModoRolagem) => void;
     onfechar: () => void;
     largReal?: number;
     altReal?: number;
@@ -19,11 +19,18 @@
   let vis = $state<Visibilidade>('todos');
   let mod = $state<ModDado | null>(null);
   let avancada = $state(false);
+  /** vale para os cliques e para a expressão, até ser trocado */
+  let modo = $state<ModoRolagem | null>(null);
+  const MODOS: { id: ModoRolagem | null; nome: string; dica: string }[] = [
+    { id: null, nome: 'Normal', dica: 'Cada dado é rolado uma vez' },
+    { id: 'vantagem', nome: ROTULO_MODO.vantagem, dica: 'Cada dado é rolado duas vezes e fica o maior' },
+    { id: 'desvantagem', nome: ROTULO_MODO.desvantagem, dica: 'Cada dado é rolado duas vezes e fica o menor' },
+  ];
   let expr = $state('');
 
   function clicar(i: number, qtd: number) {
     const linha = LINHAS_DADOS[i];
-    onrolar(expressaoGrade(linha, qtd, mod), vis);
+    onrolar(expressaoGrade(linha, qtd, mod), vis, modo ?? undefined);
     if (linha.faces !== 'f') mod = null; // o modificador vale só para o próximo clique
   }
   /** o que está na caixa de cada dado (fica para repetir) */
@@ -37,7 +44,7 @@
   }
   function rolarAvancada() {
     if (!expr.trim()) return;
-    onrolar(expr.trim(), vis);
+    onrolar(expr.trim(), vis, modo ?? undefined);
   }
 </script>
 
@@ -46,6 +53,12 @@
   <div class="abas" role="tablist" aria-label="Quem vê a rolagem" title="Quem vê a rolagem">
     {#each ABAS_VISIBILIDADE as a (a.id)}
       <button role="tab" aria-selected={vis === a.id} class:ativa={vis === a.id} title={a.dica} onclick={() => (vis = a.id)}>{a.nome}</button>
+    {/each}
+  </div>
+
+  <div class="abas" role="radiogroup" aria-label="Como rolar">
+    {#each MODOS as m (m.nome)}
+      <button type="button" role="radio" aria-checked={modo === m.id} class:ativa={modo === m.id} title={m.dica} onclick={() => (modo = m.id)}>{m.nome}</button>
     {/each}
   </div>
 

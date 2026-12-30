@@ -86,7 +86,9 @@ export function lerHtmlRoll20(html: string): Roll20Bruto {
       if (!nome || b.ataques.length >= MAX_ITENS) continue;
       const linha = linhaDe(el, desc);
       const notas = limpar(linha?.querySelector('[name="attr_ataquedescricao"]')?.getAttribute('value'), 1000);
-      b.ataques.push({ nome, resumo: limpar(linha?.querySelector(`[name="${desc}"]`)?.textContent, 80), distancia, notas });
+      const coluna = (campo: string) => limpar(linha?.querySelector(`[name="${campo}"]`)?.getAttribute('value'), 40);
+      const [danoExtra, dadosExtra] = [coluna('attr_danoextraataque'), coluna('attr_dadoextraataque')];
+      b.ataques.push({ nome, resumo: limpar(linha?.querySelector(`[name="${desc}"]`)?.textContent, 80), distancia, notas, ...(danoExtra && danoExtra !== '0' ? { danoExtra } : {}), ...(dadosExtra && dadosExtra !== '0' ? { dadosExtra } : {}) });
     }
   }
   b.habilidades = textos(doc, 'attr_menacenameability', 'attr_menaceabilitydescription');

@@ -13,4 +13,7 @@
   {:else}
     <p class="vazio">Nenhum sentido especial.</p>
   {/if}
+  {#if d.poderes.deslocamentos.length}
+    <ul class="auto" data-testid="deslocamentos">{#each d.poderes.deslocamentos as t}<li>{t}</li>{/each}</ul>
+  {/if}
 </section>

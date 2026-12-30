@@ -1,11 +1,11 @@
 // Rolagens ligadas à ficha: teste de perícia e ataque (com crítico). TS puro.
-import { multiplicarDados, rolar, type Resultado, type Rng, type Rolagem } from './dados';
+import { multiplicarDados, rolar, rolarDanoComExtra, somarNoCritico, type DanoExtra, type Rng, type Rolagem, type ModoRolagem } from './dados';
 
 const comSinal = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 
 /** 1d20 + total da perícia. */
-export function rolarPericia(bonus: number, rng: Rng = Math.random): Rolagem {
-  const r = rolar(`1d20${comSinal(Math.trunc(bonus))}`, rng);
+export function rolarPericia(bonus: number, rng: Rng = Math.random, modo?: ModoRolagem): Rolagem {
+  const r = rolar(`1d20${comSinal(Math.trunc(bonus))}`, rng, modo);
   if (!r.ok) throw new Error(r.erro);
   return r.valor;
 }
@@ -26,23 +26,32 @@ export interface RolagemAtaque {
   margem: number;
   mult: number;
   d20: number;
+  /** quanto do dano só existe por ser crítico (Dilacerante, Lancinante) */
+  noCritico?: number;
   /** 1 natural no d20 */
   falhaCritica: boolean;
 }
 
+/** O jeito explícito de dizer que o ataque não tem crítico: "—" (ou "-", "sem crítico"). Vazio é o padrão 20/x2. */
+export const semCritico = (texto: string) => /^\s*([—–-]|sem( cr[ií]tico)?)\s*$/i.test(texto);
+
 /**
  * Teste de ataque (1d20 + bônus) e dano. Crítico quando o d20 natural >= margem de ameaça:
  * os dados de dano são multiplicados (1d8+3 x2 = 2d8+3); bônus fixos não multiplicam (Livro Básico, Combate).
+ * `extra` (dano extra do ataque) soma ao dano e nunca multiplica.
  */
-export function rolarAtaque(bonus: number, dano: string, criticoTexto: string, rng: Rng = Math.random): RolagemAtaque {
-  const teste = rolarPericia(bonus, rng);
+/** `modo` (vantagem/desvantagem) vale para o d20 do teste; o dano rola normal. */
+export function rolarAtaque(bonus: number, dano: string, criticoTexto: string, rng: Rng = Math.random, extra?: DanoExtra, modo?: ModoRolagem): RolagemAtaque {
+  const teste = rolarPericia(bonus, rng, modo);
   const d20 = teste.termos[0].tipo === 'dados' ? teste.termos[0].resultados[0] : 0;
   const { margem, mult } = lerCritico(criticoTexto);
-  const sem = criticoTexto.trim() === '—';
+  const sem = semCritico(criticoTexto);
   const critico = !sem && d20 >= margem;
   const expr = critico ? multiplicarDados(dano, mult) : dano;
-  const r: Resultado<Rolagem> = rolar(expr, rng);
-  return { teste, dano: r.ok ? r.valor : null, critico, margem, mult, d20, falhaCritica: d20 === 1 };
+  let rolado = rolarDanoComExtra(expr, extra, rng);
+  let noCritico = 0;
+  if (critico && rolado) ({ rolagem: rolado, somado: noCritico } = somarNoCritico(rolado, extra, mult));
+  return { teste, dano: rolado, critico, margem, mult, d20, falhaCritica: d20 === 1, ...(noCritico ? { noCritico } : {}) };
 }
 
 const ROTULO_DANO: Record<string, string> = { perfuracao: 'Perfuração', corte: 'Corte', impacto: 'Impacto', fogo: 'Fogo', frio: 'Frio', eletricidade: 'Eletricidade', acido: 'Ácido', luz: 'Luz', trevas: 'Trevas', psiquico: 'Psíquico', essencia: 'Essência', mental: 'Mental' };

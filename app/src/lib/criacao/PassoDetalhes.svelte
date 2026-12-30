@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Complicacoes from '../ui/Complicacoes.svelte';
   import { TEMAS, temaDe, inicialDe } from '../fichaUi';
   import { usarAssist } from './contexto';
   import { MAX_HISTORIA_RESUMO } from '../regras/molduras';
@@ -47,4 +48,6 @@
     </select>
     <small class="mut">O assistente já mostra o tema escolhido. Dá para mudar depois, na engrenagem da ficha.</small>
   </label>
+  <Complicacoes cat={c.cat} escolha={c.r.complicacao} classe={c.r.classeId} d={c.an.d} livro={c.r.livroARisca !== false}
+    mudar={(valor) => c.alterar((r) => { r.complicacao = valor; })} />
 </section>

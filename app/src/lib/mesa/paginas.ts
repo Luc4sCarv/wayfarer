@@ -408,6 +408,9 @@ export function travarCamada(p: Pagina, camada: CamadaId, travada: boolean): Pag
 }
 export const camadaTravada = (p: Pick<Pagina, 'camadas'>, camada: CamadaId): boolean => ehCamadaUsavel(camada) && p.camadas[camada as keyof CamadasPagina].travada === true;
 
+/** posição na nova célula; a imagem (recorte) tem tamanho em px e muda junto (o token já é medido em células) */
+const escalarObjeto = (o: ObjetoMapa, k: number): ObjetoMapa => (ehRecorte(o) ? ({ ...o, x: o.x * k, y: o.y * k, largura: o.largura * k, altura: o.altura * k } as ObjetoMapa) : { ...o, x: o.x * k, y: o.y * k });
+
 /**
  * Muda o tamanho da célula mantendo o mapa e a grade alinhados: imagem, deslocamento da grade e posições
  * acompanham a proporção (o canvas continua com as mesmas células).
@@ -421,9 +424,9 @@ export function redimensionarCelula(p: Pagina, novoTam: number): Pagina {
     grade: { ...p.grade, dx: p.grade.dx * k, dy: p.grade.dy * k },
     fundo: p.fundo ? { ...p.fundo, x: p.fundo.x * k, y: p.fundo.y * k, escala: p.fundo.escala * k } : null,
     objetos: {
-      tokens: p.objetos.tokens.map((o) => ({ ...o, x: o.x * k, y: o.y * k })),
-      mestre: p.objetos.mestre.map((o) => ({ ...o, x: o.x * k, y: o.y * k })),
-      frente: p.objetos.frente.map((o) => ({ ...o, x: o.x * k, y: o.y * k })),
+      tokens: p.objetos.tokens.map((o) => escalarObjeto(o, k)),
+      mestre: p.objetos.mestre.map((o) => escalarObjeto(o, k)),
+      frente: p.objetos.frente.map((o) => escalarObjeto(o, k)),
     },
     luz: escalarLuz(p.luz, k),
   };

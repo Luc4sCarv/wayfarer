@@ -4,13 +4,14 @@
   import { confirmar } from '../ui/confirmar';
   // Aba "Ameaças" do mestre: lista de fichas de ameaça/NPC (criar, editar, duplicar, apagar), editor no formato do bloco 6.11,
   // rolagens (para o chat, abertas ou ocultas) e "colocar no mapa" / arrastar o cartão até o mapa.
-  import { Plus, Copy, Trash2, MapPinPlus, ArrowLeft, Dices, GripVertical, BookMarked, Library, MessageSquare, ChevronRight, Swords, Wand2 } from 'lucide-svelte';
+  import { Plus, Copy, Trash2, MapPinPlus, ArrowLeft, Dices, GripVertical, BookMarked, Library, MessageSquare, ChevronRight, Swords, Wand2, PictureInPicture2, ExternalLink } from 'lucide-svelte';
   import Pastas from '../ui/Pastas.svelte';
   import { carregarMenu, carregarPastasMesa, salvarPastasMesa, trazerPastas, type Arvore } from '../pastas';
   import { catalogo, carregarMagias } from '../conteudo';
   import { textoPoder } from '../textoChat';
   import { NOME_TIPO_DANO, tiposDeTexto } from '../regras/defesas';
   import { TABELA_NPC } from '../regras/npc';
+  import { textoExtra } from '../dados';
   import BlocoAmeaca from '../ameaca/BlocoAmeaca.svelte';
   import TemaAmeaca from '../ameaca/TemaAmeaca.svelte';
   import EditorAmeaca from '../ameaca/EditorAmeaca.svelte';
@@ -24,9 +25,16 @@
   import LivroARisca from '../ficha/blocos/LivroARisca.svelte';
   import { magiasDaAmeaca, nomesDeMagia, type MagiaDeAmeaca } from '../regras/magias/ameaca';
   import { contaDaAmeaca } from './combateTela';
+  import { NOME_ATRIBUTO, type AtributoId } from '../regras/tipos';
   import type { Token } from './tokens';
 
-  let { abrirId = null, ameacas, urlImagem, onmudar, oncolocar, onarrastar, onrolarataque, onrolarteste, onimagem, mesaId, onmensagem, onrolardano, memoria: lembrado, tokens = () => [], tokenPadrao = () => null, onlancar }: {
+  let { abrirId = null, ameacas, urlImagem, onmudar, oncolocar, onarrastar, onrolarataque, onrolarteste, onimagem, mesaId, onmensagem, onrolardano, memoria: lembrado, tokens = () => [], tokenPadrao = () => null, onlancar, solta = '', onsoltar, onjanela }: {
+    /** só a ficha desta ameaça, fora da lateral (janela sobre o mapa ou janela separada): sem a lista */
+    solta?: string;
+    /** tira a ficha da lateral para uma janela sobre o mapa; `ponto` = onde foi solta (coordenadas da tela) */
+    onsoltar?: (id: string, ponto?: { x: number; y: number }) => void;
+    /** abre a ficha numa janela do Windows (só no aplicativo) */
+    onjanela?: (id: string) => void;
     /** lançar a magia do bloco na mesa (`chave` é a de `magiasDaAmeaca`) */
     onlancar?: (a: AmeacaMestre, chave: string, tokenId: string | null, oculto: boolean) => void;
     /** os tokens de uma ameaça na página (as condições são deles) */
@@ -67,13 +75,39 @@
     if (ameacas.some((x) => x.id === p.id)) memoria.id = p.id;
   });
   let oculto = $state(false);
-  const editando = $derived(ameacas.find((a) => a.id === memoria.id) ?? null);
+  const editando = $derived(ameacas.find((a) => a.id === (solta || memoria.id)) ?? null);
   const abrirAmeaca = (id: string) => {
     memoria.id = id;
     memoria.aba = 'ataques';
   };
   const tipoDeDano = (t: string | undefined) => (t ? tiposDeTexto(t).map((x) => NOME_TIPO_DANO[x]).join(' ou ') : '');
   const temDado = (d: string) => /\d*d\d+/i.test(d);
+
+  // arrastar o nome para fora da lateral solta a ficha sobre o mapa
+  let arrasto = $state<{ x: number; y: number; fora: boolean } | null>(null);
+  function arrastarFicha(e: PointerEvent, id: string) {
+    if (e.button !== 0 || !onsoltar) return;
+    e.preventDefault();
+    const alvo = e.currentTarget as HTMLElement;
+    const painel = alvo.closest('aside') ?? alvo.closest('.am')!;
+    alvo.setPointerCapture(e.pointerId);
+    const mexer = (ev: PointerEvent) => {
+      if (!arrasto && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 6) return;
+      const c = painel.getBoundingClientRect();
+      arrasto = { x: ev.clientX, y: ev.clientY, fora: ev.clientX < c.left || ev.clientX > c.right };
+    };
+    const acabar = (ev: PointerEvent) => {
+      alvo.removeEventListener('pointermove', mexer);
+      alvo.removeEventListener('pointerup', acabar);
+      alvo.removeEventListener('pointercancel', acabar);
+      const a = arrasto;
+      arrasto = null;
+      if (ev.type === 'pointerup' && a?.fora) onsoltar!(id, { x: ev.clientX, y: ev.clientY });
+    };
+    alvo.addEventListener('pointermove', mexer);
+    alvo.addEventListener('pointerup', acabar);
+    alvo.addEventListener('pointercancel', acabar);
+  }
 
   // ataques, habilidades e magias em abas, como na ficha
   type AbaAm = MemoriaAmeacas['aba'];
@@ -170,8 +204,14 @@
   {#if editando}
     {@const a = editando}
     <header>
-      <button class="vol" title="Voltar à lista" aria-label="Voltar à lista" onclick={() => (memoria.id = null)}><ArrowLeft size={15} /></button>
-      <h3>{a.dados.nome}</h3>
+      {#if !solta}<button class="vol" title="Voltar à lista" aria-label="Voltar à lista" onclick={() => (memoria.id = null)}><ArrowLeft size={15} /></button>{/if}
+      {#if !solta}
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <h3 class="da-ameaca" class:solta-se={!!onsoltar} title={onsoltar ? 'Arraste para o mapa para tirar a ficha da lateral' : undefined} onpointerdown={(e) => arrastarFicha(e, a.id)}>{a.dados.nome}</h3>
+      {/if}
+      <span class="empurra"></span>
+      {#if onsoltar}<button class="ib" title="Tirar da lateral: a ficha fica numa janela sobre o mapa" aria-label="Tirar a ficha da lateral" onclick={() => onsoltar(a.id)}><PictureInPicture2 size={15} /></button>{/if}
+      {#if onjanela}<button class="ib" title="Abrir em janela separada (pode ir para outro monitor)" aria-label="Abrir em janela separada" onclick={() => onjanela(a.id)}><ExternalLink size={14} /></button>{/if}
       <button class="ib" title="Salvar na biblioteca" aria-label="Salvar na biblioteca" onclick={() => paraBiblioteca(a)}><BookMarked size={14} /></button>
       <button class="sec" title="Colocar no mapa" onclick={() => oncolocar(a)}><MapPinPlus size={14} /> No mapa</button>
     </header>
@@ -203,9 +243,9 @@
               {#each ataques as at, i (at.nome + i)}
                 {@const atual = conta!.ataque(at, at.alcance === 'distancia')}
                 <tr>
-                  <td class="an">{at.nome}<small>{[tipoDeDano(at.tipoDano), at.alcance === 'corpo' ? 'corpo a corpo' : 'à distância'].filter(Boolean).join(' · ')}</small></td>
+                  <td class="an">{at.nome}<small>{[tipoDeDano(at.tipoDano), at.alcance === 'corpo' ? 'corpo a corpo' : 'à distância', at.pericia].filter(Boolean).join(' · ')}</small></td>
                   <td><button type="button" class="num" title={atual.nota ? `Rolar o teste de ataque: ${at.bonus} no bloco, ${atual.nota}` : 'Rolar o teste de ataque'} aria-label="Rolar ataque de {at.nome}" onclick={() => onrolarteste(a, `${at.nome}: ataque`, atual.ataque.bonus, oculto, atual.nota)}>{atual.ataque.bonus}</button></td>
-                  <td><button type="button" class="num" class:longo={at.dano.includes(' ')} title="Rolar o dano" aria-label="Rolar dano de {at.nome}" disabled={!temDado(at.dano)} onclick={() => onrolardano(a, at, oculto)}>{at.dano}</button></td>
+                  <td><button type="button" class="num" class:longo={at.dano.includes(' ')} title="Rolar o dano" aria-label="Rolar dano de {at.nome}" disabled={!temDado(at.dano)} onclick={() => onrolardano(a, at, oculto)}>{at.dano}</button>{#if at.extra}<small class="extra" title="Dano extra: não multiplica no crítico">extra {textoExtra(at.extra)}</small>{/if}</td>
                   <td class="crit">{at.critico || 'x2'}</td>
                   <td><button type="button" class="ib" title="Atacar: escolher o alvo" aria-label="Atacar com {at.nome}" onclick={() => onrolarataque(a, at, oculto, tokenVisto?.id)}><Swords size={15} /></button></td>
                 </tr>
@@ -241,6 +281,14 @@
           {/each}
         </ul>
       {/if}
+      <h4>Atributos</h4>
+      <div class="atrs" role="group" aria-label="Atributos (clique para rolar)">
+        {#each a.dados.atributos as at (at.sigla)}
+          {@const id = at.sigla.toLowerCase() as AtributoId}
+          {@const r = conta!.testeAtributo(id, at.valor)}
+          <button type="button" title="Rolar teste de {NOME_ATRIBUTO[id]}{r.nota ? ` (${r.nota})` : ''}" aria-label="Rolar teste de {NOME_ATRIBUTO[id]}" onclick={() => onrolarteste(a, `Teste de ${NOME_ATRIBUTO[id]}`, r.bonus, oculto, r.nota)}><span>{at.sigla}</span><strong>{r.bonus}</strong></button>
+        {/each}
+      </div>
       <h4>Testes e perícias</h4>
       {#snippet teste(titulo: string, rotulo: string, base: string)}
         {@const r = conta!.teste(titulo, base)}
@@ -285,6 +333,7 @@
   {/if}
 </div>
 
+{#if arrasto}<div class="solte" style="left:{arrasto.x + 12}px; top:{arrasto.y + 8}px" aria-hidden="true">{arrasto.fora ? 'Solte para abrir aqui' : 'Arraste até o mapa'}</div>{/if}
 {#if criando}<NovaAmeacaModal onfechar={() => (criando = false)} oncriar={criada} ids={ameacas.map((x) => x.id)} />{/if}
 {#if escolhendo}<DaBiblioteca onfechar={() => (escolhendo = false)} onescolher={daBiblioteca} />{/if}
 
@@ -338,12 +387,22 @@
   .lancar:hover { border-color: var(--sage); background: var(--sel); }
   .da-linha { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; padding-left: 16px; }
   .op { display: flex; flex-direction: row; align-items: center; gap: 6px; cursor: pointer; color: var(--texto); font-size: 12.5px; }
+  /* o nome na primeira linha, os botões na de baixo: ao lado, cortavam o nome */
+  h3.da-ameaca { flex: 1 1 calc(100% - 44px); }
+  .empurra { flex: 1; }
+  .solta-se { cursor: grab; touch-action: none; user-select: none; }
+  .solte { position: fixed; z-index: 60; padding: 5px 10px; border: 1px solid var(--borda-forte); border-radius: var(--raio-p); background: var(--painel); color: var(--texto); font-size: 12px; pointer-events: none; }
+  .atrs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+  .atrs button { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 2px; border: 1px solid var(--borda); border-radius: var(--raio-p); background: var(--superf-2); color: var(--texto); font: inherit; cursor: pointer; }
+  .atrs button:hover { border-color: var(--sage); background: var(--hover); }
+  .atrs span { font-size: 10.5px; text-transform: uppercase; color: var(--muted); }
+  .atrs strong { font-size: 14px; font-variant-numeric: tabular-nums; }
   .bts { display: flex; flex-wrap: wrap; gap: 5px; }
   .atq { width: 100%; border-collapse: collapse; font-size: 12.5px; }
   .atq th { padding: 2px 3px; text-align: left; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
   .atq td { padding: 4px 3px; border-top: 1px solid var(--borda); vertical-align: middle; }
   .atq .an { width: 100%; min-width: 80px; font-weight: 600; overflow-wrap: anywhere; }
-  .atq .an small { display: block; font-weight: 400; color: var(--muted); font-size: 11px; }
+  .atq .an small, .atq .extra { display: block; font-weight: 400; color: var(--muted); font-size: 11px; }
   .atq .num { min-width: 34px; max-width: 108px; padding: 4px 6px; border: 1px solid var(--borda); border-radius: var(--raio-p); background: var(--superf-2); color: var(--sage); font: inherit; font-weight: 700; font-size: 12px; cursor: pointer; }
   .atq .num:hover:not(:disabled) { border-color: var(--sage); background: var(--hover); }
   .atq .num:disabled { color: var(--muted); cursor: default; }

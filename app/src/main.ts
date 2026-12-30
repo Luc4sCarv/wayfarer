@@ -5,12 +5,22 @@ import { iniciarConfigMesa } from './lib/configMesa';
 import App from './App.svelte';
 import { permiteMenuNativo } from './lib/mesa/menuContexto';
 import { podeFechar } from './lib/sair';
+import { gravador } from './lib/mundo/disco';
+import { confirmar } from './lib/ui/confirmar';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import JanelaFicha from './JanelaFicha.svelte';
+import JanelaAmeaca from './JanelaAmeaca.svelte';
 import DialogoApp from './lib/ui/DialogoApp.svelte';
 import SeletorImagem from './lib/ui/SeletorImagem.svelte';
 import HomebrewHost from './lib/ui/HomebrewHost.svelte';
 import AvisoLegal from './lib/ui/AvisoLegal.svelte';
+import { abrirComCopia } from './abrirComCopia.svelte';
+import { SISTEMA_ATIVO_ID } from './lib/sistemaAtivo';
+import { ativarLivros } from './lib/conteudo';
+import { carregarLivrosPadrao, idsDeLivros } from './lib/livros/preferencias';
+
+// a aparência do sistema de jogo (app.css: :root[data-sistema='...'])
+document.documentElement.dataset.sistema = SISTEMA_ATIVO_ID;
 
 // tema/cantos: aplica ao abrir e acompanha mudanças feitas em outra janela
 aplicarPreferencias();
@@ -25,28 +35,42 @@ document.addEventListener('contextmenu', (e) => {
 const alvo = document.getElementById('app')!;
 const p = new URLSearchParams(location.search);
 const idFicha = p.get('janela') === 'ficha' ? p.get('id') : null;
+const idAmeaca = p.get('janela') === 'ameaca' ? p.get('id') : null;
 
-if (idFicha) mount(JanelaFicha, { target: alvo, props: { id: idFicha } });
-else mount(App, { target: alvo });
+// os livros ligados entram antes da primeira tela (na janela de ficha, os que a principal mandou no endereço)
+const livrosDoInicio = (idFicha || idAmeaca) && p.has('livros') ? idsDeLivros(p.get('livros')!.split(',')) : carregarLivrosPadrao();
+const comLivros = (montar: () => void) => {
+  if (livrosDoInicio.length) void ativarLivros(livrosDoInicio).catch(() => {}).finally(montar);
+  else montar();
+};
+
+// a janela separada de uma ficha só existe depois de a principal ter aberto
+if (idFicha) comLivros(() => mount(JanelaFicha, { target: alvo, props: { id: idFicha } }));
+else if (idAmeaca) comLivros(() => mount(JanelaAmeaca, { target: alvo, props: { id: idAmeaca } }));
+else
+  abrirComCopia(alvo, () => comLivros(() => {
+    mount(App, { target: alvo });
+    // aviso legal: uma vez por abertura do app, por cima de tudo (a janela separada da ficha não mostra).
+    // Depois do App: o foco fica no aviso, e ao fechar volta para a tela de trás.
+    const alvoAviso = document.createElement('div');
+    document.body.appendChild(alvoAviso);
+    mount(AvisoLegal, { target: alvoAviso });
+  }));
 
 // fechar a janela principal (botão, Alt+F4, barra de tarefas) com a mesa aberta ou em combate pede confirmação
-if (!idFicha && '__TAURI_INTERNALS__' in window) {
+if (!idFicha && !idAmeaca && '__TAURI_INTERNALS__' in window) {
   try {
     void getCurrentWindow()
       .onCloseRequested(async (e) => {
+        // o que foi escrito nos mundos vai para o disco antes de a janela sumir
+        const salvo = await gravador.descarregar();
+        if (!salvo && !(await confirmar({ titulo: 'Mudanças não salvas', texto: 'Não foi possível salvar as últimas mudanças do mundo. Fechar mesmo assim?', confirmar: 'Fechar mesmo assim', cancelar: 'Ficar', perigo: true }))) return e.preventDefault();
         if (!(await podeFechar())) e.preventDefault();
       })
       .catch(() => {});
   } catch {
     /* fora do Tauri de verdade (testes com o invoke simulado) */
   }
-}
-
-// aviso legal: uma vez por abertura do app, por cima de tudo (a janela separada da ficha não mostra)
-if (!idFicha) {
-  const alvoAviso = document.createElement('div');
-  document.body.appendChild(alvoAviso);
-  mount(AvisoLegal, { target: alvoAviso });
 }
 
 // diálogos de confirmação/aviso do app (no lugar de confirm()/alert() nativos)

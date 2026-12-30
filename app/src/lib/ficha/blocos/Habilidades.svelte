@@ -2,11 +2,14 @@
   import Cartao from '../Cartao.svelte';
   import BotaoHomebrew from '../../ui/BotaoHomebrew.svelte';
   import EditorLinhaHb from './EditorLinhaHb.svelte';
+  import PoderesNaFicha from './PoderesNaFicha.svelte';
   import { ehIdHomebrew } from '../../homebrew/modelo';
   import { catalogo } from '../../conteudo';
   import { usarFicha } from '../contexto';
   import { casa } from '../util';
   import { textoPoder } from '../../textoChat';
+  import { passaNoFiltro, siglaDe } from '../../livros/mostrar';
+  import FiltroLivro from '../../ui/FiltroLivro.svelte';
 
   const c = usarFicha();
   const d = $derived(c.d);
@@ -14,11 +17,13 @@
   const grupoDe = (origem: string) => origem.replace(/\s*nv\s*\d+.*$/i, '').trim() || 'Outros';
   let buscaHab = $state('');
   let origemHab = $state('');
+  let livroHab = $state('');
   // linha criada pelo "+": limpa os filtros para ela aparecer
   $effect(() => {
     if (c.novoHb?.tipo === 'poder') {
       buscaHab = '';
       origemHab = '';
+      livroHab = '';
     }
   });
   const habChaves = $derived([...new Set(d.habilidades.map((h) => grupoDe(h.origem)))]);
@@ -27,7 +32,7 @@
     for (const h of d.habilidades) {
       const k = grupoDe(h.origem);
       if (origemHab && k !== origemHab) continue;
-      if (!casa(h.nome, buscaHab)) continue;
+      if (!casa(h.nome, buscaHab) || !passaNoFiltro(h, livroHab)) continue;
       m.set(k, [...(m.get(k) ?? []), h]);
     }
     return [...m.entries()];
@@ -42,13 +47,16 @@
       <option value="">Todas as origens</option>
       {#each habChaves as k}<option value={k}>{k}</option>{/each}
     </select>
+    <FiltroLivro bind:valor={livroHab} />
   </div>
+  <PoderesNaFicha />
   {#each habGrupos as [grupo, itens]}
     <h3>{grupo} <span class="mut">({itens.length})</span></h3>
     <div class="cartoes">
       {#each itens as h}
-        <Cartao titulo={h.nome} etiqueta={h.origem} aberto={c.novoHb?.id === h.id} onchat={c.temChat ? () => c.emitir({ ...textoPoder(h), linhas: [] }) : undefined}>
+        <Cartao titulo={h.nome} sigla={siglaDe(h)} etiqueta={h.origem} aberto={c.novoHb?.id === h.id} onchat={c.temChat ? () => c.emitir({ ...textoPoder(h), linhas: [] }) : undefined}>
           {#if ehIdHomebrew(h.id)}<EditorLinhaHb id={h.id} />{:else}<p>{h.descricao}</p>{/if}
+          {#if h.notas}<p class="notas"><b>{h.notas.join('; ')}</b></p>{/if}
           {#if prereqDe(h.id)}<p class="alerta"><b>Pré-requisito não cumprido: {prereqDe(h.id).join('; ')}</b></p>{/if}
         </Cartao>
       {/each}

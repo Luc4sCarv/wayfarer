@@ -192,3 +192,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
   :where(select) option:disabled { opacity: 0.45; cursor: default; }
   :where(select) optgroup { font-size: 0.9em; color: var(--muted); }
 }
+
+/* de que livro veio a entrada (só aparece com mais de um livro valendo: livros/mostrar.ts) */
+.sigla-livro { display: inline-block; margin-left: 6px; padding: 0 5px; border: 1px solid currentColor; border-radius: var(--raio-xs); font-family: var(--sans); font-size: 10px; font-weight: 600; font-style: normal; line-height: 15px; letter-spacing: 0.03em; vertical-align: 1px; white-space: nowrap; opacity: 0.75; }
+:where(select.filtro-livro) { font-size: 12px; }

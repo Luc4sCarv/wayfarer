@@ -2,10 +2,10 @@
 // mais o que o mapa precisa (tamanho, imagem do token, cor). Também: rolagens da ameaça para o chat (com opção oculta)
 // e o token ligado à ameaça (PV e PM próprios, copiados). TS puro. Nada daqui vai aos jogadores.
 import { nomeTamanho } from '../fichaUi';
-import { rolar, type Rolagem, type Rng } from '../dados';
+import { danoExtra, rolar, rolarDanoComExtra, type Rolagem, type Rng } from '../dados';
 import { comSinal } from '../regras/formato';
 import { defesasDeJson, tiposDeTexto } from '../regras/defesas';
-import type { AtaqueAmeaca, DadosAmeaca, HabilidadeAmeaca, PericiaAmeaca } from '../regras/ameaca';
+import { textoDoAtaque, type AtaqueAmeaca, type DadosAmeaca, type HabilidadeAmeaca, type PericiaAmeaca } from '../regras/ameaca';
 import { rolarAtaque } from '../rolagens';
 import { mensagemAtaque, mensagemRolagem, type Mensagem } from './chat';
 import type { Pt } from './geometria';
@@ -72,9 +72,13 @@ function ataqueDeJson(v: unknown): AtaqueAmeaca | null {
   if (!nome) return null;
   const bonus = bonusComSinal(txt(v.bonus, 8, '+0')) || '+0';
   const dano = txt(v.dano, 60);
-  const critico = txt(v.critico, 12);
+  // ameaça gerada de ficha antes da 0.2 guardou crítico vazio nas armas sem crítico; no livro só a rede é assim
+  const critico = txt(v.critico, 12) || (/^rede$/i.test(nome) ? '–' : '');
   const tipoDano = tiposDeTexto(txt(v.tipoDano, 60)).join(', ');
-  return { nome, bonus, dano, critico, texto: `${nome} ${bonus} (${[dano, critico].filter(Boolean).join(', ')})`, ...(tipoDano ? { tipoDano } : {}) };
+  const extra = ehObj(v.extra) ? danoExtra(v.extra.fixo, v.extra.dados) : undefined;
+  const pericia = txt(v.pericia, 60).trim();
+  const x = { nome, bonus, dano, critico, ...(extra ? { extra } : {}), ...(pericia ? { pericia } : {}) };
+  return { ...x, texto: textoDoAtaque(x), ...(tipoDano ? { tipoDano } : {}) };
 }
 const listaDe = <T>(v: unknown, f: (x: unknown) => T | null, max: number): T[] => (Array.isArray(v) ? v.slice(0, max).flatMap((x) => { const r = f(x); return r ? [r] : []; }) : []);
 
@@ -192,7 +196,7 @@ export function ataquesRolaveis(d: DadosAmeaca): AtaqueRolavel[] {
  */
 export function mensagensDoAtaque(autor: string, a: AtaqueAmeaca, oculto: boolean, rng: Rng = Math.random, agora = Date.now()): Mensagem[] {
   const bonus = bonusNumerico(a.bonus);
-  const r = rolarAtaque(bonus, a.dano.trim(), a.critico.trim() || '—', rng);
+  const r = rolarAtaque(bonus, a.dano.trim(), a.critico.trim(), rng, a.extra);
   if (!oculto) return [mensagemAtaque(autor, a.nome, r, agora)];
   const linhas: Mensagem[] = [mensagemRolagem(autor, `${a.nome} (oculto): ataque`, r.teste, agora, 'mestre')];
   if (r.dano) linhas.push(mensagemRolagem(autor, `${a.nome} (oculto): dano${r.critico ? ' (crítico)' : ''}`, r.dano, agora + 1, 'mestre'));
@@ -210,9 +214,9 @@ export interface MemoriaAmeacas {
 
 /** Só o dano de um ataque (botão "Dano" da tabela). null quando o dano escrito não é uma conta de dados. */
 export function mensagemDoDano(autor: string, a: AtaqueAmeaca, oculto: boolean, rng: Rng = Math.random, agora = Date.now()): Mensagem | null {
-  const r = rolar(a.dano.trim(), rng);
-  if (!r.ok) return null;
-  return mensagemRolagem(autor, oculto ? `${a.nome}: dano (oculto)` : `${a.nome}: dano`, r.valor, agora, oculto ? 'mestre' : 'todos');
+  const r = rolarDanoComExtra(a.dano.trim(), a.extra, rng);
+  if (!r) return null;
+  return mensagemRolagem(autor, oculto ? `${a.nome}: dano (oculto)` : `${a.nome}: dano`, r, agora, oculto ? 'mestre' : 'todos');
 }
 
 /** Teste de perícia/atributo/iniciativa da ameaça: 1d20 + bônus. */

@@ -1,7 +1,8 @@
-// Efeitos numéricos que os JSONs não codificam (efeitos: []), escritos à mão a partir do texto do livro.
-// Tudo que não está aqui permanece como texto na ficha.
+import { classeBaseId, temCaminhoArcanista } from './classes';
+// O `Mod` de um poder, condições que implicam outras e pré-requisitos.
+// Os números dos poderes estão nos JSONs (`efeitos`); quem lê é motorEfeitos.ts.
 import { semAcento } from './formato';
-import type { AtributoId, Catalogo, Prereq } from './tipos';
+import type { AtributoId, Catalogo, Parcela, Prereq } from './tipos';
 
 export interface Mod {
   pv?: number;
@@ -18,71 +19,9 @@ export interface Mod {
   ataque?: number;
   /** proficiências concedidas (chaves como em classe.proficiencias) */
   profs?: string[];
+  /** quanto de cada número vem de um atributo (chave: 'pv', 'pm', 'defesa', 'dano' ou 'pericia:<id>') */
+  porAtributo?: Record<string, NonNullable<Parcela['de']>>;
 }
-
-export interface CtxEfeito {
-  nivel: number;
-  /** nível na classe da habilidade/poder (= nível do personagem numa ficha de uma classe só) */
-  nivelClasse: number;
-  attr: (a: AtributoId) => number;
-  pesada: boolean;
-  /** quantos poderes da Tormenta o personagem possui */
-  poderesTormenta: number;
-}
-
-const tormenta = (c: CtxEfeito) => 1 + Math.floor(Math.max(0, c.poderesTormenta - 1) / 2);
-
-/** Poderes e habilidades (por id). O texto-fonte está no campo `descricao` do JSON respectivo. */
-export const EFEITOS: Record<string, (c: CtxEfeito) => Mod> = {
-  // --- poderes gerais (poderes.json) ---
-  vitalidade: (c) => ({ pv: c.nivel, pericias: { fortitude: 2 } }), // +1 PV/nível e +2 Fortitude
-  esquiva: () => ({ defesa: 2, pericias: { reflexos: 2 } }),
-  atletico: () => ({ pericias: { atletismo: 2 }, deslocamento: 3 }),
-  'vontade-de-ferro': (c) => ({ pm: Math.floor(c.nivel / 2), pericias: { vontade: 2 } }), // +1 PM por 2 níveis
-  investigador: (c) => ({ pericias: { investigacao: 2, intuicao: c.attr('int') } }), // + Int em Intuição
-  'sentidos-agucados': () => ({ pericias: { percepcao: 2 } }),
-  'saque-rapido': () => ({ pericias: { iniciativa: 2 } }),
-  encouracado: (c) => (c.pesada ? { defesa: 2 } : {}),
-  inexpugnavel: (c) => (c.pesada ? { pericias: { fortitude: 2, reflexos: 2, vontade: 2 } } : {}),
-  // --- poderes da Tormenta (bônus +1 e +1 a cada 2 outros poderes da Tormenta) ---
-  antenas: (c) => ({ pericias: { iniciativa: tormenta(c), percepcao: tormenta(c), vontade: tormenta(c) } }),
-  'articulacoes-flexiveis': (c) => ({ pericias: { acrobacia: tormenta(c), furtividade: tormenta(c), reflexos: tormenta(c) } }),
-  carapaca: (c) => ({ defesa: tormenta(c) }),
-  'maos-membranosas': (c) => ({ pericias: { atletismo: tormenta(c), fortitude: tormenta(c) } }),
-  'olhos-vermelhos': (c) => ({ pericias: { intimidacao: tormenta(c) } }),
-  // --- poderes de classe (classes/*.json) ---
-  'poder-magico': (c) => ({ pm: c.nivelClasse }), // arcanista: +1 PM por nível
-  'pele-de-ferro': (c) => (c.pesada ? {} : { defesa: 4 }),
-  'furia-da-savana': () => ({ deslocamento: 3 }),
-  'pernas-do-mar': () => ({ pericias: { acrobacia: 2, atletismo: 2 } }),
-  pistoleiro: () => ({ profs: ['armas_de_fogo'], danoFogo: 2 }),
-  'voz-poderosa': () => ({ pericias: { diplomacia: 2, intimidacao: 2 } }),
-  'forca-dos-penhascos': () => ({ pericias: { fortitude: 2 } }),
-  'liberdade-da-pradaria': () => ({ pericias: { reflexos: 2 } }),
-  'tranquilidade-dos-lagos': () => ({ pericias: { vontade: 2 } }),
-  gatuno: () => ({ pericias: { atletismo: 2 } }),
-  sombra: () => ({ pericias: { furtividade: 2 } }),
-  // --- habilidades de classe (progressão pelo nível) ---
-  rastreador: () => ({ pericias: { sobrevivencia: 2 } }),
-  // Instinto selvagem: +1 dano/Percepção/Reflexos no 3º nível e +1 a cada 6 níveis
-  'instinto-selvagem': (c) => {
-    const v = c.nivelClasse >= 3 ? 1 + Math.floor((c.nivelClasse - 3) / 6) : 0;
-    return { dano: v, pericias: { percepcao: v, reflexos: v } };
-  },
-  // Esquiva sagaz: +1 Defesa e Reflexos no 3º nível, +1 a cada 4 níveis (não com armadura pesada)
-  'esquiva-sagaz': (c) => {
-    if (c.nivelClasse < 3 || c.pesada) return {};
-    const v = 1 + Math.floor((c.nivelClasse - 3) / 4);
-    return { defesa: v, pericias: { reflexos: v } };
-  },
-  // Casca grossa (lutador): Defesa += Con (limitada pelo nível), +1 a cada 4 níveis a partir do 7º; não com armadura pesada
-  'casca-grossa': (c) => {
-    if (c.nivelClasse < 3 || c.pesada) return {};
-    return { defesa: Math.min(Math.max(0, c.attr('con')), c.nivelClasse) + (c.nivelClasse >= 7 ? Math.floor((c.nivelClasse - 3) / 4) : 0) };
-  },
-};
-
-/** Ids de poderes da Tormenta (categoria "tormenta" do poderes.json) são contados pelo chamador. */
 
 // ---------- Condições (condicoes.json) ----------
 
@@ -106,12 +45,18 @@ export const IMPLICA: Record<string, string[]> = {
 // ---------- Pré-requisitos ----------
 
 export interface CtxPrereq {
+  circuloMax?: number;
+  outrosPoderesDistincao?: number;
   nivel: number;
   nivelClasse: (classeId: string) => number;
   classeId: string;
   /** todas as classes do personagem (multiclasse); ausente = só classeId */
   classeIds?: string[];
   attr: (a: AtributoId) => number;
+  /** a raça e o que ela conta como (`conta_como`), para o pré-requisito `raca` */
+  racas?: string[];
+  /** a raça dá uma arma natural (pré-requisito `arma_natural_raca`) */
+  armaNaturalDeRaca?: boolean;
   /** ids de poderes possuídos (gerais + classe + origem + raça) */
   poderes: Set<string>;
   /** nomes normalizados dos poderes possuídos */
@@ -122,6 +67,8 @@ export interface CtxPrereq {
   temMagias: boolean;
   caminhoArcanista: string;
   poderesTormenta: number;
+  /** o que a pessoa escolheu dentro de habilidades (só com as classes na conta) */
+  escolhas?: Record<string, string[]>;
 }
 
 const ATRIBUTO_POR_NOME: Record<string, AtributoId> = {
@@ -153,6 +100,14 @@ function atomo(a: string, c: CtxPrereq, cat: Catalogo): string {
       }
       break;
     }
+    case 'CIRCULO':
+      ok = (c.circuloMax ?? 0) >= Number(arg);
+      desc = 'magias de ' + arg + 'º círculo';
+      break;
+    case 'PODERES_DISTINCAO':
+      ok = (c.outrosPoderesDistincao ?? 0) >= Number(arg);
+      desc = arg + ' outro(s) poder(es) da distinção';
+      break;
     case 'NIVEL':
       ok = c.nivel >= Number(arg);
       desc = `nível ${arg}`;
@@ -175,7 +130,7 @@ function atomo(a: string, c: CtxPrereq, cat: Catalogo): string {
       desc = `devoto de ${arg}`;
       break;
     case 'CLASSE':
-      ok = (c.classeIds ?? [c.classeId]).includes(norm(arg));
+      ok = (c.classeIds ?? [c.classeId]).some((id) => id === norm(arg) || classeBaseId(id, cat) === norm(arg));
       desc = `classe ${arg}`;
       break;
     case 'HABILIDADE':
@@ -193,9 +148,14 @@ function atomo(a: string, c: CtxPrereq, cat: Catalogo): string {
 export function checarTexto(texto: string, c: CtxPrereq, cat: Catalogo): string[] {
   if (/^Caminho do Arcanista:/i.test(texto)) {
     const alvo = norm(texto.split(':')[1] ?? '');
-    return (c.classeIds ?? [c.classeId]).includes('arcanista') && c.caminhoArcanista === alvo ? [] : [`Caminho do Arcanista: ${alvo}`];
+    return (c.classeIds ?? [c.classeId]).some((id) => temCaminhoArcanista(cat.classes[id] ?? { id })) && c.caminhoArcanista === alvo ? [] : [`Caminho do Arcanista: ${alvo}`];
   }
   if (/^Conhece a magia/i.test(texto)) return []; // não checado
+  if (/^Caminho do Cavaleiro:/i.test(texto)) {
+    const alvo = norm(texto.split(':')[1] ?? '');
+    return !c.escolhas || c.escolhas['caminho-do-cavaleiro']?.[0] === alvo ? [] : [`Caminho do Cavaleiro: ${alvo}`];
+  }
+  if (/^Devoto de um deus maior$/i.test(texto)) return c.divindadeId && c.divindadeId !== 'panteao' && !cat.deuses[c.divindadeId]?.status_divino ? [] : ['devoto de um deus maior'];
   const alternativas = texto.split(/\)\s*OU\s*\(/).map((x) => x.replace(/^\(|\)$/g, ''));
   let melhor: string[] | null = null;
   for (const alt of alternativas) {
@@ -219,6 +179,10 @@ function checarEstruturado(p: Prereq, c: CtxPrereq, cat: Catalogo): string[] {
       return c.poderes.has(p.poder ?? '') ? [] : [`poder ${p.poder}`];
     case 'pericia_treinada':
       return c.periciasTreinadas.has(p.pericia ?? '') ? [] : [`treinado em ${p.pericia}`];
+    case 'raca':
+      return !c.racas || (p.racas ?? []).some((r) => c.racas!.includes(r)) ? [] : [`ser ${(p.racas ?? []).map((r) => cat.racas[r]?.nome ?? r).join(' ou ')}`];
+    case 'arma_natural_raca':
+      return c.armaNaturalDeRaca === false ? ['arma natural de raça'] : [];
     case 'texto':
       return checarTexto(p.texto ?? '', c, cat);
     case 'ou': {
@@ -240,3 +204,6 @@ export function checarPrerequisitos(prereqs: Prereq[], c: CtxPrereq, cat: Catalo
 }
 
 export const normalizar = norm;
+
+/** A raça e o que ela conta como sendo (Meio-Elfo também é elfo). */
+export const racasDe = (racaId: string, cat: Catalogo): string[] => (racaId ? [racaId, ...(cat.racas[racaId]?.conta_como ?? [])] : []);

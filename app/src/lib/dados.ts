@@ -4,15 +4,20 @@
 export type Rng = () => number;
 
 export type Termo =
-  | { tipo: 'dados'; sinal: 1 | -1; qtd: number; faces: number; resultados: number[]; fudge?: boolean; mod?: ModDado }
-  | { tipo: 'const'; valor: number }; // valor já traz o sinal
+  | { tipo: 'dados'; sinal: 1 | -1; qtd: number; faces: number; resultados: number[]; fudge?: boolean; mod?: ModDado; /** vantagem/desvantagem: o par que não contou */ descartados?: number[]; /** dano extra: não multiplica no crítico */ extra?: true }
+  | { tipo: 'const'; valor: number; extra?: true }; // valor já traz o sinal
 
 export interface Rolagem {
   /** Expressão normalizada, ex.: "2d6+1d4+3". */
   expressao: string;
   termos: Termo[];
   total: number;
+  /** cada dado foi rolado em par, ficando o maior ou o menor */
+  modo?: ModoRolagem;
 }
+
+export type ModoRolagem = 'vantagem' | 'desvantagem';
+export const ROTULO_MODO: Record<ModoRolagem, string> = { vantagem: 'Vantagem', desvantagem: 'Desvantagem' };
 
 /** Modificadores de dado: '!' explode (dado extra), '!!' explode composto (soma no mesmo dado), '!p' penetrante (extra com -1). */
 export type ModDado = 'explode' | 'composto' | 'penetrante';
@@ -108,17 +113,84 @@ export function formatarExpressao(termos: Termo[]): string {
     .join('');
 }
 
+const soma = (l: readonly number[]) => l.reduce((a, b) => a + b, 0);
+
+/** Cada dado em par: fica o maior (vantagem) ou o menor. Com explosão, compara-se a cadeia inteira. */
+function rolarEmPares(c: { qtd: number; faces: number; fudge?: boolean; mod?: ModDado }, modo: ModoRolagem, sinal: 1 | -1, rng: Rng): { resultados: number[]; descartados: number[] } {
+  const resultados: number[] = [];
+  const descartados: number[] = [];
+  for (let i = 0; i < c.qtd; i++) {
+    const a = rolarTermo({ ...c, qtd: 1 }, rng);
+    const b = rolarTermo({ ...c, qtd: 1 }, rng);
+    // num termo subtraído, a vantagem é tirar menos
+    const querMaior = (modo === 'vantagem') === (sinal > 0);
+    const [fica, sai] = (querMaior ? soma(a) >= soma(b) : soma(a) <= soma(b)) ? [a, b] : [b, a];
+    resultados.push(...fica);
+    descartados.push(...sai);
+  }
+  return { resultados, descartados };
+}
+
 /** Rola a expressão. */
-export function rolar(texto: string, rng: Rng = Math.random): Resultado<Rolagem> {
+export function rolar(texto: string, rng: Rng = Math.random, modo?: ModoRolagem): Resultado<Rolagem> {
   const lida = lerExpressao(texto);
   if (!lida.ok) return lida;
-  const termos: Termo[] = lida.valor.map((c) =>
-    c.faces !== undefined
-      ? { tipo: 'dados', sinal: c.sinal, qtd: c.qtd!, faces: c.faces, resultados: rolarTermo({ qtd: c.qtd!, faces: c.faces, fudge: c.fudge, mod: c.mod }, rng), ...(c.fudge ? { fudge: true } : {}), ...(c.mod ? { mod: c.mod } : {}) }
-      : { tipo: 'const', valor: c.sinal * c.valor! },
-  );
-  return { ok: true, valor: { expressao: formatarExpressao(termos), termos, total: totalDe(termos) } };
+  const termos: Termo[] = lida.valor.map((c) => {
+    if (c.faces === undefined) return { tipo: 'const', valor: c.sinal * c.valor! };
+    const cru = { qtd: c.qtd!, faces: c.faces, fudge: c.fudge, mod: c.mod };
+    const rolados = modo ? rolarEmPares(cru, modo, c.sinal, rng) : { resultados: rolarTermo(cru, rng) };
+    return { tipo: 'dados', sinal: c.sinal, qtd: c.qtd!, faces: c.faces, ...rolados, ...(c.fudge ? { fudge: true } : {}), ...(c.mod ? { mod: c.mod } : {}) };
+  });
+  return { ok: true, valor: { expressao: formatarExpressao(termos), termos, total: totalDe(termos), ...(modo && termos.some((t) => t.tipo === 'dados') ? { modo } : {}) } };
 }
+
+/** O que soma ao dano sem multiplicar no crítico. */
+export interface DanoExtra {
+  fixo?: number;
+  /** "2d6", "1d6+1d4" */
+  dados?: string;
+  /** só no acerto crítico (Dilacerante, Lancinante); `ouBonus`: ou os bônus fixos multiplicados, o que der mais */
+  critico?: { valor: number; ouBonus?: boolean };
+}
+/** Só dados somados ("2d6", "1d6+1d4"), sem espaços; "" se não for. */
+export function dadosExtra(v: unknown): string {
+  const t = typeof v === 'string' ? v.replace(/\s+/g, '').replace(/^\+/, '').toLowerCase() : '';
+  return /^\d*d\d+(\+\d*d\d+)*$/.test(t) && t.length <= 40 && lerExpressao(t).ok ? t : '';
+}
+/** Monta o extra a partir de um número e de dados; undefined se não houver nada. */
+export function danoExtra(fixo: unknown, dados: unknown): DanoExtra | undefined {
+  const n = Number(typeof fixo === 'string' ? fixo.trim().replace('−', '-') : fixo);
+  const f = Number.isFinite(n) ? Math.max(-999, Math.min(999, Math.trunc(n))) : 0;
+  const d = dadosExtra(dados);
+  return f || d ? { ...(f ? { fixo: f } : {}), ...(d ? { dados: d } : {}) } : undefined;
+}
+/** "+5+2d6" (vazio sem extra). */
+export function textoExtra(x: DanoExtra | undefined): string {
+  if (!x) return '';
+  return (x.fixo ? (x.fixo > 0 ? `+${x.fixo}` : String(x.fixo)) : '') + (x.dados ? `+${x.dados}` : '');
+}
+/** Rola o dano e, à parte, o extra (marcado nos termos). null se o dano não for uma conta. */
+export function rolarDanoComExtra(dano: string, extra: DanoExtra | undefined, rng: Rng = Math.random, modo?: ModoRolagem): Rolagem | null {
+  const base = rolar(dano, rng, modo);
+  if (!base.ok) return null;
+  // dano nunca é negativo (os termos ficam como saíram, para a conta à vista)
+  const piso = (r: Rolagem): Rolagem => (r.total < 0 ? { ...r, total: 0 } : r);
+  const mais = extra ? rolar(textoExtra(extra).replace(/^\+/, ''), rng, modo) : null;
+  if (!mais?.ok) return piso(base.valor);
+  const termos = [...base.valor.termos, ...mais.valor.termos.map((t): Termo => ({ ...t, extra: true }))];
+  return piso({ expressao: formatarExpressao(termos), termos, total: totalDe(termos), ...(base.valor.modo ? { modo: base.valor.modo } : {}) });
+}
+/** Junta o dano que só existe no crítico; devolve a rolagem nova e quanto entrou. */
+export function somarNoCritico(r: Rolagem, extra: DanoExtra | undefined, mult: number): { rolagem: Rolagem; somado: number } {
+  const c = extra?.critico;
+  if (!c) return { rolagem: r, somado: 0 };
+  const fixos = r.termos.reduce((s, t) => (t.tipo === 'const' && !t.extra ? s + t.valor : s), 0);
+  const somado = Math.max(c.valor, c.ouBonus ? fixos * (mult - 1) : 0);
+  const termos: Termo[] = [...r.termos, { tipo: 'const', valor: somado }];
+  return { rolagem: { ...r, expressao: formatarExpressao(termos), termos, total: Math.max(0, totalDe(termos)) }, somado };
+}
+/** Quanto do total veio do dano extra (0 sem extra). */
+export const totalExtra = (r: Rolagem): number => totalDe(r.termos.filter((t) => t.extra));
 
 export function totalDe(termos: Termo[]): number {
   return termos.reduce((s, t) => s + (t.tipo === 'dados' ? t.sinal * t.resultados.reduce((a, b) => a + b, 0) : t.valor), 0);
@@ -128,21 +200,52 @@ export function totalDe(termos: Termo[]): number {
 export type Parte = { t: 'txt'; texto: string } | { t: 'dado'; valor: number; faces: number };
 
 /** Detalhe no formato do tooltip: 2d8+3 com resultados 5 e 7 => "(5+7)+3". */
-export function partesDetalhe(r: Rolagem): Parte[] {
+export const partesDetalhe = (r: Rolagem): Parte[] => r.termos.flatMap((_, i) => partesDoTermo(r, i));
+
+function partesDoTermo(r: Rolagem, i: number): Parte[] {
+  const t = r.termos[i];
   const out: Parte[] = [];
-  r.termos.forEach((t, i) => {
-    if (t.tipo === 'dados') {
-      out.push({ t: 'txt', texto: (t.sinal < 0 ? '-' : i > 0 ? '+' : '') + '(' });
-      t.resultados.forEach((v, j) => {
-        if (j > 0 && v >= 0) out.push({ t: 'txt', texto: '+' });
-        out.push({ t: 'dado', valor: v, faces: t.faces });
-      });
-      out.push({ t: 'txt', texto: ')' });
-    } else {
-      out.push({ t: 'txt', texto: (t.valor < 0 ? '-' : i > 0 ? '+' : '') + Math.abs(t.valor) });
-    }
-  });
+  // o que não multiplica no crítico aparece separado
+  if (t.extra && !r.termos[i - 1]?.extra) out.push({ t: 'txt', texto: ' · extra ' });
+  if (t.tipo === 'dados') {
+    out.push({ t: 'txt', texto: (t.sinal < 0 ? '-' : i > 0 ? '+' : '') + '(' });
+    t.resultados.forEach((v, j) => {
+      if (j > 0 && v >= 0) out.push({ t: 'txt', texto: '+' });
+      out.push({ t: 'dado', valor: v, faces: t.faces });
+    });
+    out.push({ t: 'txt', texto: ')' });
+  } else {
+    out.push({ t: 'txt', texto: (t.valor < 0 ? '-' : i > 0 ? '+' : '') + Math.abs(t.valor) });
+  }
   return out;
+}
+
+/**
+ * O detalhe em texto, em no máximo `max` letras, sem cortar um termo no meio: os maiores grupos de dados viram
+ * "(80 dados: 840)"; se ainda não couber, saem os últimos termos inteiros e fica um "…".
+ */
+export function detalheCurto(r: Rolagem, max: number): string {
+  const termos = r.termos.map((_, i) => partesDoTermo(r, i).map((p) => (p.t === 'txt' ? p.texto : p.valor)).join(''));
+  const tam = () => termos.reduce((s, x) => s + x.length, 0);
+  const somados = new Set<number>();
+  while (tam() > max) {
+    let maior = -1;
+    r.termos.forEach((t, i) => {
+      if (t.tipo === 'dados' && !somados.has(i) && (maior < 0 || termos[i].length > termos[maior].length)) maior = i;
+    });
+    const t = r.termos[maior];
+    if (!t || t.tipo !== 'dados') break;
+    somados.add(maior);
+    const curto = termos[maior].replace(/\(.*\)/, `(${t.resultados.length} dados: ${t.resultados.reduce((a, b) => a + b, 0)})`);
+    if (curto.length < termos[maior].length) termos[maior] = curto;
+  }
+  if (tam() <= max) return termos.join('');
+  let out = '';
+  for (const x of termos) {
+    if (out.length + x.length > max - 2) break;
+    out += x;
+  }
+  return `${out} …`;
 }
 
 /** Multiplica a quantidade de cada grupo de dados da expressão (crítico: bônus fixos não multiplicam). */

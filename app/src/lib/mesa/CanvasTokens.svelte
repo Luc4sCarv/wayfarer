@@ -33,6 +33,7 @@
   import type { MolduraId } from '../regras/molduras';
   import { CAMADAS_TOKEN, ehToken, escalaDaCategoria, fracaoBarra, ordemDeDesenho, type Retangulo, type Token } from './tokens';
   import { ehRecorte, type Recorte } from './recortes';
+  import { caixaDaImagem } from './imagens';
   import { configMesa } from '../configMesa';
   import { limiteDaImagem, pedirQuadro, reduzirImagem } from './desempenho';
   import { ehAnimavel, recorteQuadradoCentro } from './midia';
@@ -79,12 +80,12 @@
   /** peças animadas (GIF/WebM/MP4), por URL: aberta, null = falhou, 'carregando' */
   const animadas = new Map<string, Midia | null | 'carregando'>();
   let destruido = false;
-  function midiaDe(url: string, mime: string): Midia | null {
+  function midiaDe(url: string, mime: string, uso: 'token' | 'mapa' = 'token'): Midia | null {
     const c = animadas.get(url);
     if (c === 'carregando' || c === null) return null;
     if (c) return c;
     animadas.set(url, 'carregando');
-    abrirMidia(url, mime, 'token')
+    abrirMidia(url, mime, uso)
       .then((m) => {
         if (destruido) return m.liberar();
         animadas.set(url, m);
@@ -196,15 +197,29 @@
     ctx.restore();
   }
 
-  /** Peça recortada do mapa: desenhada exatamente no retângulo dela (centro x, y; largura x altura no mundo) */
+  /** fora da área visível não se desenha (muitas imagens na página não pesam) */
+  function naVista(r: Recorte): boolean {
+    const c = caixaDaImagem(r);
+    const z = vista.zoom;
+    return c.x1 * z + vista.x >= 0 && c.y1 * z + vista.y >= 0 && c.x0 * z + vista.x <= largura && c.y0 * z + vista.y <= altura;
+  }
+
+  /** Imagem ou peça recortada: no retângulo dela (centro x, y; largura x altura no mundo), com giro, opacidade e espelho */
   function desenharRecorte(ctx: CanvasRenderingContext2D, r: Recorte, alfa: number) {
+    if (!naVista(r)) return;
     const url = urlDoRecorte(r);
-    const img = url ? imagemDe(url, 'mapa') : null;
+    if (!url) return;
+    const animada = ehAnimavel(r.imagem.mime);
+    const anim = animada ? midiaDe(url, r.imagem.mime, 'mapa') : null;
+    const img = anim ? anim.fonte() : animada ? null : imagemDe(url, 'mapa');
     if (!img) return;
     ctx.save();
-    ctx.globalAlpha = alfa;
+    ctx.globalAlpha = alfa * (r.opacidade ?? 1);
+    ctx.translate(r.x, r.y);
+    if (r.rot) ctx.rotate((r.rot * Math.PI) / 180);
+    if (r.espelho) ctx.scale(-1, 1);
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, r.x - r.largura / 2, r.y - r.altura / 2, r.largura, r.altura);
+    ctx.drawImage(img, -r.largura / 2, -r.altura / 2, r.largura, r.altura);
     ctx.restore();
   }
 
@@ -503,6 +518,22 @@
   $effect(() => {
     void [pagina, vista.x, vista.y, vista.zoom, largura, altura, selecionados, ehMestre, daVez, previa, retangulo, pings, versao, carregadas, hoverId, barrasEscondidas, molduraDe, $configMesa, $quadroAnimacao];
     if (!quadro.id) pedirQuadro(desenhar, quadro, $configMesa.fps);
+  });
+  // mídia animada que saiu da página é fechada, para não continuar tocando (e redesenhando a mesa) à toa
+  $effect(() => {
+    void [pagina, versao, carregadas];
+    if (!animadas.size) return;
+    const usadas = new Set<string>();
+    for (const c of CAMADAS_TOKEN)
+      for (const o of pagina.objetos[c]) {
+        const u = ehRecorte(o) ? urlDoRecorte(o) : ehToken(o) ? urlDaImagem(o) : null;
+        if (u) usadas.add(u);
+      }
+    for (const [u, m] of animadas)
+      if (m && m !== 'carregando' && !usadas.has(u)) {
+        m.liberar();
+        animadas.delete(u);
+      }
   });
   $effect(() => () => {
     if (quadro.id) cancelAnimationFrame(quadro.id);

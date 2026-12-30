@@ -50,6 +50,8 @@ export interface ContextoToken {
   temBarras?: boolean;
   /** o token é do próprio jogador (ele altera o PV/PM dele pelo menu) */
   meu?: boolean;
+  /** tem arquivo de imagem (dá para transformar em imagem solta) */
+  temImagem?: boolean;
 }
 
 export interface ContextoMapa {
@@ -73,6 +75,21 @@ export interface ContextoMapa {
   podeCompartilhar?: boolean;
   /** há algo copiado para colar (Ctrl+C na seleção em área) */
   podeColar?: boolean;
+  /** há uma imagem travada sob o ponto (o clique passa por ela; o menu oferece destravar) */
+  imagemTravada?: boolean;
+}
+
+/** Menu do botão direito numa imagem (ou peça recortada). */
+export interface ContextoImagem {
+  ehMestre: boolean;
+  lugar: 'abaixo' | 'tokens' | 'mestre' | 'frente';
+  oculta: boolean;
+  opacidade: number;
+  espelhada: boolean;
+  encaixar: boolean;
+  podeFrente: boolean;
+  podeTras: boolean;
+  podeColar: boolean;
 }
 
 /** Menu da seleção em área (botão direito sobre um item selecionado). */
@@ -148,6 +165,7 @@ export const DEFS_TOKEN: DefItem<ContextoToken>[] = [
   { id: 'token:luz', rotulo: 'Luz', bloco: 'luz', soMestre: true, quando: (c) => c.quantos === 1 },
   { id: 'token:menu', rotulo: 'Editar o token (barras, PV, condições...)', soMestre: true, quando: (c) => edita(c) && c.quantos === 1, separadorAntes: true },
   { id: 'token:ficha', rotulo: 'Abrir a ficha', soMestre: true, quando: (c) => c.ligadoAJogador && c.quantos === 1 },
+  { id: 'token:imagem', rotulo: (c) => plural(c, 'Transformar em imagem', 'Transformar {n} em imagens'), soMestre: true, quando: (c) => edita(c) && c.temImagem === true },
   { id: 'token:iniciativa', rotulo: (c) => plural(c, 'Adicionar à iniciativa', 'Adicionar {n} à iniciativa'), soMestre: true, quando: (c) => edita(c) },
   { id: 'token:girar', rotulo: (c) => plural(c, 'Girar 45 graus', 'Girar {n} tokens 45 graus'), soMestre: true, quando: (c) => edita(c) },
   { id: 'token:duplicar', rotulo: (c) => plural(c, 'Duplicar', 'Duplicar {n} tokens'), soMestre: true, quando: (c) => edita(c) },
@@ -174,6 +192,7 @@ export const DEFS_MAPA: DefItem<ContextoMapa>[] = [
   { id: 'mapa:compartilhardesenho', rotulo: 'Compartilhar com a mesa', quando: (c) => c.desenho === true && !c.desenhoCompartilhado && c.podeCompartilhar === true },
   { id: 'mapa:descompartilhardesenho', rotulo: 'Deixar só para mim', quando: (c) => c.desenho === true && c.desenhoCompartilhado === true && c.desenhoMeu === true },
   { id: 'mapa:colar', rotulo: 'Colar aqui', quando: (c) => c.podeColar === true },
+  { id: 'mapa:destravarimagem', rotulo: 'Destravar a imagem', soMestre: true, quando: (c) => c.imagemTravada === true },
   { id: 'mapa:ping', rotulo: 'Ping aqui' },
   { id: 'mapa:centralizar', rotulo: 'Centralizar a visão aqui' },
   { id: 'mapa:token', rotulo: 'Adicionar token aqui', soMestre: true, quando: (c) => c.camadaDeTokens, separadorAntes: true },
@@ -185,6 +204,32 @@ export const DEFS_MAPA: DefItem<ContextoMapa>[] = [
   { id: 'mapa:grade', rotulo: 'Mostrar a grade', marcado: (c) => c.gradeVisivel, separadorAntes: true },
   { id: 'mapa:encaixar', rotulo: 'Encaixar tokens na grade', soMestre: true, marcado: (c) => c.paginaEncaixa },
   { id: 'mapa:separar', rotulo: 'Separar camada aqui...', soMestre: true, quando: (c) => c.temFundo, separadorAntes: true },
+];
+
+export const OPACIDADES = [100, 75, 50, 25];
+const NOME_LUGAR: Record<ContextoImagem['lugar'], string> = { abaixo: 'Abaixo dos tokens', tokens: 'Tokens', mestre: 'Mestre', frente: 'Frente' };
+/** Itens ao clicar com o botão direito numa imagem. */
+export const DEFS_IMAGEM: DefItem<ContextoImagem>[] = [
+  { id: 'img:ordem:frente', rotulo: 'Trazer para a frente', soMestre: true, desabilitado: (c) => !c.podeFrente },
+  { id: 'img:ordem:tras', rotulo: 'Mandar para trás', soMestre: true, desabilitado: (c) => !c.podeTras },
+  ...(['abaixo', 'tokens', 'mestre', 'frente'] as const).map((alvo): DefItem<ContextoImagem> => ({ id: `img:camada:${alvo}`, rotulo: NOME_LUGAR[alvo], soMestre: true, marcado: (c) => c.lugar === alvo })),
+  ...OPACIDADES.map((n): DefItem<ContextoImagem> => ({ id: `img:opacidade:${n}`, rotulo: `${n}%`, soMestre: true, marcado: (c) => Math.round(c.opacidade * 100) === n })),
+  { id: 'img:travar', rotulo: 'Travar', soMestre: true, separadorAntes: true },
+  { id: 'img:ocultar', rotulo: (c) => (c.oculta ? 'Mostrar aos jogadores' : 'Ocultar dos jogadores'), soMestre: true },
+  { id: 'img:espelhar', rotulo: 'Espelhar', soMestre: true, marcado: (c) => c.espelhada },
+  { id: 'img:encaixar', rotulo: 'Encaixar na grade', soMestre: true, marcado: (c) => c.encaixar },
+  { id: 'img:token', rotulo: 'Transformar em token', soMestre: true, separadorAntes: true },
+  { id: 'img:fundo', rotulo: 'Transformar em fundo', soMestre: true },
+  { id: 'img:copiar', rotulo: 'Copiar', soMestre: true, separadorAntes: true },
+  { id: 'img:recortar', rotulo: 'Recortar', soMestre: true },
+  { id: 'sel:colar', rotulo: 'Colar aqui', soMestre: true, desabilitado: (c) => !c.podeColar },
+  { id: 'img:duplicar', rotulo: 'Duplicar', soMestre: true },
+  { id: 'img:apagar', rotulo: 'Apagar', soMestre: true, perigo: true, separadorAntes: true },
+];
+export const itensDaImagem = (c: ContextoImagem) => montarItens(DEFS_IMAGEM, c);
+export const GRUPOS_IMAGEM = [
+  { id: 'grupo:imgcamada', rotulo: 'Mudar de camada', prefixo: 'img:camada:' },
+  { id: 'grupo:imgopacidade', rotulo: 'Opacidade', prefixo: 'img:opacidade:' },
 ];
 
 const itensN = (c: { quantos: number }, um: string, varios: string) => (c.quantos > 1 ? varios.replace('{n}', String(c.quantos)) : um);
@@ -243,7 +288,7 @@ export const GRUPOS_TOKEN = [
   { id: 'grupo:ordem', rotulo: 'Ordem de empilhamento', prefixo: 'token:ordem:' },
 ];
 /** O que se usa pouco no token vai para "Mais opções", para o menu ficar curto. */
-const MAIS_DO_TOKEN = new Set(['token:girar', 'token:duplicar', 'token:livre', 'token:travar', 'token:destravarcamada', 'token:centralizar', 'token:ping']);
+const MAIS_DO_TOKEN = new Set(['token:imagem', 'token:girar', 'token:duplicar', 'token:livre', 'token:travar', 'token:destravarcamada', 'token:centralizar', 'token:ping']);
 export function encurtarMenuToken(itens: ItemContexto[]): ItemContexto[] {
   const resto = itens.filter((i) => MAIS_DO_TOKEN.has(i.id));
   if (resto.length < 3) return itens;

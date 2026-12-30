@@ -53,8 +53,12 @@
   import { escolherImagem, arquivoDaBiblioteca } from "../seletorImagem";
   import BarraSuperior from './BarraSuperior.svelte';
   import JanelaFlutuante from './JanelaFlutuante.svelte';
+  import MesaAberta from './MesaAberta.svelte';
+  import { carregarJanela, salvarJanela } from './janelasMesa';
+  import { CANAL_AMEACA, PEDE_A_MESA, simples, type RecadoAmeaca } from './ponteAmeaca';
   import PilulaMusica from './PilulaMusica.svelte';
   import BarraTurno from './BarraTurno.svelte';
+  import { DADO_DAS_CHAMAS, EM_CHAMAS } from './emChamas';
   import { apagarIniciativa, lerIniciativa, maiorIdLocal, salvarIniciativa, temCombate } from './combateSalvo';
   import PedidoIniciativa from './PedidoIniciativa.svelte';
   import { CHAT_TRANSPARENTE_APOS_MS, combateComecou, situacaoDoChat } from './chatFlutuante';
@@ -94,11 +98,15 @@
   import type { PingVisual } from './CanvasTokens.svelte';
   import { DURACAO_PING } from './CanvasTokens.svelte';
   import {
-    CAMADAS_TOKEN, imagemDoObjeto, categoriaDeTexto, celulasDaCategoria, ehCategoria, encaixaNaGrade, ehToken, marcarCaidos, podeReordenar, tokenNoPonto, aplicarMovimentos, encaixarToken, novoIdToken, novoToken, reduzirTokens, sincronizarJogadores, migrarDonos, soltarDono, todosTokens, tokenDeJogador, tokensDaVez,
+    CAMADAS_TOKEN, imagemDoObjeto, categoriaDeTexto, celulasDaCategoria, ehCategoria, encaixaNaGrade, ehToken, marcarCaidos, podeReordenar, tokenNoPonto, aplicarMovimentos, encaixarToken, escalaDaCategoria, ladoPx, novoIdToken, novoToken, reduzirTokens, sincronizarJogadores, migrarDonos, soltarDono, todosTokens, tokenDeJogador, tokensDaVez,
     type AcaoToken, type CamadaToken, type ComoOrdem, type Movimento, type Token, type TokenImagem,
   } from './tokens';
-  import { ataquesRolaveis, celulasDaAmeaca, mensagemDoDano, mensagemDoTeste, mensagensDoAtaque, rolarIniciativaDaAmeacaCompleta, tokenDeAmeaca, type AmeacaMestre, type MemoriaAmeacas } from './ameacas';
+  import { ataquesRolaveis, celulasDaAmeaca, mensagemDoDano, mensagemDoTeste, mensagensDoAtaque, rolarIniciativaDaAmeacaCompleta, tokenDeAmeaca, type AmeacaMestre, type MemoriaAmeacas, editarAmeaca } from './ameacas';
   import { prepararImagemToken, nomeDoToken } from './tokenImagem';
+  import { prepararImagemArte, tamanhoDaMidia } from './imagemArte';
+  import { capturar, comoNaCamada, encaixarImagem, guardarComoColocar, imagemNoPonto, inserirImagem, instantaneoIgual, lerComoColocar, lugarDaImagem, moverImagemPara, ordemDaImagem, podeOrdenar, repor, tamanhoDeEntrada, type ComoColocar, type Instantaneo, type LugarImagem } from './imagens';
+  import AlcasImagem from './AlcasImagem.svelte';
+  import ColocarComo from './ColocarComo.svelte';
   import { ehAnimavel, ehNomeDeMidia, mimeDoArquivo } from './midia';
   import type { Pt } from './geometria';
   import { menusRecolhidos, idDoPainel } from './menus';
@@ -110,10 +118,10 @@
   import PvPmMini from './PvPmMini.svelte';
   import LuzMini from './LuzMini.svelte';
   import { aoContexto } from './contextoAcao';
-  import { agruparItens, encurtarMenuToken, GRUPOS_TOKEN, itensDaSelecao, itensDoMapa, itensDoToken, ordenarItens } from './menuContexto';
+  import { agruparItens, encurtarMenuToken, GRUPOS_IMAGEM, GRUPOS_TOKEN, itensDaImagem, itensDaSelecao, itensDoMapa, itensDoToken, ordenarItens } from './menuContexto';
   import SelecaoArea from './SelecaoArea.svelte';
   import PainelLote from './PainelLote.svelte';
-  import { removerDaLuz, totalSelecao, type SelecaoMista } from './selecaoArea';
+  import { pecasEditaveis, removerDaLuz, totalSelecao, type SelecaoMista } from './selecaoArea';
   import PainelGrade from './PainelGrade.svelte';
   import PainelCanvas from './PainelCanvas.svelte';
   import PainelEscala from './PainelEscala.svelte';
@@ -124,12 +132,14 @@
   import type { Recorte } from './recortes';
   import { adicionarRecortes, colocarNaPilha, gruposDaPagina, mudarRecorte, novoRecorte, objetoPorId, ocultarGrupo, passoNaPilha, removerObjetosPorId, todosObjetos, type PosicaoNaPilha } from './recortes';
   import './painelMapa.css';
-  import { mensagemAtaque, mensagemDeEntrada, mensagemDeExpressao, mensagemParaAlvo, mensagemRolagem, mensagemTexto, mensagensDeResultadoFicha, limitarMensagens, juntarHistorico, type AlvoSussurro, type Mensagem, type Visibilidade } from './chat';
+  import { mensagemAtaque, comVisibilidade, mensagemDeEntrada, mensagemDeExpressao, mensagemParaAlvo, mensagemRolagem, mensagemTexto, mensagensDeResultadoFicha, limitarMensagens, juntarHistorico, type AlvoSussurro, type Mensagem, type Visibilidade } from './chat';
   import { alvosDeSussurro, chaveDaConversa, novosSussurros, somarNaoLida, textoDoAviso, totalNaoLidas, zerarNaoLidas, type NaoLidas } from './sussurros';
   import { aplicarOpDesenhos, ID_MESTRE, type Anotacao, type ConfigFerramentas, type EstiloTexto, type OpDesenho } from './anotacoes';
   import type { EventoMedicao } from './regua';
   import { mensagemDoChat } from '../textoChat';
   import { descricaoUtil, rolarAtaque, rolarPericia, rotuloTipoDano } from '../rolagens';
+  import { escolhaRolagem, modoDaFicha } from '../escolhaRolagem.svelte';
+  import type { ModoRolagem } from '../dados';
   import { catalogo } from '../conteudo';
   import {
     enquadrar, limitarPosicao, mover, posicaoPadraoZoom, posicaoPainel, percentual, vistaInicial, zoomDaRoda, zoomEmPonto,
@@ -141,11 +151,12 @@
     camadaTravada, travarCamada, redimensionarCelula, removerFundoPagina, novoIdImagem, renomearPagina, reordenarPagina, visibilidadeCamada, MAX_PAGINAS, type AcaoMapa, type CamadaId, type EstadoPaginas, type Pagina,
   } from './paginas';
   import { editarCanvas, type CampoCanvas } from './geometria';
-  import { miniaturaDeBytes, nomeDoFundo, prepararFundo } from './mapaImagem';
+  import { extensaoDoMime, miniaturaDeBytes, nomeDoFundo, prepararFundo } from './mapaImagem';
   import { arquivosDisponivel, urlBiblioteca, iniciarUrls, lerArquivoBiblioteca, listarCategorias, criarCategoria, salvarImagem, salvarImagemDeCaminho, type Imagem, lerArquivoMapa, mimeDeArquivo, removerArquivoMapa, salvarArquivoMapa, urlArquivoMapa, urlArquivoMapaLimpa } from '../arquivos';
   import { carregarChat, carregarConfigFerramentas, salvarConfigFerramentas, carregarLarguraPainel, salvarLarguraPainel, carregarPaginas, carregarFichas, carregarAmeacas, salvarAmeacas, carregarPosicaoZoom, salvarChat, salvarPaginas, salvarPosicaoZoom, carregarAnotacoes, salvarAnotacoes } from '../armazenamentoApp';
   import { PAINEL_PADRAO, limitarPainel, painelMax, PAINEL_MIN } from './painel';
   import { calcular } from '../regras/calculos';
+  import { gastarNaRolagem, gastarNoTeste } from '../regras/usosAtaque';
   import { ClienteRede, destinoDaMensagem } from '../rede/cliente';
   import { estadoInicialRede, type EstadoRede } from '../rede/estado';
   import { aplicarIniciativaLocal } from '../rede/iniciativaLocal';
@@ -160,13 +171,20 @@
   import { miniaturaDoRetrato } from '../rede/miniatura';
   import { carregarPorta } from '../rede/porta';
   import { EVENTO_MIRANDO, EVENTO_ROLAGEM, RENOVA_MS, eventoRolagemValido, limparMesaAtiva, marcarMesaAtiva } from '../rede/ponte';
-  import { noTauri } from '../janelas';
+  import { abrirOuFocarJanelaAmeaca, noTauri } from '../janelas';
   import type { AcaoIniciativa, JogadorOnline, PatchPontos, PingRede } from '../rede/protocolo';
   import type { Campanha } from '../campanhas';
   import type { FichaSalva } from '../fichas';
-  import type { AtaqueCalculado, Ficha, PericiaCalculada } from '../regras/tipos';
+  import ResumoRegras from '../ui/ResumoRegras.svelte';
+  import { livrosParaRede } from '../livros/rede';
+  import { livrosForaDaMesa, type LivroFora } from '../livros/mesaLivros';
+  import { carregarRecusados, salvarRecusados } from '../livros/preferencias';
+  import { LIVROS } from '../livros/instalados';
+  import { NOME_ATRIBUTO, type AtaqueCalculado, type AtributoId, type Derivados, type Ficha, type PericiaCalculada } from '../regras/tipos';
 
-  let { campanha, fichas, nomeUsuario, onsair, onvincular, onabrirficha, oncriarficha, onmedicao, onmensagem, papel = 'jogador', rede: redeInicial = null, onalterarficha, perfil = null, endereco = '', codigo = '', offline = null }: {
+  let { campanha, fichas, nomeUsuario, onsair, onvincular, onabrirficha, oncriarficha, onmedicao, onmensagem, papel = 'jogador', rede: redeInicial = null, onalterarficha, perfil = null, endereco = '', codigo = '', offline = null, onlivros }: {
+    /** mestre: os livros da mesa mudaram por aqui (gravar na campanha) */
+    onlivros?: (ids: string[]) => void;
     campanha: Campanha;
     fichas: FichaSalva[];
     nomeUsuario: string;
@@ -515,12 +533,15 @@
     else aba = 'chat';
     chatPreenchido = { texto: '', n: (chatPreenchido?.n ?? 0) + 1 };
   }
+  /** perícia e atributo do Diário: com o modo (vantagem) e quem vê escolhidos ali */
   function rolarPericiaNoChat(p: PericiaCalculada) {
-    empurrar(mensagemRolagem(como, p.nome, rolarPericia(p.calculo.total)));
+    empurrar(mensagemRolagem(como, p.nome, rolarPericia(p.calculo.total, Math.random, modoDaFicha()), Date.now(), escolhaRolagem.visibilidade));
+    gastarNaFicha((f, d) => gastarNoTeste(f, d, p.id, p.nome));
     aba = 'chat';
   }
-  function rolarAtributoNoChat(nome: string, total: number) {
-    empurrar(mensagemRolagem(como, `Teste de ${nome}`, rolarPericia(total)));
+  function rolarAtributoNoChat(nome: string, total: number, atributo: AtributoId) {
+    empurrar(mensagemRolagem(como, `Teste de ${nome}`, rolarPericia(total, Math.random, modoDaFicha()), Date.now(), escolhaRolagem.visibilidade));
+    gastarNaFicha((f, d) => gastarNoTeste(f, d, `atributo:${atributo}`, nome));
     aba = 'chat';
   }
   /** poder, habilidade ou magia: vai como texto comum */
@@ -529,18 +550,30 @@
     aba = 'chat';
   }
   function rolarAtaqueNoChat(a: AtaqueCalculado) {
+    if (a.indisponivel) return;
     const f = vinculada?.ficha;
     if (f && fichaCaida(f, calcular(f, catalogo).pvMax.total)) void confirmarCaido(f.nome.trim() || 'Seu personagem').then((ok) => ok && mandarAtaque(a));
     else mandarAtaque(a);
   }
   function mandarAtaque(a: AtaqueCalculado) {
     empurrar(
-      mensagemAtaque(como, a.nome, rolarAtaque(a.teste.total, a.dano, a.critico), Date.now(), {
+      mensagemAtaque(como, a.nome, rolarAtaque(a.teste.total, a.dano, a.critico, Math.random, a.extra, modoDaFicha()), Date.now(), {
+        ...comVisibilidade(escolhaRolagem.visibilidade),
         tipoDano: rotuloTipoDano(a.tipoDano),
         descricao: descricaoUtil(catalogo.armas[a.armaId]?.descricao),
       }),
     );
     aba = 'chat';
+    gastarPorAtaque(a);
+  }
+  /** rolar sem alvo também gasta o que vale para um ataque só */
+  function gastarPorAtaque(a: AtaqueCalculado) {
+    gastarNaFicha((f, d) => gastarNaRolagem(f, d, a));
+  }
+  function gastarNaFicha(gastar: (f: Ficha, d: Derivados) => unknown) {
+    if (!vinculada) return;
+    const copia = structuredClone($state.snapshot(vinculada.ficha)) as Ficha;
+    if (gastar(copia, calcular(copia, catalogo))) onalterarficha?.(vinculada.id, copia);
   }
 
   // ---------- mestre: abrir/fechar a mesa em rede ----------
@@ -555,7 +588,7 @@
     try {
       const info = await abrirServidor(porta, codigoDaCampanha(mesaId));
       guardarCodigoDaCampanha(mesaId, info.codigo);
-      const c = clienteDoMestre(info, nomeUsuario, undefined, { id: campanha.id, nome: campanha.nome });
+      const c = clienteDoMestre(info, nomeUsuario, undefined, { id: campanha.id, nome: campanha.nome }, livrosParaRede(campanha.livros ?? []));
       combateLigadoA = c;
       combate.ligar(c); // antes de abrir: nada do que chega no aperto de mão se perde
       await c.abrir();
@@ -627,6 +660,27 @@
     rede?.decidirHomebrew(jogadorId, { [chaveDecisao(e)]: d });
     hbVersao++;
   }
+  // mestre: ficha de jogador com livro que a mesa não usa
+  // svelte-ignore state_referenced_locally
+  let recusadosLivros = $state(carregarRecusados(mesaId));
+  const livrosFora = $derived(
+    papel === 'mestre'
+      ? livrosForaDaMesa(redeSt.jogadores.filter((j) => j.papel === 'jogador').map((j) => ({ id: j.id, nome: j.resumo?.personagem || j.nome })), redeSt.fichas, campanha.livros ?? [], recusadosLivros).map((x) => ({ ...x, instalado: LIVROS.some((l) => l.id === x.livro) }))
+      : [],
+  );
+  function decidirLivro(x: LivroFora, usar: boolean) {
+    if (usar) onlivros?.([...(campanha.livros ?? []), x.livro]);
+    else {
+      recusadosLivros = [...recusadosLivros, x.chave];
+      salvarRecusados(mesaId, recusadosLivros);
+    }
+  }
+  // os livros da campanha mudaram com a mesa aberta: o servidor passa aos jogadores
+  $effect(() => {
+    const livros = livrosParaRede(campanha.livros ?? []);
+    if (papel === 'mestre') rede?.definirLivros(livros);
+  });
+
   // mestre: o jogador reconectou ou mandou a ficha de novo e ela ainda traz entrada pendente que já decidi: reenvia a decisão
   $effect(() => {
     if (papel !== 'mestre' || !rede) return;
@@ -680,18 +734,22 @@
     const desligar = listen<unknown>(EVENTO_ROLAGEM, (e) => {
       const p = e.payload;
       if (!eventoRolagemValido(p) || p.fichaId !== vinculada?.id) return;
-      const { ataque: chave, magia } = p.resultado as { ataque?: unknown; magia?: unknown };
+      const { ataque: chave, magia, item } = p.resultado as { ataque?: unknown; magia?: unknown; item?: unknown };
       // a escolha do alvo é aqui: a janela da mesa vem para a frente e a da ficha avisa
       const trazerMesa = () => {
         void import('@tauri-apps/api/window').then(async (w) => { const j = w.getCurrentWindow(); await j.unminimize(); await j.setFocus(); }).catch(() => {});
         void emit(EVENTO_MIRANDO, { fichaId: p.fichaId }).catch(() => {});
       };
       if (typeof magia === 'string') {
-        lancarMagia(magia);
+        if (typeof item === 'string') usarItem(item, magia);
+        else lancarMagia(magia);
         if (combate.podeConjurar()) trazerMesa();
         return;
       }
       if (typeof chave === 'string' && !ehMestre && combate.podeAtacar()) {
+        // o ataque é rolado aqui: vale o modo (vantagem) escolhido na janela da ficha, à vista no Diário
+        const modo = (p.resultado as { modo?: unknown }).modo;
+        escolhaRolagem.modo = modo === 'vantagem' || modo === 'desvantagem' ? modo : '';
         mirarComFicha(chave);
         trazerMesa();
         return;
@@ -766,6 +824,7 @@
     const r = rolarPericia(bonus);
     empurrar(mensagemRolagem(como, 'Iniciativa', r));
     acaoIniciativa('definir', { valor: r.total, bonus });
+    gastarNaFicha((f, d) => gastarNoTeste(f, d, 'iniciativa', 'Iniciativa'));
   }
   const textoStatus = $derived(redeSt.status === 'reconectando' ? 'Reconectando à mesa...' : redeSt.status === 'desconectado' || redeSt.status === 'recusado' ? 'Desconectado da mesa.' : '');
   // o mestre encerrou a mesa: o jogador vê uma tela clara (e não um mapa congelado) até reconectar ou voltar ao início
@@ -896,8 +955,8 @@
     guardar();
     camada?.aplicarEstiloSelecionado(patch); // também vale para o texto selecionado
   }
-  function rolarExpressao(expr: string, vis: Visibilidade) {
-    empurrar(mensagemDeExpressao(como, expr, vis));
+  function rolarExpressao(expr: string, vis: Visibilidade, modo?: ModoRolagem) {
+    empurrar(mensagemDeExpressao(como, expr, vis, Math.random, Date.now(), modo));
     aba = 'chat';
   }
   // macros de rolagem (por usuário)
@@ -1038,20 +1097,28 @@
   onMount(() => () => {
     if (tSalvar) guardarPaginas();
   });
-  function aplicar(novo: EstadoPaginas) {
-    const sumiram = ehMestre ? untrack(() => objetosRemovidos(pg, novo)) : [];
+  function aplicar(novo: EstadoPaginas, semDesfazer = false) {
+    const sumiram = ehMestre && !semDesfazer ? untrack(() => objetosRemovidos(pg, novo)) : [];
     pg = novo;
     agendarSalvar();
     if (sumiram.length) untrack(() => aposApagar(sumiram));
   }
 
-  // "Desfazer" da mesa: peça apagada e mapa alinhado (desenhos e névoa têm o próprio Ctrl+Z)
-  let pilhaMesa = $state.raw<{ rotulo: string; voltar: () => void }[]>([]);
+  // "Desfazer" da mesa: peça apagada, imagem mexida e mapa alinhado (desenhos e névoa têm o próprio Ctrl+Z)
+  type PassoDesfazer = { rotulo: string; voltar: () => void; refazer?: () => void; chave?: string; quando: number };
+  let pilhaMesa = $state.raw<PassoDesfazer[]>([]);
+  let refeitosMesa = $state.raw<PassoDesfazer[]>([]);
   let avisoDesfazer = $state('');
   let tDesfazer: ReturnType<typeof setTimeout> | undefined;
-  function empilharDesfazer(rotulo: string, voltar: () => void) {
-    pilhaMesa = [...pilhaMesa.slice(-19), { rotulo, voltar }];
-    avisoDesfazer = rotulo;
+  /** `silencioso`: sem o aviso na tela (mover imagem não precisa de aviso). `chave`: apertos seguidos viram um passo só. */
+  function empilharDesfazer(rotulo: string, voltar: () => void, refazer?: () => void, o: { silencioso?: boolean; chave?: string } = {}) {
+    const agora = Date.now();
+    const ultimo = pilhaMesa[pilhaMesa.length - 1];
+    refeitosMesa = [];
+    pilhaMesa = o.chave && ultimo?.chave === o.chave && agora - ultimo.quando < 900
+      ? [...pilhaMesa.slice(0, -1), { ...ultimo, refazer, quando: agora }]
+      : [...pilhaMesa.slice(-49), { rotulo, voltar, refazer, chave: o.chave, quando: agora }];
+    avisoDesfazer = o.silencioso ? '' : rotulo;
     clearTimeout(tDesfazer);
     tDesfazer = setTimeout(() => (avisoDesfazer = ''), 9000);
   }
@@ -1061,27 +1128,60 @@
     pilhaMesa = pilhaMesa.slice(0, -1);
     avisoDesfazer = '';
     ultimo.voltar();
+    if (ultimo.refazer) refeitosMesa = [...refeitosMesa, ultimo];
+  }
+  function refazerMesa() {
+    const ultimo = refeitosMesa[refeitosMesa.length - 1];
+    if (!ultimo?.refazer) return;
+    refeitosMesa = refeitosMesa.slice(0, -1);
+    ultimo.refazer();
+    pilhaMesa = [...pilhaMesa, { ...ultimo, chave: undefined }];
   }
   $effect(() => {
-    if (!pilhaMesa.length) return;
+    if (!pilhaMesa.length && !refeitosMesa.length) return;
     const aoTeclar = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'z') return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = e.key.toLowerCase();
+      const refaz = (k === 'y' && !e.shiftKey) || (k === 'z' && e.shiftKey);
+      if (!refaz && !(k === 'z' && !e.shiftKey)) return;
       if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+      if (refaz ? !refeitosMesa.length : !pilhaMesa.length) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      desfazerMesa();
+      if (refaz) refazerMesa();
+      else desfazerMesa();
     };
     window.addEventListener('keydown', aoTeclar, true);
     return () => window.removeEventListener('keydown', aoTeclar, true);
   });
+  /** roda `acao` e guarda como os objetos `ids` eram antes e ficaram depois (Ctrl+Z / Ctrl+Y) */
+  function registrarImagens(rotulo: string, ids: string[], acao: () => void, chave?: string) {
+    const paginaId = paginaAtual(pg).id;
+    const achar = () => pg.paginas.find((x) => x.id === paginaId);
+    const agora = (): Instantaneo => { const p = achar(); return p ? capturar(p, ids) : []; };
+    const antes = agora();
+    acao();
+    const depois = agora();
+    if (instantaneoIgual(antes, depois)) return;
+    const ir = (s: Instantaneo) => () => aplicar(mudarPagina(pg, paginaId, (p) => repor(p, s)), true);
+    empilharDesfazer(rotulo, ir(antes), ir(depois), { silencioso: true, chave });
+  }
+  const editarImagens = (rotulo: string, ids: string[], f: (p: Pagina) => Pagina) => registrarImagens(rotulo, ids, () => aplicar(mudarPagina(pg, pg.atualId, f), true));
   function aposApagar(sumiram: ReturnType<typeof objetosRemovidos>) {
     const lista = sumiram.flatMap((s) => s.removidos);
     empilharDesfazer(lista.length === 1 ? 'Item apagado.' : `${lista.length} itens apagados.`, () => {
       let novo = pg;
       for (const s of sumiram) novo = mudarPagina(novo, s.paginaId, (p) => restaurarObjetos(p, s.removidos));
       aplicar(novo);
+    }, () => {
+      let novo = pg;
+      for (const s of sumiram) novo = mudarPagina(novo, s.paginaId, (p) => removerObjetosPorId(p, s.removidos.map((r) => r.objeto.id)));
+      aplicar(novo, true);
     });
-    // apagar o token não tira da iniciativa sozinho: pergunta
+    perguntarIniciativa(lista);
+  }
+  /** apagar o token não tira da iniciativa sozinho: pergunta */
+  function perguntarIniciativa(lista: Parameters<typeof entradasPresas>[1]) {
     const ini = iniciativaAtual;
     const restantes = pg.paginas.flatMap((p) => todosTokens(p).map((x) => x.token));
     const presas = entradasPresas(ini.entradas, lista, restantes);
@@ -1332,13 +1432,12 @@
     soltando = false;
     if (!ehMestre) return;
     const a = [...(e.dataTransfer?.files ?? [])].find((x) => x.type.startsWith('image/') || x.type.startsWith('video/') || ehImagem(x.name));
-    if (a && soltarComoToken()) {
+    if (a) {
       const r = mapaEl!.getBoundingClientRect();
-      void receberImagemToken(a, a.name, { tipo: 'novo', ponto: { x: (e.clientX - r.left - vista.x) / vista.zoom, y: (e.clientY - r.top - vista.y) / vista.zoom } });
-    } else if (a) void enviarFundo(a);
-    else erroMapa = 'Solte uma imagem (PNG, JPG, WEBP, GIF) ou vídeo (WebM, MP4).';
+      void receberSolto(a, a.name, e.shiftKey, { x: (e.clientX - r.left - vista.x) / vista.zoom, y: (e.clientY - r.top - vista.y) / vista.zoom });
+    } else erroMapa = 'Solte uma imagem (PNG, JPG, WEBP, GIF) ou vídeo (WebM, MP4).';
   }
-  async function soltouCaminhos(paths: string[]) {
+  async function soltouCaminhos(paths: string[], ponto?: Pt) {
     const caminho = paths.find(ehImagem);
     if (!caminho) {
       erroMapa = 'Solte uma imagem (PNG, JPG, WEBP, GIF) ou vídeo (WebM, MP4).';
@@ -1347,8 +1446,7 @@
     try {
       const { readFile } = await import('@tauri-apps/plugin-fs');
       const blob = new Blob([(await readFile(caminho)) as BlobPart], { type: mimeDeArquivo(caminho) });
-      if (soltarComoToken()) await receberImagemToken(blob, caminho.split(/[\\/]/).pop() ?? 'Token', { tipo: 'novo' });
-      else await enviarFundo(blob);
+      await receberSolto(blob, caminho.split(/[\\/]/).pop() ?? 'Imagem', false, ponto);
     } catch {
       erroMapa = 'Não foi possível ler o arquivo solto.';
     }
@@ -1366,7 +1464,7 @@
           soltando = false;
           const dpr = window.devicePixelRatio || 1;
           if (document.elementFromPoint(p.position.x / dpr, p.position.y / dpr)?.closest('.gal')) void guardarNaBiblioteca(p.paths);
-          else void soltouCaminhos(p.paths);
+          else void soltouCaminhos(p.paths, pontoSolto(p.position.x / dpr, p.position.y / dpr) ?? undefined);
         }
       });
       if (vivo) parar = un;
@@ -1640,7 +1738,8 @@
     if (ehMestre || !m || m.luz?.ativa || m.luz?.nevoa?.cobertaTudo || m.luz?.nevoa?.tracos.length) return;
     untrack(() => {
       const novas = Object.entries(imagens).filter(([id]) => !noMapa.some((x) => x.id === id));
-      if (novas.length) noMapa = [...noMapa, ...novas.map(([id, url]) => ({ id, url, nome: id === m.fundo?.id ? m.nome || 'Mapa' : 'Token' }))];
+      const deImagem = new Set(CAMADAS_TOKEN.flatMap((c) => (m.objetos[c] ?? []).filter(ehRecorte).map((r) => r.imagem.id)));
+      if (novas.length) noMapa = [...noMapa, ...novas.map(([id, url]) => ({ id, url, nome: id === m.fundo?.id ? m.nome || 'Mapa' : deImagem.has(id) ? 'Imagem' : 'Token' }))];
     });
   });
 
@@ -1806,6 +1905,10 @@
   function urlDoRecorte(r: Recorte): string | null {
     if (ehMestre) {
       void baseOk;
+      if (ehAnimavel(r.imagem.mime)) {
+        void versaoAnim;
+        return urlArquivoMapaLimpa(r.imagem.arquivo, r.imagem.mime, animadoPronto);
+      }
       return urlArquivoMapa(r.imagem.arquivo) || null;
     }
     return redeSt.imagens[r.imagem.id] ?? null;
@@ -2242,7 +2345,7 @@
 
   // ---------- botão direito: menu de contexto próprio (o do WebView é bloqueado no app todo, em main.ts) ----------
   let camadaTokens: ReturnType<typeof CamadaTokens> | undefined = $state();
-  type CtxAberto = { x: number; y: number; ponto: Pt; tokenId: string | null; ids: string[]; desenhoId?: string | null; selecao?: boolean };
+  type CtxAberto = { x: number; y: number; ponto: Pt; tokenId: string | null; ids: string[]; desenhoId?: string | null; selecao?: boolean; imagemId?: string; imagemTravada?: string };
   let ctxAberto = $state.raw<CtxAberto | null>(null);
   function abrirContexto(e: MouseEvent) {
     e.preventDefault();
@@ -2255,6 +2358,20 @@
     // Y4: botão direito num token abre SEMPRE o menu do token (com Luz ativa, uma fonte presa ou parede sob o ponteiro não rouba o menu);
     // só um grupo de tokens já selecionado continua abrindo o menu da seleção
     if (hit && alvoSel && alvoSel.tipo !== 'tokens') alvoSel = null;
+    // imagem (só o mestre; sem token nem desenho por cima; com a camada Luz o botão direito continua sendo dela)
+    let imagemTravada: string | undefined;
+    if (ehMestre && !hit && ferr === 'selecionar' && pg.camadaAtiva !== 'luz' && (!alvoSel || alvoSel.tipo === 'pecas') && !camada?.idNoPonto(ponto)) {
+      const im = imagemNoPonto(pagina, ponto);
+      if (im && !(pecasSel.includes(im.imagem.id) && totalSel >= 2)) {
+        if (im.imagem.travado === true) imagemTravada = im.imagem.id;
+        else if (!camadaTravada(pagina, im.camada)) {
+          selecionarImagem(im.imagem.id, im.camada);
+          ctxAberto = { x: e.clientX, y: e.clientY, ponto, tokenId: null, ids: [], imagemId: im.imagem.id };
+          return;
+        }
+        alvoSel = null;
+      }
+    }
     if (alvoSel && selecaoArea) {
       const jaEra = selecaoArea.estaSelecionado(alvoSel);
       if ((jaEra && totalSel >= 2) || alvoSel.tipo === 'fontes' || alvoSel.tipo === 'paredes' || alvoSel.tipo === 'pecas') {
@@ -2273,7 +2390,7 @@
       ids = editavel ? (selecionados.includes(hit.id) ? [...selecionados] : [hit.id]) : [];
       if (editavel && !travado && !selecionados.includes(hit.id)) selecionados = [hit.id];
     }
-    ctxAberto = { x: e.clientX, y: e.clientY, ponto, tokenId: hit?.id ?? null, ids, desenhoId: hit ? null : (camada?.idNoPonto(ponto) ?? null) };
+    ctxAberto = { x: e.clientX, y: e.clientY, ponto, tokenId: hit?.id ?? null, ids, desenhoId: hit ? null : (camada?.idNoPonto(ponto) ?? null), imagemTravada };
   }
   const tokenTravadoPorId = (id: string) => todosTokens(pagina).some((x) => x.token.id === id && x.token.travado === true);
   /** o token (ou a camada dele) está travado */
@@ -2289,8 +2406,14 @@
       const configuravel = selecionados.length > 0 || paredesSelecionadas.some((w) => w.tipo === 'porta') || desenhosSel.length > 0;
       return agruparItens(itensDaSelecao({ ehMestre, quantos: totalSel, temTokens: ts.length > 0, configuravel, podeColar: selecaoArea?.temCopia() ?? false, travados: ts.length > 0 && ts.every((t) => t.travado === true) }), [{ id: 'grupo:camada-sel', rotulo: 'Enviar os tokens para a camada', prefixo: 'sel:camada:' }]);
     }
+    if (c.imagemId) {
+      const x = imagemPorId(c.imagemId);
+      if (!x) return [];
+      const ordem = podeOrdenar(pagina, c.imagemId);
+      return agruparItens(itensDaImagem({ ehMestre, lugar: lugarDaImagem(pagina, c.imagemId) ?? 'abaixo', oculta: x.imagem.oculto === true, opacidade: x.imagem.opacidade ?? 1, espelhada: x.imagem.espelho === true, encaixar: x.imagem.encaixar === true, podeFrente: ordem.frente, podeTras: ordem.tras, podeColar: selecaoArea?.temCopia() === true }), GRUPOS_IMAGEM);
+    }
     if (!c.tokenId) {
-      return itensDoMapa({ ehMestre, camadaAtiva: pg.camadaAtiva, camadaDeTokens, paginaEncaixa: pagina.grade.encaixar, gradeVisivel, camadaTravada: camadaTravada(pagina, pg.camadaAtiva), temFundo: !!pagina.fundo && !!imagemEl, desenho: !!c.desenhoId, desenhoCompartilhado: !!c.desenhoId && !!camada?.desenhoPorId(c.desenhoId)?.dono, desenhoMeu: !!c.desenhoId && camada?.desenhoPorId(c.desenhoId)?.dono === meuIdDesenho, podeCompartilhar, podeColar: selecaoArea?.temCopia() === true });
+      return itensDoMapa({ imagemTravada: !!c.imagemTravada, ehMestre, camadaAtiva: pg.camadaAtiva, camadaDeTokens, paginaEncaixa: pagina.grade.encaixar, gradeVisivel, camadaTravada: camadaTravada(pagina, pg.camadaAtiva), temFundo: !!pagina.fundo && !!imagemEl, desenho: !!c.desenhoId, desenhoCompartilhado: !!c.desenhoId && !!camada?.desenhoPorId(c.desenhoId)?.dono, desenhoMeu: !!c.desenhoId && camada?.desenhoPorId(c.desenhoId)?.dono === meuIdDesenho, podeCompartilhar, podeColar: selecaoArea?.temCopia() === true });
     }
     const achado = todosTokens(pagina).find((x) => x.token.id === c.tokenId);
     if (!achado) return [];
@@ -2300,6 +2423,7 @@
       travado: c.ids.length > 0 && c.ids.every((id) => todosTokens(pagina).some((x) => x.token.id === id && x.token.travado === true)),
       camadaTravada: camadaTravada(pagina, achado.camada),
       temBarras: !!(achado.token.barras.pv || achado.token.barras.pm),
+      temImagem: c.ids.some((id) => !!todosTokens(pagina).find((x) => x.token.id === id)?.token.imagem),
       ...ordemPossivel(achado.camada, c.ids),
     });
     // a ameaça lança do próprio token
@@ -2328,6 +2452,12 @@
       if (a && c.tokenId) combate.atacar(c.tokenId, a.token, id.join(':'));
       return;
     }
+    if (item.startsWith('img:') && c.imagemId) return acaoNaImagem(item, c.imagemId);
+    if (item === 'mapa:destravarimagem' && c.imagemTravada) {
+      const id = c.imagemTravada;
+      return editarImagens('Imagem destravada.', [id], (p) => mudarRecorte(p, id, { travado: false }));
+    }
+    if (item === 'token:imagem') return void transformarEmImagem(ids);
     if (item.startsWith('sel:camada:')) return aplicarToken({ t: 'camada', ids: [...selecionados], para: item.slice('sel:camada:'.length) as CamadaToken });
     switch (item) {
       case 'sel:copiar': return void selecaoArea?.copiar();
@@ -2604,7 +2734,7 @@
   function gravarSnapshot() {
     const c = redeSt.campanha;
     if (papel !== 'jogador' || ehOffline || !c) return;
-    const s = montarSnapshot(c.nome, redeSt.mapa, redeSt.imagens);
+    const s = montarSnapshot(c.nome, redeSt.mapa, redeSt.imagens, new Date(), redeSt.livros.map((l) => l.id));
     if (!s) return; // sem página carregada: mantém o snapshot da sessão anterior
     // sem espaço (imagens grandes): guarda ao menos o mapa sem as imagens
     if (!salvarSnapshotJogo(c.id, s)) salvarSnapshotJogo(c.id, semImagens(s));
@@ -2668,6 +2798,98 @@
   let focoAmeaca = $state<{ id: string; n: number } | null>(null);
   // a ameaça (e a aba dela) que estava aberta: rolar leva ao Chat e, voltando, ela continua lá
   let memoriaAmeacas = $state<MemoriaAmeacas>({ id: null, aba: 'ataques', pedido: 0 });
+  // fichas de ameaça fora da lateral: em janelas sobre o mapa...
+  let soltas = $state<{ id: string; vaga: number; z: number; memoria: MemoriaAmeacas }[]>([]);
+  const soltasVivas = $derived(ehMestre ? soltas.filter((s) => ameacas.some((a) => a.id === s.id)) : []);
+  function paraFrente(id: string): boolean {
+    const s = soltas.find((x) => x.id === id);
+    if (!s) return false;
+    s.z = Math.max(...soltas.map((x) => x.z)) + 1;
+    return true;
+  }
+  function soltarAmeaca(id: string, ponto?: { x: number; y: number }) {
+    if (paraFrente(id)) return;
+    let vaga = 1;
+    while (soltas.some((s) => s.vaga === vaga)) vaga++;
+    if (ponto && mapaEl) {
+      const c = mapaEl.getBoundingClientRect();
+      const antes = carregarJanela(nomeUsuario, `ameaca-${vaga}`);
+      salvarJanela(nomeUsuario, `ameaca-${vaga}`, { l: antes?.l ?? 380, a: antes?.a ?? 560, x: ponto.x - c.left - 60, y: ponto.y - c.top - 14 });
+    }
+    soltas = [...soltas, { id, vaga, z: Math.max(0, ...soltas.map((x) => x.z)) + 1, memoria: { id, aba: 'ataques', pedido: 0 } }];
+    if (memoriaAmeacas.id === id) memoriaAmeacas.id = null;
+  }
+  // ...e em janelas do Windows, que pedem os dados e devolvem os cliques por um canal
+  let emJanela = $state<string[]>([]);
+  let canalAmeaca: BroadcastChannel | null = null;
+  const ultimoEstado = new Map<string, string>();
+  async function janelaDaAmeaca(id: string) {
+    const a = ameacas.find((x) => x.id === id);
+    if (!a) return;
+    try {
+      await abrirOuFocarJanelaAmeaca(id, `${a.dados.nome} — Wayfarer`);
+      soltas = soltas.filter((s) => s.id !== id);
+      if (memoriaAmeacas.id === id) memoriaAmeacas.id = null;
+    } catch (e) {
+      avisoLocal(`Não foi possível abrir a janela: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+  function daJanelaDaAmeaca(r: RecadoAmeaca) {
+    if (r.tipo === 'ola') {
+      ultimoEstado.delete(r.id);
+      emJanela = [...emJanela.filter((x) => x !== r.id), r.id];
+    } else if (r.tipo === 'tchau') emJanela = emJanela.filter((x) => x !== r.id);
+    else if (r.tipo === 'acao') {
+      const a = ameacas.find((x) => x.id === r.id);
+      if (!a) return;
+      const x = r.args as never[];
+      if (r.acao === 'mudar') mudarAmeacas(editarAmeaca(ameacas, x[0]));
+      else if (r.acao === 'colocar') colocarAmeaca(a);
+      else if (r.acao === 'ataque') atacarComoAmeaca(a, x[0], x[1], x[2] ?? undefined);
+      else if (r.acao === 'teste') rolarTesteAmeaca(a, x[0], x[1], x[2], x[3] ?? undefined);
+      else if (r.acao === 'dano') rolarDanoAmeaca(a, x[0], x[1]);
+      else if (r.acao === 'imagem') void pedirImagemToken({ tipo: 'ameaca', id: a.id });
+      else if (r.acao === 'mensagem') mensagemDaAmeaca(a, x[0], x[1]);
+      else if (r.acao === 'lancar') abrirMagiaDaAmeaca(a.id, x[0], x[1] ?? tokenPadraoDaAmeaca(a.id), x[2]);
+      if (PEDE_A_MESA.has(r.acao) && noTauri()) void import('@tauri-apps/api/window').then((w) => w.getCurrentWindow().setFocus()).catch(() => {});
+    }
+  }
+  onMount(() => {
+    if (!ehMestre || typeof BroadcastChannel === 'undefined') return;
+    const canal = (canalAmeaca = new BroadcastChannel(CANAL_AMEACA));
+    canal.onmessage = (e: MessageEvent<RecadoAmeaca>) => daJanelaDaAmeaca(e.data);
+    // janelas que já estavam abertas se apresentam de novo
+    canal.postMessage({ tipo: 'mesa', id: '' } satisfies RecadoAmeaca);
+    const sair = () => {
+      for (const id of emJanela) canal.postMessage({ tipo: 'fim', id } satisfies RecadoAmeaca);
+    };
+    window.addEventListener('pagehide', sair);
+    return () => {
+      window.removeEventListener('pagehide', sair);
+      sair();
+      canal.close();
+      canalAmeaca = null;
+    };
+  });
+  $effect(() => {
+    for (const id of emJanela) {
+      const a = ameacas.find((x) => x.id === id);
+      if (!a) {
+        canalAmeaca?.postMessage({ tipo: 'fim', id } satisfies RecadoAmeaca);
+        continue;
+      }
+      const estado = simples({ mesaId, ameaca: a, url: urlDaAmeaca(a), tokens: tokensDaAmeaca(id).map((t) => ({ id: t.id, nome: t.nome, condicoes: t.condicoes })), padrao: tokenPadraoDaAmeaca(id) });
+      const texto = JSON.stringify(estado);
+      if (ultimoEstado.get(id) === texto) continue;
+      ultimoEstado.set(id, texto);
+      canalAmeaca?.postMessage({ tipo: 'estado', id, estado } satisfies RecadoAmeaca);
+    }
+  });
+  function mensagemDaAmeaca(a: AmeacaMestre, t: { titulo: string; texto: string }, oculto: boolean) {
+    const m = mensagemTexto(a.dados.nome, mensagemDoChat(t));
+    empurrar(oculto ? ({ ...m, visibilidade: 'mestre' } as Mensagem) : m);
+    aba = 'chat';
+  }
   /** o token que a aba Token mostra: o do submenu aberto, ou o único selecionado do mestre */
   const tokenDoMenu = $derived(
     (menuTokenId ? tokensTodos.find((t) => t.id === menuTokenId) : ehMestre && selecionados.length === 1 ? tokensTodos.find((t) => t.id === selecionados[0]) : null) ?? null,
@@ -2690,7 +2912,9 @@
     const n = (focoToken?.n ?? 0) + (chatPreenchido?.n ?? 0) + (focoAmeaca?.n ?? 0) + 1;
     if (a === 'ficha') {
       if (!ehMestre) aba = 'diario';
-      else if (t.ligacao?.tipo === 'ameaca') {
+      else if (t.ligacao?.tipo === 'ameaca' && paraFrente(t.ligacao.id)) {
+        /* a ficha já está solta sobre o mapa */
+      } else if (t.ligacao?.tipo === 'ameaca') {
         focoAmeaca = { id: t.ligacao.id, n };
         aba = 'ameacas';
       } else fichaDoToken(t);
@@ -2717,9 +2941,15 @@
       // os números já com as condições deste token
       const conta = contaDaAmeaca(am, t.condicoes, catalogo);
       for (const at of ataquesRolaveis(am.dados)) acoes.push({ rotulo: `${at.nome} ${conta.ataque(at, at.alcance === 'distancia').ataque.bonus}`, fazer: () => atacarComoAmeaca(am, at, false, t.id) });
-      for (const [titulo, base] of [['Percepção', am.dados.percepcao], ['Fortitude', am.dados.fortitude], ['Reflexos', am.dados.reflexos], ['Vontade', am.dados.vontade]] as const) {
+      const testes = [['Percepção', am.dados.percepcao], ['Fortitude', am.dados.fortitude], ['Reflexos', am.dados.reflexos], ['Vontade', am.dados.vontade], ...am.dados.pericias.map((p) => [p.nome, p.bonus] as const)] as const;
+      for (const [titulo, base] of testes) {
         const r = conta.teste(titulo, base);
         acoes.push({ rotulo: `${titulo} ${r.bonus}`, fazer: () => rolarTesteAmeaca(am, titulo, r.bonus, false, r.nota) });
+      }
+      for (const at of am.dados.atributos) {
+        const id = at.sigla.toLowerCase() as AtributoId;
+        const r = conta.testeAtributo(id, at.valor);
+        acoes.push({ rotulo: `${NOME_ATRIBUTO[id]} ${r.bonus}`, fazer: () => rolarTesteAmeaca(am, `Teste de ${NOME_ATRIBUTO[id]}`, r.bonus, false, r.nota) });
       }
     }
     acoes.push({
@@ -2794,6 +3024,24 @@
     });
   });
 
+  // ---------- Em Chamas: no início do turno, a mesa oferece ao mestre rolar e aplicar o 1d6 ----------
+  /** quem começou este turno em chamas e ainda não teve resposta */
+  let chamasDoTurno = $state.raw<{ turno: string; ids: string[] }>({ turno: '', ids: [] });
+  $effect(() => {
+    const ids = daVez.join(',');
+    const turno = ehMestre && iniciativaAtual.ativa && entradaDaVez && ids ? `${iniciativaAtual.rodada}:${entradaDaVez.id}:${ids}` : '';
+    untrack(() => {
+      if (turno === chamasDoTurno.turno) return;
+      chamasDoTurno = { turno, ids: turno ? tokensTodos.filter((t) => daVez.includes(t.id) && t.condicoes.includes(EM_CHAMAS)).map((t) => t.id) : [] };
+    });
+  });
+  // apagaram o fogo antes de responder: o aviso some
+  const queimando = $derived(chamasDoTurno.ids.flatMap((id) => tokensTodos.find((t) => t.id === id && t.condicoes.includes(EM_CHAMAS)) ?? []));
+  function responderChamas(t: Token, aplicar: boolean) {
+    if (aplicar && !combate.queimar(t.id, t.nome || 'Criatura')) return avisoLocal('Não foi possível ler a ficha deste token.');
+    chamasDoTurno = { ...chamasDoTurno, ids: chamasDoTurno.ids.filter((id) => id !== t.id) };
+  }
+
   // ---------- caídos (0 PV ou menos) ----------
   /** ataque de quem está caído: avisa e pergunta, sem proibir */
   const confirmarCaido = (nome: string) => confirmar({ titulo: 'Atacante caído', texto: `${nome} está com 0 PV ou menos. Atacar mesmo assim?`, confirmar: 'Atacar assim mesmo' });
@@ -2854,6 +3102,7 @@
     testeTexto = r.passou ? 'Passou: estabilizou. Continua inconsciente.' : `Falhou: perdeu ${r.perda!.total} PV.`;
     empurrar(mensagemRolagem(como, `Constituição (CD ${CD_ESTABILIZAR})`, r.teste));
     if (r.perda) empurrar(mensagemRolagem(como, 'Sangramento (PV perdidos)', r.perda));
+    gastarNoTeste(r.ficha, calcular(v.ficha, catalogo), 'atributo:con', 'Constituição');
     onalterarficha?.(v.id, r.ficha);
   }
   $effect(() => {
@@ -2977,6 +3226,13 @@
     ctxAberto = null;
     combate.mirar(atacante, opcao, oculto, ameacaId);
   }
+  function usarItem(item: string, magia: string) {
+    if (!combate.podeConjurar()) return void avisoDiscreto('Conecte-se à mesa para usar itens nela.');
+    menuTokenId = null;
+    ctxAberto = null;
+    ferr = 'selecionar';
+    void combate.abrirItem(item, magia);
+  }
   function lancarMagia(id: string, alvo?: string) {
     if (!combate.podeConjurar()) return void avisoDiscreto('Conecte-se à mesa para lançar magias.');
     menuTokenId = null;
@@ -3058,7 +3314,7 @@
       }
       const t = e.token ? tokensTodos.find((x) => x.id === e.token) : undefined;
       const am = t && ameacaDoToken(t, ameacas);
-      if (am) {
+      if (am && !paraFrente(am.id) && !emJanela.includes(am.id)) {
         focoAmeaca = { id: am.id, n: (focoAmeaca?.n ?? 0) + 1 };
         aba = 'ameacas';
       }
@@ -3151,23 +3407,186 @@
       carregandoFundo = false;
     }
   }
-  // galeria de artes: clicar = centro da visão; arrastar = onde soltar; Shift = fundo. A camada ativa decide (destinoDaArte)
-  async function usarArte(a: Imagem, ponto: Pt | undefined, shift: boolean) {
-    if (!ehMestre) return;
-    erroMapa = '';
-    let blob: Blob;
-    try {
-      blob = new Blob([(await lerArquivoBiblioteca(a.caminho)) as BlobPart], { type: mimeDeArquivo(a.nome) });
-    } catch (e) {
-      erroMapa = e instanceof Error ? e.message : 'Não foi possível ler a imagem da biblioteca.';
-      return;
-    }
-    if (destinoDaArte(pg.camadaAtiva, shift) === 'fundo') await enviarFundo(blob);
-    else await receberImagemToken(blob, a.nome, { tipo: 'novo', ponto });
+  // galeria de artes: clicar = centro da visão; arrastar = onde soltar; Shift = fundo. "Colocar como" decide o resto
+  // (lembrada da última vez; na camada Mapa começa em Fundo)
+  let comoPreferido = $state<ComoColocar>(lerComoColocar());
+  let escolheuNaCamada = $state(false);
+  const camadaAtivaAgora = $derived(pg.camadaAtiva);
+  $effect(() => {
+    void camadaAtivaAgora;
+    escolheuNaCamada = false;
+  });
+  const comoColocar = $derived(comoNaCamada(comoPreferido, pg.camadaAtiva, escolheuNaCamada));
+  function escolherComo(c: ComoColocar) {
+    comoPreferido = c;
+    escolheuNaCamada = true;
+    guardarComoColocar(c);
   }
+  const usarArte = (a: Imagem, ponto: Pt | undefined, shift: boolean) => arteComo(a, destinoDaArte(comoColocar, shift), ponto);
   function soltarArte(a: Imagem, x: number, y: number, shift: boolean) {
     const p = pontoSolto(x, y);
     if (p) void usarArte(a, p, shift);
+  }
+  /** imagem solta no mapa (não é token nem fundo): proporção original, no máximo 40% do que se vê, embaixo dos tokens */
+  async function receberImagemMesa(arquivo: Blob, nomeArquivo: string, ponto?: Pt) {
+    if (!ehMestre || carregandoFundo) return;
+    const camadaDestino: CamadaToken = pg.camadaAtiva === 'mestre' || pg.camadaAtiva === 'frente' ? pg.camadaAtiva : 'tokens';
+    if (camadaTravada(pagina, camadaDestino)) return avisoLocal('Esta camada está travada: destrave-a para colocar imagens nela.');
+    erroMapa = '';
+    carregandoFundo = true;
+    const paginaId = pagina.id;
+    try {
+      const prep = await prepararImagemArte(arquivo);
+      const rel = await salvarArquivoMapa(mesaId, `img-${prep.id}.${extensaoDoMime(prep.mime)}`, prep.bytes);
+      if (pagina.id !== paginaId) return;
+      const centro = ponto ?? centroDoMundo();
+      const r = novoRecorte({
+        id: novoIdToken(todosObjetos(pagina).map((x) => x.objeto.id)),
+        x: centro.x, y: centro.y,
+        ...tamanhoDeEntrada(prep.largura, prep.altura, areaL / vista.zoom, areaA / vista.zoom),
+        nome: nomeArquivo.replace(/\.[^.]+$/, '') || 'Imagem',
+        imagem: { arquivo: rel, id: prep.id, mime: prep.mime },
+      });
+      // fica selecionada, pronta para ajustar (a imagem só se mexe com uma camada de tokens ativa)
+      selecionarImagem(r.id, camadaDestino, () => editarImagens('Imagem colocada.', [r.id], (p) => inserirImagem(p, r, camadaDestino)));
+    } catch (e) {
+      erroMapa = e instanceof Error ? e.message : 'Não foi possível usar a imagem.';
+    } finally {
+      carregandoFundo = false;
+    }
+  }
+  /** deixa só a imagem selecionada, trocando a camada ativa se for preciso para poder mexer nela */
+  function selecionarImagem(id: string, camadaDela: CamadaToken, antes?: () => void) {
+    const juntas = (c: string) => c === 'tokens' || c === 'mestre';
+    if (pg.camadaAtiva !== camadaDela && !(juntas(pg.camadaAtiva) && juntas(camadaDela))) aplicar(definirCamadaAtiva(pg, camadaDela));
+    antes?.();
+    if (ferr !== 'selecionar') escolher('selecionar');
+    selecionados = [];
+    fontesSel = [];
+    paredesSel = [];
+    desenhosSel = [];
+    pecasSel = [id];
+  }
+  // imagem sozinha na seleção: aparecem as alças; a prévia (alças ou arrasto) só mexe no desenho, a página muda ao soltar
+  let previaDaImagem = $state.raw<Recorte | null>(null);
+  let previaDoArrasto = $state.raw<{ id: string; x: number; y: number }[] | null>(null);
+  const imagemSelecionada = $derived(ehMestre && ferr === 'selecionar' && pecasSel.length === 1 && totalSel === 1 ? (pecasEditaveis(paginaVista, true, pg.camadaAtiva).find((r) => r.id === pecasSel[0]) ?? null) : null);
+  const paginaComPrevia = $derived.by(() => {
+    const uma = previaDaImagem;
+    const movs = previaDoArrasto;
+    if (!uma && !movs) return paginaVista;
+    const trocar = (o: Pagina['objetos']['tokens'][number]) => {
+      if (uma && o.id === uma.id) return uma;
+      const m = movs?.find((x) => x.id === o.id);
+      return m ? { ...o, x: m.x, y: m.y } : o;
+    };
+    const ob = paginaVista.objetos;
+    return { ...paginaVista, objetos: { tokens: ob.tokens.map(trocar), mestre: ob.mestre.map(trocar), frente: ob.frente.map(trocar) } };
+  });
+  function mudarImagemDasAlcas(r: Recorte, o: 'tamanho' | 'giro') {
+    editarImagens(o === 'giro' ? 'Imagem girada.' : 'Tamanho da imagem mudado.', [r.id], (p) => mudarRecorte(p, r.id, o === 'giro' ? { rot: r.rot ?? 0 } : { x: r.x, y: r.y, largura: r.largura, altura: r.altura }));
+  }
+
+  const imagemPorId = (id: string) => {
+    const x = objetoPorId(pagina, id);
+    return x && ehRecorte(x.objeto) ? { imagem: x.objeto, camada: x.camada } : null;
+  };
+  async function blobDoMapa(i: { arquivo: string; mime: string }) {
+    return new Blob([(await lerArquivoMapa(i.arquivo)) as BlobPart], { type: i.mime });
+  }
+  async function transformarEmToken(id: string) {
+    const x = imagemPorId(id);
+    if (!x) return;
+    const r = x.imagem;
+    const paginaId = pagina.id;
+    try {
+      const prep = await prepararImagemToken(await blobDoMapa(r.imagem));
+      const rel = await salvarArquivoMapa(mesaId, nomeDoToken(prep.id, prep.mime), prep.bytes);
+      if (pagina.id !== paginaId || !imagemPorId(id)) return;
+      const celulas = Math.max(1, Math.min(12, Math.round(Math.min(r.largura, r.altura) / pagina.celulaPx)));
+      const t = novoToken({ id: novoIdToken(todosObjetos(pagina).map((y) => y.objeto.id)), x: r.x, y: r.y, nome: r.nome.slice(0, 40), celulas, rot: r.rot ?? 0, imagem: { arquivo: rel, id: prep.id, mime: prep.mime } });
+      pecasSel = [];
+      camadaTokens?.calarMenu(t.id);
+      registrarImagens('Imagem virou token.', [r.id, t.id], () => aplicar(mudarPagina(pg, paginaId, (p) => reduzirTokens(removerObjetosPorId(p, [r.id]), { t: 'adicionar', token: t, camada: x.camada, numerar: false })), true));
+    } catch (e) {
+      erroMapa = e instanceof Error ? e.message : 'Não foi possível transformar a imagem em token.';
+    }
+  }
+  async function transformarEmFundo(id: string) {
+    const x = imagemPorId(id);
+    if (!x) return;
+    if (pagina.fundo && !(await confirmar({ titulo: 'Transformar em fundo', texto: 'Esta imagem passa a ser o mapa de fundo da página, no lugar do atual. Continuar?', confirmar: 'Trocar o fundo' }))) return;
+    const paginaId = pagina.id;
+    const antes = pagina.fundo?.id;
+    try {
+      const blob = await blobDoMapa(x.imagem.imagem);
+      if (pagina.id !== paginaId) return;
+      await enviarFundo(blob);
+    } catch {
+      erroMapa = 'Não foi possível ler a imagem.';
+    }
+    if (pagina.id !== paginaId || pagina.fundo?.id === antes) return;
+    pecasSel = [];
+    aplicar(mudarPagina(pg, paginaId, (p) => removerObjetosPorId(p, [id])), true);
+  }
+  /** tokens com arquivo de imagem viram imagens soltas, do mesmo tamanho e no mesmo lugar */
+  async function transformarEmImagem(ids: string[]) {
+    const paginaId = pagina.id;
+    try {
+      const novas: { token: Token; camada: CamadaToken; r: Recorte }[] = [];
+      const usados = todosObjetos(pagina).map((y) => y.objeto.id);
+      for (const { token, camada } of todosTokens(pagina).filter((y) => ids.includes(y.token.id))) {
+        if (!token.imagem) continue;
+        const lado = ladoPx(token, pagina.celulaPx) * escalaDaCategoria(token.categoria);
+        let largura = lado;
+        let altura = lado;
+        if (ehAnimavel(token.imagem.mime)) {
+          // peça animada não é recortada ao enviar: mantém a proporção do arquivo
+          const t = await tamanhoDaMidia(await blobDoMapa(token.imagem), token.imagem.mime);
+          const k = lado / Math.min(t.largura, t.altura);
+          largura = t.largura * k;
+          altura = t.altura * k;
+        }
+        const id = novoIdToken(usados);
+        usados.push(id);
+        novas.push({ token, camada, r: novoRecorte({ id, x: token.x, y: token.y, largura, altura, rot: token.rot, nome: token.nome || 'Imagem', imagem: token.imagem }) });
+      }
+      if (!novas.length || pagina.id !== paginaId) return;
+      const tirar = novas.map((n) => n.token.id);
+      const removidos = todosObjetos(pagina).filter((y) => tirar.includes(y.objeto.id)).map((y, indice) => ({ camada: y.camada, indice, objeto: y.objeto }));
+      selecionados = [];
+      menuTokenId = null;
+      registrarImagens('Token virou imagem.', [...tirar, ...novas.map((n) => n.r.id)], () => aplicar(mudarPagina(pg, paginaId, (p) => novas.reduce((q, n) => inserirImagem(removerObjetosPorId(q, [n.token.id]), n.r, n.camada), p)), true));
+      perguntarIniciativa(removidos);
+    } catch (e) {
+      erroMapa = e instanceof Error ? e.message : 'Não foi possível transformar o token em imagem.';
+    }
+  }
+  function acaoNaImagem(item: string, id: string) {
+    const x = imagemPorId(id);
+    if (!x) return;
+    const r = x.imagem;
+    const mudar = (rotulo: string, patch: Parameters<typeof mudarRecorte>[2]) => editarImagens(rotulo, [id], (p) => mudarRecorte(p, id, patch));
+    if (item.startsWith('img:camada:')) {
+      const lugar = item.slice('img:camada:'.length) as LugarImagem;
+      const destino: CamadaToken = lugar === 'abaixo' ? 'tokens' : lugar;
+      if (camadaTravada(pagina, destino)) return avisoLocal('A camada de destino está travada: destrave-a para mover a imagem para ela.');
+      return editarImagens('Imagem mudou de camada.', [id], (p) => moverImagemPara(p, id, lugar));
+    }
+    if (item.startsWith('img:ordem:')) return editarImagens('Ordem das imagens mudada.', [id], (p) => ordemDaImagem(p, id, item === 'img:ordem:frente' ? 'frente' : 'tras'));
+    if (item.startsWith('img:opacidade:')) return mudar('Opacidade mudada.', { opacidade: Number(item.slice('img:opacidade:'.length)) / 100 });
+    switch (item) {
+      case 'img:travar': pecasSel = []; return mudar('Imagem travada.', { travado: true });
+      case 'img:ocultar': return mudar(r.oculto ? 'Imagem mostrada.' : 'Imagem ocultada.', { oculto: !r.oculto });
+      case 'img:espelhar': return mudar('Imagem espelhada.', { espelho: !r.espelho });
+      case 'img:encaixar': return mudar('Encaixe mudado.', r.encaixar ? { encaixar: false } : { encaixar: true, ...encaixarImagem(r, ctxGrade) });
+      case 'img:token': return void transformarEmToken(id);
+      case 'img:fundo': return void transformarEmFundo(id);
+      case 'img:copiar': return void selecaoArea?.copiar();
+      case 'img:recortar': return selecaoArea?.recortar();
+      case 'img:duplicar': return selecaoArea?.duplicar();
+      case 'img:apagar': pecasSel = []; return editar((p) => removerObjetosPorId(p, [id]));
+    }
   }
   /** ponto do mapa onde a arte foi solta (null = fora do mapa ou em cima de um menu) */
   function pontoSolto(x: number, y: number): Pt | null {
@@ -3186,22 +3605,19 @@
       return null;
     }
   }
-  async function arteComo(a: Imagem, como: 'pagina' | 'fundo' | 'token', ponto?: Pt) {
+  async function arteComo(a: Imagem, destino: 'pagina' | ComoColocar, ponto?: Pt) {
     if (!ehMestre) return;
     const blob = await lerArte(a);
     if (!blob) return;
-    if (como === 'token') await receberImagemToken(blob, a.nome, { tipo: 'novo', ponto });
-    else await enviarFundo(blob, como === 'pagina' ? rotuloDaArte(a) : undefined);
+    if (destino === 'token') await receberImagemToken(blob, a.nome, { tipo: 'novo', ponto });
+    else if (destino === 'imagem') await receberImagemMesa(blob, a.nome, ponto);
+    else await enviarFundo(blob, destino === 'pagina' ? rotuloDaArte(a) : undefined);
   }
-  function soltarArteDaAba(a: Imagem, x: number, y: number, shift: boolean) {
-    const p = pontoSolto(x, y);
-    if (p) void arteComo(a, shift ? 'fundo' : 'token', p);
-  }
-  let menuArte = $state<{ x: number; y: number; arte: Imagem; pdf: boolean } | null>(null);
+  let menuArte = $state<{ x: number; y: number; arte: Imagem; pdf: boolean; gaveta?: boolean } | null>(null);
   const ITENS_ARTE = [
-    { id: 'pagina', rotulo: 'Criar página nova' },
-    { id: 'fundo', rotulo: 'Trocar o mapa desta página' },
+    { id: 'imagem', rotulo: 'Colocar como imagem' },
     { id: 'token', rotulo: 'Colocar como token' },
+    { id: 'fundo', rotulo: 'Trocar o mapa desta página' },
   ];
   /** arquivos do sistema soltos em cima da galeria (Tauri): vão para a biblioteca */
   async function guardarNaBiblioteca(caminhos: string[]) {
@@ -3214,8 +3630,14 @@
       erroMapa = e instanceof Error ? e.message : 'Não foi possível guardar a imagem na biblioteca.';
     }
   }
-  // sem a camada Mapa, soltar uma imagem cria um token; com ela, vira o fundo
-  const soltarComoToken = () => ehMestre && camadaDeTokens;
+  /** o que dizer enquanto um arquivo é arrastado por cima do mapa */
+  const AVISO_SOLTAR: Record<ComoColocar, string> = { imagem: 'Solte para colocar como imagem no mapa', token: 'Solte a imagem para criar um token', fundo: 'Solte a imagem para usá-la como fundo desta página' };
+  async function receberSolto(arquivo: Blob, nome: string, shift: boolean, ponto?: Pt) {
+    const destino = destinoDaArte(comoColocar, shift);
+    if (destino === 'token') await receberImagemToken(arquivo, nome, { tipo: 'novo', ponto });
+    else if (destino === 'imagem') await receberImagemMesa(arquivo, nome, ponto);
+    else await enviarFundo(arquivo);
+  }
 
   // a camada Mapa é a única com a barra do mapa e seus painéis
   $effect(() => {
@@ -3399,6 +3821,8 @@
       aoMudarLuz={mudarLuz}
       aoAcaoToken={aplicarToken}
       aviso={avisoLocal}
+      aoPreverImagens={(m) => (previaDoArrasto = m)}
+      aoRegistrar={registrarImagens}
     />
 
     <CamadaLuz
@@ -3433,7 +3857,7 @@
       onatalho={aoAtalho}
       recuarMenu={!!painelMapa || gavetaArtes || conteudoAberto || paginasAberto || ajudaAberta || menuAberto || !!painel || !!ctxAberto}
       {mapaEl}
-      pagina={paginaVista}
+      pagina={paginaComPrevia}
       {vista}
       largura={areaL}
       altura={areaA}
@@ -3548,6 +3972,10 @@
       <div class="meus-tokens" data-meus={paginaMeus.objetos.tokens.length}>
         <CanvasTokens pagina={paginaMeus} {vista} largura={areaL} altura={areaA} selecionados={selecionados} ehMestre={false} urlDaImagem={urlDoToken} {urlDoRecorte} {daVez} versao={versaoImagens} {barrasEscondidas} />
       </div>
+    {/if}
+    {#if imagemSelecionada}
+      <!-- depois da névoa e da luz (as alças ficam por cima delas) e abaixo dos painéis -->
+      <AlcasImagem {mapaEl} {vista} imagem={previaDaImagem ?? imagemSelecionada} onprevia={(r) => (previaDaImagem = r)} onfim={mudarImagemDasAlcas} />
     {/if}
     {#if noEscuro}
       <div class="pilula-luz no-escuro flutua" role="status">{ehMestre ? `${nomeVerComo || 'Esse jogador'} está no escuro.` : 'Você está no escuro.'}</div>
@@ -3666,7 +4094,7 @@
         />
       {/if}
       {#if gavetaArtes}
-        <GavetaArtes pos={posPainelMapa} camada={CAMADAS.find((c) => c.id === pg.camadaAtiva)?.nome ?? ''} onadicionar={(a, sh) => void usarArte(a, undefined, sh)} onsoltar={soltarArte} onfechar={() => (gavetaArtes = false)} bind:largReal={painelMapaL} bind:altReal={painelMapaA} />
+        <GavetaArtes pos={posPainelMapa} camada={CAMADAS.find((c) => c.id === pg.camadaAtiva)?.nome ?? ''} como={comoColocar} oncomo={escolherComo} onmenu={(a, x, y) => (menuArte = { x, y, arte: a, pdf: false, gaveta: true })} onadicionar={(a, sh) => void usarArte(a, undefined, sh)} onsoltar={soltarArte} onfechar={() => (gavetaArtes = false)} bind:largReal={painelMapaL} bind:altReal={painelMapaA} />
       {/if}
       {#if painelMapa === 'grade'}
         <PainelGrade pos={posPainelMapa} grade={pagina.grade} onmudar={(patch) => editar((p) => ({ ...p, grade: { ...p.grade, ...patch } }))} onfechar={() => (painelMapa = null)} bind:largReal={painelMapaL} bind:altReal={painelMapaA} />
@@ -3692,7 +4120,7 @@
         />
       {/if}
       {#if carregandoFundo}<div class="aviso-mapa" role="status">Preparando a imagem do mapa...</div>{/if}
-      {#if soltando}<div class="solte" aria-hidden="true">{soltarComoToken() ? 'Solte a imagem para criar um token' : 'Solte a imagem para usá-la como fundo desta página'}</div>{/if}
+      {#if soltando}<div class="solte" aria-hidden="true">{AVISO_SOLTAR[comoColocar]}</div>{/if}
     {:else if !ehMestre}
       {#if ehOffline}<div class="pilula-offline" role="status">Modo offline: nada aqui é salvo na mesa</div>{/if}
       {#if redeSt.mapa}<div class="nome-pagina flutua" title="Página atual">{redeSt.mapa.nome}</div>{/if}
@@ -3741,6 +4169,7 @@
           <li><strong>FX</strong> (barra de cima): efeitos só visuais, que todos veem. Escolha um e clique no mapa, ou arraste da origem ao alvo; Esc cancela.</li>
           <li><strong>Jogadores:</strong> abra para jogadores na aba Jogadores para eles entrarem com IP e código.</li>
         </ul>
+        <ResumoRegras />
         <button onclick={() => (ajudaAberta = false)}>Fechar</button>
       </section>
     {/if}
@@ -3779,6 +4208,15 @@
         />
       </JanelaFlutuante>
     {/if}
+    {#if soltasVivas.length}
+      <div class="soltas">
+        {#each soltasVivas as s (s.id)}
+          <JanelaFlutuante id="ameaca-{s.vaga}" titulo={ameacas.find((a) => a.id === s.id)?.dados.nome || 'Ameaça'} usuario={nomeUsuario} {areaL} {areaA} largPadrao={380} altPadrao={560} yPadrao={12 + (s.vaga - 1) * 28} z={s.z} onuso={(t) => t === 'uso' && s.z < Math.max(...soltas.map((x) => x.z)) && paraFrente(s.id)} onfechar={() => (soltas = soltas.filter((x) => x.id !== s.id))}>
+            {@render painelAmeacas(s.id, s.memoria)}
+          </JanelaFlutuante>
+        {/each}
+      </div>
+    {/if}
     {#if minhaVez && minhaQueda && (minhaQueda.testar || testeTexto || minhaQueda.morto)}
       <div class="caixa-queda" role="dialog" aria-label="Seu personagem está caído">
         <strong>Seu personagem está caído ({minhaQueda.pv} PV)</strong>
@@ -3788,6 +4226,23 @@
           {#if testeTexto}<p role="status">{testeTexto}</p>{:else}<p>Inconsciente e sangrando. Faça o teste no início do seu turno.</p>{/if}
           {#if minhaQueda.testar && testeFeito !== turnoAtual}<button type="button" class="pri" onclick={testarConstituicao}>Teste de Constituição (CD {CD_ESTABILIZAR})</button>{/if}
         {/if}
+      </div>
+    {/if}
+    {#if queimando.length}
+      <div class="caixa-queda chamas" class:abaixo={!!ladoCaido && ladoDispensado !== ladoCaido} role="group" aria-label="Em chamas">
+        {#each queimando as t (t.id)}
+          <strong>{t.nome || 'Criatura'} está em chamas</strong>
+          {#if combate.podeQueimar(t.id)}
+            <p>No início do turno, sofre {DADO_DAS_CHAMAS} de dano de fogo.</p>
+            <div class="linha">
+              <button type="button" class="pri" onclick={() => responderChamas(t, true)}>Rolar e aplicar {DADO_DAS_CHAMAS}</button>
+              <button type="button" onclick={() => responderChamas(t, false)}>Agora não</button>
+            </div>
+          {:else}
+            <p>No início do turno, sofre {DADO_DAS_CHAMAS} de dano de fogo. Este token não tem ficha: aplique à mão.</p>
+            <div class="linha"><button type="button" onclick={() => responderChamas(t, false)}>Ok</button></div>
+          {/if}
+        {/each}
       </div>
     {/if}
     {#if ladoCaido && ladoDispensado !== ladoCaido}
@@ -3929,6 +4384,8 @@
           onalterar={alterarPontosDe}
           homebrewPendente={papel === 'mestre' ? homebrewPendente : []}
           ondecidirhb={papel === 'mestre' ? decidirHomebrew : undefined}
+          {livrosFora}
+          onlivrofora={decidirLivro}
           registrados={papel === 'mestre' ? perfisReg : []}
           onremoverperfil={papel === 'mestre' ? removerPerfil : undefined}
           onesquecer={papel === 'mestre' ? esquecerComputador : undefined}
@@ -3940,26 +4397,10 @@
             else arrastarCartao(e, j.resumo?.personagem || j.nome, (p) => colocarMeuPersonagem(j, p), celulasDaFicha(vinculada?.ficha), tokensTodos.find((t) => t.meu === true)?.livre === true);
           }}
           abrir={abrirFicha}
+          chaveNota={(id) => chaveNota(campanha.id, id)}
         />
       {:else if aba === 'ameacas'}
-        <AmeacasPainel
-          {mesaId}
-          abrirId={focoAmeaca}
-          {ameacas}
-          urlImagem={urlDaAmeaca}
-          onmudar={mudarAmeacas}
-          oncolocar={(a) => colocarAmeaca(a)}
-          onarrastar={(e, a) => arrastarCartao(e, a.dados.nome, (p, shift) => colocarAmeaca(a, p, shift), celulasDaAmeaca(a), false, '(oculta, camada do Mestre)')}
-          onrolarataque={atacarComoAmeaca}
-          onrolarteste={rolarTesteAmeaca}
-          tokens={tokensDaAmeaca}
-          tokenPadrao={tokenPadraoDaAmeaca}
-          onrolardano={rolarDanoAmeaca}
-          memoria={memoriaAmeacas}
-          onlancar={(a, chave, tokenId, oculto) => abrirMagiaDaAmeaca(a.id, chave, tokenId ?? tokenPadraoDaAmeaca(a.id), oculto)}
-          onmensagem={(a, t, oculto) => { const m = mensagemTexto(a.dados.nome, mensagemDoChat(t)); empurrar(oculto ? { ...m, visibilidade: 'mestre' } as Mensagem : m); aba = 'chat'; }}
-          onimagem={(a) => pedirImagemToken({ tipo: 'ameaca', id: a.id })}
-        />
+        {@render painelAmeacas()}
       {:else if aba === 'token'}
         <TokenPainel
           token={tokenDoMenu}
@@ -3984,7 +4425,8 @@
         {@const outro = grupo.find((j) => j.id === vendoId && j.id !== redeSt.meuId)}
         <div class="aba-ficha">
           {#if rede && grupo.length}
-            <section class="grupo" aria-label="Grupo">
+            <section class="grupo" aria-label="Quem está na mesa">
+              <MesaAberta conectado={redeSt.status === 'conectado'} codigo={codigo} mestre={redeSt.jogadores.find((j) => j.papel === 'mestre') ?? null} nomeMestre={redeSt.campanha?.mestre ?? ''} jogadores={grupo.length}>
               <PainelJogadores
                 compacto
                 {papel}
@@ -3997,27 +4439,22 @@
                 onduplo={(j) => j.id === redeSt.meuId && vinculada && onabrirficha?.(vinculada.id)}
                 onarrastar={(e, j) => arrastarCartao(e, j.resumo?.personagem || j.nome, (p) => colocarMeuPersonagem(j, p), celulasDaFicha(vinculada?.ficha), tokensTodos.find((t) => t.meu === true)?.livre === true)}
               />
+              </MesaAberta>
             </section>
           {/if}
           {#if outro}
             <FichaPublica jogador={outro} chave={chaveNota(redeSt.campanha?.id ?? campanha.id, outro.id)} onvoltar={() => (vendoId = '')} />
           {:else}
-            <Diario {fichas} {vinculada} {onvincular} onpericia={rolarPericiaNoChat} onataque={rolarAtaqueNoChat} onatacar={!ehMestre && online ? (a) => mirarComFicha(a.chave) : undefined} lancaveis={idsLancaveis} onlancar={!ehMestre && online ? (id) => lancarMagia(id) : undefined} onabrir={onabrirficha} onatributo={rolarAtributoNoChat} onalterar={(fi) => vinculada && onalterarficha?.(vinculada.id, fi)} onmensagem={mandarAoChat} />
+            <Diario {fichas} {vinculada} {onvincular} comVisibilidade onpericia={rolarPericiaNoChat} onataque={rolarAtaqueNoChat} onatacar={!ehMestre && online ? (a) => mirarComFicha(a.chave) : undefined} lancaveis={idsLancaveis} onlancar={!ehMestre && online ? (id) => lancarMagia(id) : undefined} onusar={!ehMestre && online ? usarItem : undefined} onabrir={onabrirficha} onatributo={rolarAtributoNoChat} onalterar={(fi) => vinculada && onalterarficha?.(vinculada.id, fi)} onmensagem={mandarAoChat} />
           {/if}
         </div>
       {:else if aba === 'artes'}
         <div class="aba-artes">
           <h3>Artes</h3>
           {#if ehMestre}
-            <p class="dica-artes">Clique numa imagem para criar uma <strong>página nova</strong> com ela. Arraste até o mapa para pôr como token. Botão direito para mais opções.</p>
-            <GaleriaArtes onadicionar={(a) => void arteComo(a, 'pagina')} onenviada={(a) => void usarArte(a, undefined, false)} onsoltar={soltarArteDaAba} onmenu={(a, x, y) => (menuArte = { x, y, arte: a, pdf: false })} onmenupdf={(a, x, y) => (menuArte = { x, y, arte: a, pdf: true })} envio={(a) => (mimeDoEnvio(a.caminho) ? (usandoRede ? 'sim' : 'sem-mesa') : null)} onenviarjogadores={(a) => (enviando = a)} dica="Clique: página nova. Arraste ao mapa: token. Botão direito: opções." />
-            {#if menuArte}
-              <MenuContexto x={menuArte.x} y={menuArte.y} rotulo="Menu da arte"
-                itens={[...(menuArte.pdf ? [] : ITENS_ARTE), ...(usandoRede && mimeDoEnvio(menuArte.arte.caminho) ? [{ id: 'enviar', rotulo: 'Enviar aos jogadores...' }]
-                  // PDF só tem a ação de enviar: sem a mesa aberta, o menu diz por quê (nunca vazio)
-                  : menuArte.pdf ? [{ id: 'sem-mesa', rotulo: 'Abra a mesa aos jogadores para enviar', desabilitado: true }] : [])]}
-                onescolher={(id) => { const a = menuArte?.arte; menuArte = null; if (!a) return; if (id === 'enviar') enviando = a; else void arteComo(a, id as 'pagina' | 'fundo' | 'token'); }} onfechar={() => (menuArte = null)} />
-            {/if}
+            <p class="dica-artes">Clique numa imagem para colocá-la no centro do mapa, ou arraste até o ponto. Botão direito para mais opções (inclusive criar uma página nova com ela).</p>
+            <ColocarComo valor={comoColocar} onescolher={escolherComo} />
+            <GaleriaArtes onadicionar={(a, sh) => void usarArte(a, undefined, sh)} onenviada={(a) => void usarArte(a, undefined, false)} onsoltar={soltarArte} onmenu={(a, x, y) => (menuArte = { x, y, arte: a, pdf: false })} onmenupdf={(a, x, y) => (menuArte = { x, y, arte: a, pdf: true })} envio={(a) => (mimeDoEnvio(a.caminho) ? (usandoRede ? 'sim' : 'sem-mesa') : null)} onenviarjogadores={(a) => (enviando = a)} dica="Clique: no centro do mapa. Arraste: onde soltar. Shift = fundo. Botão direito: opções." />
             {#if avisoEnvio}<p class="dica-artes envio-erro" role="alert">{avisoEnvio}</p>{/if}
             {#if enviados.length}
               <details class="enviados" aria-label="Enviados aos jogadores" bind:open={enviadosAberto}>
@@ -4080,6 +4517,30 @@
   </aside>
 </div>
 
+{#snippet painelAmeacas(solta = '', memoria = memoriaAmeacas)}
+  <AmeacasPainel
+    {mesaId}
+    abrirId={solta ? null : focoAmeaca}
+    {ameacas}
+    urlImagem={urlDaAmeaca}
+    onmudar={mudarAmeacas}
+    oncolocar={(a) => colocarAmeaca(a)}
+    onarrastar={(e, a) => arrastarCartao(e, a.dados.nome, (p, shift) => colocarAmeaca(a, p, shift), celulasDaAmeaca(a), false, '(oculta, camada do Mestre)')}
+    onrolarataque={atacarComoAmeaca}
+    onrolarteste={rolarTesteAmeaca}
+    tokens={tokensDaAmeaca}
+    tokenPadrao={tokenPadraoDaAmeaca}
+    onrolardano={rolarDanoAmeaca}
+    {memoria}
+    {solta}
+    onsoltar={solta ? undefined : soltarAmeaca}
+    onjanela={noTauri() ? (id) => void janelaDaAmeaca(id) : undefined}
+    onlancar={(a, chave, tokenId, oculto) => abrirMagiaDaAmeaca(a.id, chave, tokenId ?? tokenPadraoDaAmeaca(a.id), oculto)}
+    onmensagem={mensagemDaAmeaca}
+    onimagem={(a) => pedirImagemToken({ tipo: 'ameaca', id: a.id })}
+  />
+{/snippet}
+
 {#snippet extraPlaylist()}
   {#if ehMestre && usandoRede}
     <details class="pl-liberados" aria-label="Quem pode controlar a playlist" bind:open={liberadosAberto}>
@@ -4094,6 +4555,15 @@
     <PlaylistJogador listas={redeSt.playlistListas} audio={audio?.estado ?? null} oncomando={(c) => rede?.comandoPlaylist(c)} />
   {/if}
 {/snippet}
+
+{#if menuArte}
+  <!-- botão direito numa arte (aba Artes ou gaveta); na aba há também "Criar página nova" -->
+  <MenuContexto x={menuArte.x} y={menuArte.y} rotulo="Menu da arte"
+    itens={[...(menuArte.pdf ? [] : [...(menuArte.gaveta ? [] : [{ id: 'pagina', rotulo: 'Criar página nova' }]), ...ITENS_ARTE]), ...(!menuArte.gaveta && usandoRede && mimeDoEnvio(menuArte.arte.caminho) ? [{ id: 'enviar', rotulo: 'Enviar aos jogadores...' }]
+      // PDF só tem a ação de enviar: sem a mesa aberta, o menu diz por quê (nunca vazio)
+      : menuArte.pdf ? [{ id: 'sem-mesa', rotulo: 'Abra a mesa aos jogadores para enviar', desabilitado: true }] : [])]}
+    onescolher={(id) => { const a = menuArte?.arte; menuArte = null; if (!a) return; if (id === 'enviar') enviando = a; else void arteComo(a, id as 'pagina' | ComoColocar); }} onfechar={() => (menuArte = null)} />
+{/if}
 
 {#if papel === 'jogador' && mesaEncerrada && redeSt.status !== 'conectado'}
   <div class="encerrada" role="alertdialog" aria-modal="true" aria-labelledby="enc-t">
@@ -4125,6 +4595,8 @@
 <style>
   .caixa-queda { position: absolute; z-index: 4; top: 12px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: min(340px, 80%); padding: 10px 14px; border: 1px solid var(--borda-forte); border-radius: var(--raio); background: var(--painel); color: var(--texto); font-size: 13px; text-align: center; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); }
   .caixa-queda p { margin: 0; color: var(--muted); font-size: 12px; }
+  .caixa-queda.chamas { max-height: 60%; overflow-y: auto; }
+  .caixa-queda.abaixo { top: 112px; }
   .caixa-queda .linha { display: flex; gap: 6px; }
   .caixa-queda button { padding: 5px 12px; border: 1px solid var(--borda); border-radius: var(--raio-p); background: none; color: var(--texto); font: inherit; font-size: 12.5px; cursor: pointer; }
   .caixa-queda button.pri { background: var(--sage); border-color: var(--sage); color: var(--sobre-sage); font-weight: 600; }
@@ -4207,7 +4679,8 @@
   .acoes-comeco button:hover { background: var(--sage); color: var(--sobre-sage); }
   .comeco .dica-comeco { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
   .dispensar, .ajuda-mesa > button { border: 1px solid var(--borda); border-radius: var(--raio-p); background: none; color: var(--texto-2); padding: 4px 12px; font-size: 12px; cursor: pointer; }
-  .ajuda-mesa { z-index: 7; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100% - 40px)); box-sizing: border-box; padding: 16px 20px; font-size: 13px; line-height: 1.5; }
+  .ajuda-mesa { z-index: 7; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100% - 40px)); max-height: calc(100% - 40px); overflow-y: auto; box-sizing: border-box; padding: 16px 20px; font-size: 13px; line-height: 1.5; }
+  .ajuda-mesa :global(details) { margin: 0 0 12px; }
   .ajuda-mesa ul { margin: 0 0 12px; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
   .pl-liberados { flex: none; padding-bottom: 8px; border-bottom: 1px solid var(--borda); }
   .pl-liberados[open] summary { margin-bottom: 4px; }
@@ -4258,6 +4731,8 @@
   .status.erro { background: color-mix(in srgb, var(--erro) 18%, transparent); color: var(--erro); }
   .status button { margin-left: auto; padding: 2px 10px; border: 1px solid currentColor; border-radius: var(--raio-p); background: none; color: inherit; font-size: 11.5px; cursor: pointer; }
   .conteudo-aba { flex: 1; min-height: 0; overflow: hidden; }
+  .soltas { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+  .soltas > :global(.janela) { pointer-events: auto; }
   .aba-ficha { height: 100%; overflow-y: auto; }
   .aba-ficha .grupo { border-bottom: 1px solid var(--borda); }
 </style>

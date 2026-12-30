@@ -60,9 +60,10 @@
 </div>
 
 <style>
-  .cartao-combate { display: flex; flex-direction: column; gap: 3px; padding: 7px 9px; border: 1px solid var(--borda); border-left: 3px solid var(--borda-forte); border-radius: var(--raio-p); background: var(--superf); font-size: 12.5px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-  .acertou { border-left-color: var(--sage); }
-  .errou { border-left-color: var(--aviso); }
+  .cartao-combate { display: flex; flex-direction: column; gap: 3px; padding: 7px 9px; border: 1px solid var(--borda); border-radius: var(--raio-p); background: var(--superf); font-size: 12.5px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  /* acerto e erro estão escritos no cartão; a borda inteira só reforça */
+  .acertou { border-color: color-mix(in srgb, var(--sage) 55%, var(--borda)); }
+  .errou { border-color: color-mix(in srgb, var(--aviso) 55%, var(--borda)); }
   .apagado .titulo, .apagado .linha { opacity: 0.6; }
   .titulo { display: flex; gap: 6px; align-items: baseline; font-weight: 600; }
   .titulo :global(svg) { flex: none; align-self: center; }

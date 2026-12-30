@@ -6,6 +6,7 @@ import type { Pagina } from './paginas';
 import { segmentosDeVisao, type ConfigLuz } from './luz';
 import { ehToken, type Token } from './tokens';
 import { ehRecorte } from './recortes';
+import { pontoNaImagem } from './imagens';
 import { cobertoNoPonto, temNevoaManual } from './nevoaManual';
 import { pontoNoPoligono, poligonoDeVisao, type Limites } from './visibilidade';
 
@@ -277,7 +278,7 @@ export const ehTelhado = (r: { grupo?: string }) => (r.grupo ?? '').trim().toLow
 export function semTelhadosOcupados(p: Pagina, meu: (t: Token) => boolean): Pagina {
   const meus = [...p.objetos.tokens, ...p.objetos.mestre, ...p.objetos.frente].filter(ehToken).filter(meu);
   if (!meus.length) return p;
-  const dentro = (r: { x: number; y: number; largura: number; altura: number }) => meus.some((t) => Math.abs(t.x - r.x) <= r.largura / 2 && Math.abs(t.y - r.y) <= r.altura / 2);
+  const dentro = (r: { x: number; y: number; largura: number; altura: number; rot?: number }) => meus.some((t) => pontoNaImagem(r, t));
   const tirar = (l: Pagina['objetos']['tokens']) => l.filter((o) => !(ehRecorte(o) && ehTelhado(o) && dentro(o)));
   const t = tirar(p.objetos.tokens);
   const m = tirar(p.objetos.mestre);

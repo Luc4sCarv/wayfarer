@@ -13,6 +13,7 @@
   import marcacao from './marcacao.html?raw';
   import modelosJson from './modelos.json';
   import { adicionarClassica, AVISO_ABILITIES, camposClassica, gravarClassica, gravarItemClassica, listasClassica, opcoesAdicionar, podeAdicionar, removerClassica, rolagemClassica, SECOES, TITULO_SECAO, type Campos, type ItemLista, type OpcaoAdd, type Secao, type Valor } from './mapa';
+  import { gastarNaRolagem, gastarNoTeste } from '../../regras/usosAtaque';
 
   const c = usarFicha();
   const modelos = modelosJson as Record<string, string>;
@@ -31,7 +32,7 @@
   const filtradas = $derived((pedido?.opcoes ?? []).filter((o) => casa(o.rotulo, busca)).slice(0, 200));
 
   // campos numéricos só gravam ao confirmar (change); o resto grava a cada tecla
-  const NUMERICO = /^attr_(for|des|con|int|sab|car|vida|vidatemp|mana|manatemp|xp|ts|defesaoutros|trace|torigin|tlevel|divindade|armadura1|armadura2|equipquantity|equipslot|margemcriticoataque|multiplicadorcriticoataque)$/;
+  const NUMERICO = /^attr_(for|des|con|int|sab|car|vida|vidatemp|mana|manatemp|xp|ts|defesaoutros|trace|torigin|tlevel|divindade|armadura1|armadura2|equipquantity|equipslot|margemcriticoataque|multiplicadorcriticoataque|danoextraataque|dadoextraataque)$/;
 
   onMount(() => {
     if (!host) return;
@@ -73,12 +74,13 @@
   // sugestões (datalist) das escolhas com regras: digitar o nome de uma opção do livro faz a mesma troca do modo Editar
   const opcoesNome = (v: { nome: string }[]) => v.map((x) => `<option value="${x.nome.replace(/"/g, '&quot;')}"></option>`).join('');
   function datalists(): string {
-    const arm = Object.values(catalogo.armaduras);
+    const arm = Object.values(catalogo.armaduras).filter((a) => !a.faltando);
+    const oferecer = <T extends { faltando?: unknown }>(r: Record<string, T>) => Object.values(r).filter((x) => !x.faltando);
     return [
-      ['cl-racas', Object.values(catalogo.racas)],
-      ['cl-origens', Object.values(catalogo.origens)],
-      ['cl-classes', Object.values(catalogo.classes)],
-      ['cl-deuses', Object.values(catalogo.deuses)],
+      ['cl-racas', oferecer(catalogo.racas)],
+      ['cl-origens', oferecer(catalogo.origens)],
+      ['cl-classes', oferecer(catalogo.classes)],
+      ['cl-deuses', oferecer(catalogo.deuses)],
       ['cl-armaduras', arm.filter((a) => a.tipo !== 'escudo')],
       ['cl-escudos', arm.filter((a) => a.tipo === 'escudo')],
     ].map(([id, v]) => `<datalist id="${id as string}">${opcoesNome(v as { nome: string }[])}</datalist>`).join('');
@@ -143,6 +145,13 @@
     }
   }
 
+  /** a ficha original só oferece Atuação, Luta e Pontaria no ataque: aqui entram todas as perícias */
+  function todasAsPericias(escopo: ParentNode) {
+    for (const s of Array.from(escopo.querySelectorAll<HTMLSelectElement>('select[name="attr_ataquepericia"]'))) {
+      s.replaceChildren(...[...catalogo.pericias].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map((p) => new Option(p.nome, p.id)));
+    }
+  }
+
   function montarLista(secao: Secao, itens: ItemLista[]) {
     const alvo = raiz?.querySelector<HTMLElement>(`.classica-rep[data-rep="${secao}"]`);
     if (!alvo) return;
@@ -155,6 +164,7 @@
     cont.innerHTML = itens.map((_, i) => `<div class="repitem" data-i="${i}"><div class="itemcontrol"><button class="btn btn-danger pictos repcontrol_del">#</button></div>${modelos[secao] ?? ''}</div>`).join('');
     alvo.querySelector('.repcontainer')?.remove();
     alvo.insertBefore(cont, alvo.querySelector('.repcontrol'));
+    todasAsPericias(cont);
     marcarDesab(cont);
     iconizar(alvo);
     ligarSugestoes(cont);
@@ -256,7 +266,16 @@
     const nome = bt.getAttribute('name') ?? '';
     const { secao, chave } = contexto(bt);
     const r = rolagemClassica(c.d, nome, secao, chave);
-    if (r) return c.emitir(r);
+    if (r) {
+      const a = secao === 'attacks' ? c.d.ataques.find((x) => x.chave === chave) : undefined;
+      if (a?.indisponivel) return void (aviso = a.indisponivel);
+      if (a) gastarNaRolagem(c.ficha, c.d, a);
+      else if (!secao) {
+        const id = nome === 'roll_oficio1' ? 'oficio' : nome.replace(/^roll_/, '');
+        gastarNoTeste(c.ficha, c.d, /^(for|des|con|int|sab|car)$/.test(id) ? `atributo:${id}` : id, r.titulo);
+      }
+      return c.emitir(r);
+    }
     // botões de "informação" (habilidade, poder, magia, equipamento): abrem e fecham os detalhes do item
     const caixa = bt.closest('.repitem')?.querySelector<HTMLInputElement>('.sheet-hiddencheckbox');
     if (caixa) caixa.checked = !caixa.checked;

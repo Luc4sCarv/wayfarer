@@ -1,6 +1,8 @@
+import { companheirosDeJson } from './companheiro';
 import { ehMoldura, MAX_HISTORIA_RESUMO } from './molduras';
 import { defesasDeJson } from './defesas';
 import { registrosDeJson } from './danoFicha';
+import { usosDeJson } from './usosAtaque';
 import { reconciliar, sustentosDeJson } from './magias/sustento';
 import { homebrewDaFichaJson } from '../homebrew/ficha';
 import { niveisClasseValido } from './niveis';
@@ -52,6 +54,10 @@ export function fichaNova(): Ficha {
     magiasIds: [],
     condicoes: [],
     anotacoes: '',
+    itensNaConta: true,
+    poderesNaConta: true,
+    classesNaConta: true,
+    magicosNaConta: true,
   };
 }
 
@@ -135,11 +141,111 @@ export function registroNiveisValido(v: unknown): RegistroNivel[] | null {
 const ehAtributo = (v: unknown): v is AtributoId => typeof v === 'string' && (ATRIBUTOS as string[]).includes(v);
 const numeroFinito = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
+/** Bônus posto à mão numa perícia; zero sem nome apaga. O nome fica enquanto houver valor. */
+export function definirBonusPericia(f: Ficha, pericia: string, valor: number, nome?: string): void {
+  const v = Number.isFinite(valor) ? Math.max(-99, Math.min(99, Math.trunc(valor))) : 0;
+  const n = (nome ?? f.bonusPericia?.[pericia]?.nome ?? '').trim().slice(0, 40);
+  const resto = { ...f.bonusPericia };
+  if (v) resto[pericia] = { valor: v, ...(n ? { nome: n } : {}) };
+  else delete resto[pericia];
+  if (Object.keys(resto).length) f.bonusPericia = resto;
+  else delete f.bonusPericia;
+}
+
+/**
+ * Campos da F2a (itens em uso, efeitos ligados, bônus manual por perícia): valida o que veio de fora.
+ * Ficha sem `itensNaConta` é antiga: continua sem a marca até a pessoa responder o aviso.
+ */
+function limparItensEmUso(f: Ficha, src: Record<string, any>): void {
+  if (typeof src.itensNaConta === 'boolean') f.itensNaConta = src.itensNaConta;
+  else delete f.itensNaConta;
+  if (typeof src.poderesNaConta === 'boolean') f.poderesNaConta = src.poderesNaConta;
+  else delete f.poderesNaConta;
+  if (typeof src.classesNaConta === 'boolean') f.classesNaConta = src.classesNaConta;
+  else delete f.classesNaConta;
+  if (typeof src.magicosNaConta === 'boolean') f.magicosNaConta = src.magicosNaConta;
+  else delete f.magicosNaConta;
+  const manuais = Array.isArray(src.manuais) ? [...new Set(src.manuais)].filter((a) => ['for', 'des', 'con', 'int', 'sab', 'car'].includes(a as string)) : [];
+  if (manuais.length) f.manuais = manuais as Ficha['manuais'];
+  else delete f.manuais;
+  // o degrau escolhido em cada botão de efeito (Fúria +3, Marca 1d8)
+  const graus = Object.entries(src.efeitosGrau && typeof src.efeitosGrau === 'object' && !Array.isArray(src.efeitosGrau) ? (src.efeitosGrau as Record<string, unknown>) : {})
+    .filter((x): x is [string, number] => x[0].length <= 200 && Number.isInteger(x[1]) && (x[1] as number) >= 0 && (x[1] as number) <= 40)
+    .slice(0, 200);
+  if (graus.length) f.efeitosGrau = Object.fromEntries(graus);
+  else delete f.efeitosGrau;
+  const escolhas: NonNullable<Ficha['escolhasPoder']> = {};
+  if (src.escolhasPoder && typeof src.escolhasPoder === 'object' && !Array.isArray(src.escolhasPoder)) {
+    for (const [id, v] of Object.entries(src.escolhasPoder as Record<string, unknown>).slice(0, 80)) {
+      if (id.length > 60 || !Array.isArray(v)) continue;
+      // `classe:<classe>:<poder>` (poder escolhido) passa de 60 letras
+      const lista = v.slice(0, 20).map((x) => (typeof x === 'string' && x.length <= 120 ? x : ''));
+      if (lista.some(Boolean)) escolhas[id] = lista;
+    }
+  }
+  if (Object.keys(escolhas).length) f.escolhasPoder = escolhas;
+  else delete f.escolhasPoder;
+  const ligados = Array.isArray(src.efeitosLigados) ? [...new Set(src.efeitosLigados.filter((x: unknown): x is string => typeof x === 'string' && x.length <= 200))].slice(0, 200) : [];
+  if (ligados.length) f.efeitosLigados = ligados as string[];
+  else delete f.efeitosLigados;
+  const bonus: NonNullable<Ficha['bonusPericia']> = {};
+  if (src.bonusPericia && typeof src.bonusPericia === 'object' && !Array.isArray(src.bonusPericia)) {
+    for (const [id, b] of Object.entries(src.bonusPericia as Record<string, any>).slice(0, 60)) {
+      if (!b || !numeroFinito(b.valor) || id.length > 40) continue;
+      const valor = Math.max(-99, Math.min(99, Math.trunc(b.valor)));
+      const nome = typeof b.nome === 'string' ? b.nome.slice(0, 40) : '';
+      if (valor || nome.trim()) bonus[id] = { valor, ...(nome.trim() ? { nome } : {}) };
+    }
+  }
+  if (Object.keys(bonus).length) f.bonusPericia = bonus;
+  else delete f.bonusPericia;
+  const mods = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  if (Array.isArray(f.armas)) {
+    f.armas = f.armas.filter((a) => a && typeof a === 'object').map((a) => {
+      const { empunhada, guardado, ...r } = a;
+      return { ...r, mods: mods(a.mods), ...(empunhada === 1 || empunhada === 2 ? { empunhada } : {}) };
+    });
+  }
+  for (const k of ['armadura', 'escudo'] as const) {
+    const p = f[k];
+    if (!p) continue;
+    const { empunhada, guardado, ...r } = p;
+    f[k] = { ...r, mods: mods(p.mods), ...(guardado === true ? { guardado } : {}) };
+  }
+  if (Array.isArray(f.itens)) {
+    f.itens = f.itens.filter((i) => i && typeof i === 'object').map((i) => {
+      const { uso, mods: m, escolha, magia, ...r } = i;
+      return {
+        ...r,
+        ...(uso === 'mao' || uso === 'duas' || uso === 'vestido' ? { uso } : {}),
+        ...(Array.isArray(m) && mods(m).length ? { mods: mods(m) } : {}),
+        ...(typeof escolha === 'string' && escolha ? { escolha: escolha.slice(0, 40) } : {}),
+        ...(typeof magia === 'string' && magia ? { magia: magia.slice(0, 60) } : {}),
+      };
+    });
+  }
+}
+
 /**
  * Campos opcionais da Fase 6.9 (atributo por perícia e da Defesa, opções dos ataques, modificadores globais):
  * valida o que veio do JSON e descarta o resto; vazio = ausente (ficha antiga continua igual).
  */
+export function escolhaComplicacaoDe(v: unknown): Ficha['complicacao'] {
+  const c = v as Partial<{ ativa: unknown; id: unknown; poder: unknown }> | null;
+  if (typeof c?.ativa !== 'boolean') return undefined;
+  return {
+    ativa: c.ativa,
+    ...(typeof c.id === 'string' ? { id: c.id } : {}),
+    ...(typeof c.poder === 'string' ? { poder: c.poder } : {}),
+  };
+}
+
 export function limparOpcionais(f: Ficha, src: Record<string, any>): void {
+  if (Array.isArray(src.distincoes)) f.distincoes = [...new Set<string>(src.distincoes.filter((id: unknown) => typeof id === 'string' && /^[a-z0-9-]+$/.test(id)))];
+  else delete f.distincoes;
+  const complicacao = escolhaComplicacaoDe(src.complicacao);
+  if (complicacao) f.complicacao = complicacao;
+  else delete f.complicacao;
   const mapa: Record<string, AtributoId> = {};
   if (src.atributoPericia && typeof src.atributoPericia === 'object' && !Array.isArray(src.atributoPericia)) {
     for (const [id, a] of Object.entries(src.atributoPericia)) if (ehAtributo(a)) mapa[id] = a;
@@ -167,7 +273,7 @@ export function limparOpcionais(f: Ficha, src: Record<string, any>): void {
       const r: AtaqueOpcoes = {};
       if (typeof o.pericia === 'string' && o.pericia) r.pericia = o.pericia;
       if (o.atributoDano === 'nenhum' || ehAtributo(o.atributoDano)) r.atributoDano = o.atributoDano;
-      for (const k of ['tipoDano', 'alcance', 'critico', 'descricao', 'nome', 'dano', 'bonusTeste', 'bonusDano'] as const) if (typeof o[k] === 'string' && o[k].trim()) r[k] = o[k];
+      for (const k of ['tipoDano', 'alcance', 'critico', 'descricao', 'nome', 'dano', 'bonusTeste', 'bonusDano', 'danoExtra', 'dadosExtra'] as const) if (typeof o[k] === 'string' && o[k].trim()) r[k] = o[k];
       if (Object.keys(r).length) opcs[chave] = r;
     }
   }
@@ -182,6 +288,7 @@ export function limparOpcionais(f: Ficha, src: Record<string, any>): void {
   }
   if (Object.keys(g).length) f.globais = g;
   else delete f.globais;
+  limparItensEmUso(f, src);
   const am: NonNullable<Ficha['ameaca']> = {};
   if (src.ameaca && typeof src.ameaca === 'object' && !Array.isArray(src.ameaca)) {
     for (const k of ['nd', 'tipo', 'tesouro'] as const) if (typeof src.ameaca[k] === 'string' && src.ameaca[k].trim()) am[k] = src.ameaca[k].slice(0, 4000);
@@ -201,6 +308,12 @@ export function limparOpcionais(f: Ficha, src: Record<string, any>): void {
   const danos = registrosDeJson(src.danosCombate);
   if (danos.length) f.danosCombate = danos;
   else delete f.danosCombate;
+  const usos = usosDeJson(src.usosAtaque);
+  if (usos.length) f.usosAtaque = usos;
+  else delete f.usosAtaque;
+  const amigos = companheirosDeJson(src.companheiros);
+  if (amigos.length) f.companheiros = amigos;
+  else delete f.companheiros;
   const hb = homebrewDaFichaJson(src.homebrew);
   if (hb.length) f.homebrew = hb;
   else delete f.homebrew;

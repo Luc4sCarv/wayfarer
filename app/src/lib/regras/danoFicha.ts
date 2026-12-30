@@ -21,6 +21,10 @@ export interface RegistroDano {
   curado?: number;
   /** PV temporários a mais que ela deu */
   pvTempDado?: number;
+  /** PM recuperados (Essência de Mana, Dedo de Ente) */
+  recuperado?: number;
+  /** a unidade de item gasta (catalisador, poção...): desfazer devolve */
+  gasto?: ItemGasto;
   /** em que condições a magia deu nesta ficha: é a resposta ao mestre; quem sustenta o quê está em `Ficha.sustentos` */
   condicoes?: string[];
   // só em fichas salvas antes de `sustentos` existir (E6a)
@@ -31,13 +35,38 @@ export interface RegistroDano {
 }
 export const MAX_REGISTROS_DANO = 100;
 
+/** A linha de `f.itens` de onde sai uma unidade (`magia`: o pergaminho de qual magia). */
+export interface ItemGasto {
+  item: string;
+  magico?: boolean;
+  magia?: string;
+}
+
+/** Lê o item gasto que veio de fora. */
+export function itemGastoDeJson(v: unknown): ItemGasto | undefined {
+  const x = v as Partial<ItemGasto> | null;
+  if (!x || typeof x !== 'object' || typeof x.item !== 'string' || !/^[\w-]{1,64}$/.test(x.item)) return undefined;
+  return { item: x.item, ...(x.magico === true ? { magico: true } : {}), ...(typeof x.magia === 'string' && /^[\w-]{1,64}$/.test(x.magia) ? { magia: x.magia } : {}) };
+}
+
+const daLinha = (i: { id: string; magico?: boolean; magia?: string }, g: ItemGasto) => i.id === g.item && !!i.magico === !!g.magico && (g.item !== 'pergaminho' || i.magia === g.magia);
+
+/** Tira (-1) ou devolve (+1) uma unidade; devolve null quando não há o que tirar. */
+export function moverItem(f: Ficha, g: ItemGasto, quanto: 1 | -1): Ficha['itens'] | null {
+  const i = f.itens.findIndex((x) => daLinha(x, g) && (quanto > 0 || x.quantidade > 0));
+  if (i < 0) return quanto > 0 ? [...f.itens, { id: g.item, quantidade: 1, ...(g.magico ? { magico: true } : {}), ...(g.magia ? { magia: g.magia } : {}) }] : null;
+  return f.itens.map((x, n) => (n === i ? { ...x, quantidade: x.quantidade + quanto } : x));
+}
+
 export function registrosDeJson(v: unknown): RegistroDano[] {
   if (!Array.isArray(v)) return [];
   const n = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? Math.trunc(x) : 0);
   const ids = (x: unknown) => (Array.isArray(x) ? x.filter((c): c is string => typeof c === 'string').slice(0, 40) : []);
   const magia = (x: Record<string, unknown>) => {
     const r: Partial<RegistroDano> = {};
-    for (const k of ['pm', 'pmTemp', 'curado', 'pvTempDado'] as const) if (n(x[k])) r[k] = n(x[k]);
+    for (const k of ['pm', 'pmTemp', 'curado', 'pvTempDado', 'recuperado'] as const) if (n(x[k])) r[k] = n(x[k]);
+    const gasto = itemGastoDeJson(x.gasto);
+    if (gasto) r.gasto = gasto;
     for (const k of ['condicoes', 'removidas', 'removidasMagia', 'pedidas'] as const) if (ids(x[k]).length) r[k] = ids(x[k]);
     if (x.agravaMagia === true) r.agravaMagia = true;
     return r;
@@ -115,5 +144,10 @@ export function desfazerDanoNaFicha(f: Ficha, id: string, pvMax: number, pmMax =
     n.pmAtual = d.pm.atual >= pmMax ? null : d.pm.atual;
     n.pmTemp = d.pm.temp;
   }
+  if (r.recuperado) {
+    const menos = Math.max(0, (n.pmAtual ?? pmMax) - r.recuperado);
+    n.pmAtual = menos >= pmMax ? null : menos;
+  }
+  if (r.gasto) n.itens = moverItem(n, r.gasto, 1)!;
   return { ficha: n, mudou: true };
 }

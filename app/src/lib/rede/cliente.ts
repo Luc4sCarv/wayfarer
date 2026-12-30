@@ -1,5 +1,7 @@
 // Cliente WebSocket da mesa: conecta, entra (IP + código), mantém o estado e reconecta sozinho com atraso crescente.
 // O WebSocket e os temporizadores são injetáveis, para testar com um servidor falso.
+import type { LivroRede } from '../livros/rede';
+import { SISTEMA_ATIVO_ID } from '../sistemaAtivo';
 import { carregarIdentidades, esquecerIdentidadeGuardada, salvarIdentidades, segredoDoPerfil } from './identidades';
 import type { Decisoes } from '../homebrew/aprovacao';
 import type { Mensagem, Visibilidade } from '../mesa/chat';
@@ -15,6 +17,7 @@ import {
   lerDoServidor,
   textoMotivo,
   textoErro,
+  textoSistemaDaMesa,
   type AcaoIniciativa,
   type ComandoPlaylist,
   type ListaRede,
@@ -72,6 +75,8 @@ export interface OpcoesCliente {
   clienteId?: string;
   /** mestre: a campanha aberta (o jogador a recebe no handshake) */
   campanha?: { id: string; nome: string };
+  /** mestre: os livros da mesa; jogador: os que o app dele tem (sem o Básico) */
+  livros?: LivroRede[];
   criarSocket?: (url: string) => SocketLike;
   /** tempo máximo esperando a primeira conexão */
   esperaConexaoMs?: number;
@@ -90,12 +95,12 @@ export function novoClienteId(): string {
   return `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 }
 
-/** Visibilidade da mensagem (UI) -> destino na rede. "Secreto" e "Para o mestre" só chegam ao mestre. */
-export const destinoDe = (v: Visibilidade | undefined): DestinoMsg => (v === 'mestre' || v === 'secreto' ? 'mestre' : 'todos');
+/** Visibilidade da mensagem (UI) -> destino na rede. "Para o mestre" chega ao mestre; "Secreto" só a quem enviou. */
+export const destinoDe = (v: Visibilidade | undefined): DestinoMsg => (v === 'mestre' || v === 'secreto' ? v : 'todos');
 /** Destino na rede de uma mensagem do chat: sussurro do mestre a um jogador leva o id dele em `para`. */
 export function destinoDaMensagem(m: Mensagem): { destino: DestinoMsg; para?: string } {
   if (m.tipo === 'texto' && m.sussurro?.paraId) return { destino: 'jogador', para: m.sussurro.paraId };
-  return { destino: m.tipo === 'texto' || m.tipo === 'rolagem' ? destinoDe(m.visibilidade) : 'todos' };
+  return { destino: m.tipo === 'texto' || m.tipo === 'rolagem' || m.tipo === 'ataque' ? destinoDe(m.visibilidade) : 'todos' };
 }
 
 type Ouvinte = (e: EstadoRede) => void;
@@ -228,6 +233,8 @@ export class ClienteRede {
       this.enviarBruto({
         tipo: 'entrar',
         v: VERSAO_PROTOCOLO,
+        // o do mestre vale para a mesa; o servidor recusa jogador de outro sistema
+        sistema: SISTEMA_ATIVO_ID,
         nome: this.op.nome,
         codigo: this.op.codigo ?? '',
         papel: this.op.papel,
@@ -240,6 +247,7 @@ export class ClienteRede {
         ...(this.op.papel === 'jogador' && segredoDoPerfil(this.clienteId) ? { segredo: segredoDoPerfil(this.clienteId) } : {}),
         ...(this.op.papel === 'mestre' && this.op.campanha ? { identidades: carregarIdentidades(this.op.campanha.id) } : {}),
         ...(this.perfil.ficha !== undefined ? { ficha: this.perfil.ficha } : {}),
+        ...(this.op.livros?.length ? { livros: this.op.livros } : {}),
       });
     };
     s.onmessage = (ev) => {
@@ -248,7 +256,7 @@ export class ClienteRede {
       if (!m) return;
       if (m.tipo === 'recusado') {
         this.encerrado = true;
-        const motivo = textoMotivo(m.motivo);
+        const motivo = (m.motivo === 'sistema' && textoSistemaDaMesa(m.sistema)) || textoMotivo(m.motivo);
         this.parar();
         this.mudar({ status: 'recusado', motivo });
         concluir(motivo);
@@ -599,6 +607,12 @@ export class ClienteRede {
     if (!this.conectado || bytes.length > MAX_BYTES_ENVIO) return false;
     const partes = dividirEmPartes(bytes);
     return !!partes.length && partes.every((dados, n) => this.enviar({ tipo: 'envioParte', id, nome, mime, para, n, total: partes.length, dados }));
+  }
+  /** mestre: os livros da mesa mudaram com ela aberta (vale também para a próxima reconexão) */
+  definirLivros(livros: LivroRede[]): void {
+    if (JSON.stringify(livros) === JSON.stringify(this.op.livros ?? [])) return;
+    this.op = { ...this.op, livros };
+    this.enviar({ tipo: 'livros', livros });
   }
   /** "Esquecer este computador": apaga a ligação guardada e a da mesa aberta. */
   esquecerIdentidade(id: string): void {

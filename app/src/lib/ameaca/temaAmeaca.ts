@@ -1,8 +1,9 @@
 // Tema do bloco de ameaça (o resumo que se vê no menu, na mesa e em "Ver como ameaça"). Uma preferência só deste computador.
+import { doSistema } from '../sistemaAtivo';
 import { writable } from 'svelte/store';
 
 export type TemaAmeaca = 'app' | 'escuro' | 'claro' | 'pergaminho';
-export const CH_TEMA_AMEACA = 'wayfarer-tema-ameaca-v1';
+export const CH_TEMA_AMEACA = doSistema('wayfarer-tema-ameaca-v1');
 export const TEMAS_AMEACA: { id: TemaAmeaca; rotulo: string }[] = [
   { id: 'escuro', rotulo: 'Escuro com vermelho' },
   { id: 'app', rotulo: 'Seguir o app' },

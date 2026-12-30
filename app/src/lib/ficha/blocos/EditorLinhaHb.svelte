@@ -25,7 +25,7 @@
 
 {#if e}
   <div class="hb-lin" bind:this={raiz} data-testid="hb-editor-{id}" role="group" aria-label="Editar {e.nome || 'linha'}">
-    <CamposHb {e} prefixo="hbl-{id}" aoMudar={() => c.homebrewMudou(id)} />
+    <CamposHb {e} naFicha prefixo="hbl-{id}" aoMudar={() => c.homebrewMudou(id)} />
     <div class="hb-bt">
       <button type="button" class="mini" onclick={() => c.salvarHomebrewNaBiblioteca(id)} title="Guarda uma cópia na biblioteca de homebrew (Configurações) para reutilizar ou enviar a outros">Salvar na biblioteca</button>
       <button type="button" class="mini" onclick={() => c.removerHomebrew(id)}>Remover da ficha</button>

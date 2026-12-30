@@ -4,10 +4,19 @@
   import { novaAmeaca, normalizarAmeaca, novoIdAmeaca, type AmeacaMestre } from '../mesa/ameacas';
   import { CATEGORIAS_TAMANHO, type CategoriaTamanho } from '../mesa/tokens';
   import { dadosDeNpc, PAPEIS, TABELA_NPC, type Papel } from '../regras/npc';
-  import { AMEACAS_DO_LIVRO, type AmeacaDoLivro } from '../regras/ameacasLivro';
+  import { AMEACAS_DO_LIVRO, comFichaCompleta, type AmeacaDoLivro } from '../regras/ameacasLivro';
   import { casa } from '../ficha/util';
+  import { doCatalogoCompleto } from '../conteudo';
+  import { passaNoFiltro, variosLivros } from '../livros/mostrar';
+  import FiltroLivro from '../ui/FiltroLivro.svelte';
+  import Sigla from '../ui/Sigla.svelte';
 
-  let { oncriar, onfechar, ids = [], livro = AMEACAS_DO_LIVRO }: { oncriar: (a: AmeacaMestre) => void; onfechar: () => void; ids?: string[]; livro?: AmeacaDoLivro[] } = $props();
+  let { oncriar, onfechar, ids = [], livro: fixas }: { oncriar: (a: AmeacaMestre) => void; onfechar: () => void; ids?: string[]; livro?: AmeacaDoLivro[] } = $props();
+
+  // as do Básico mais as dos livros ligados
+  const livro = $derived(fixas ?? (variosLivros() ? [...AMEACAS_DO_LIVRO, ...comFichaCompleta(Object.values(doCatalogoCompleto('ameacas')))] : AMEACAS_DO_LIVRO));
+  let filtroLivro = $state('');
+  const comFonte = (a: AmeacaDoLivro) => a as AmeacaDoLivro & { fonte?: { livro: string } };
 
   let caminho = $state<'' | 'livro' | 'rapida'>('');
   let nome = $state('');
@@ -17,7 +26,7 @@
   let busca = $state('');
   let ndFiltro = $state('');
   const nds = $derived([...new Set(livro.map((a) => a.nd))]);
-  const visiveis = $derived(livro.filter((a) => casa(a.nome, busca) && (!ndFiltro || a.nd === ndFiltro)));
+  const visiveis = $derived(livro.filter((a) => casa(a.nome, busca) && (!ndFiltro || a.nd === ndFiltro) && passaNoFiltro(comFonte(a), filtroLivro)));
 
   function portal(no: HTMLElement) {
     document.body.appendChild(no);
@@ -48,7 +57,7 @@
         <div class="op">
           <BookOpen size={22} />
           <h3>Do livro</h3>
-          <p>Para usar um monstro pronto do Livro Básico: é só procurar e escolher.</p>
+          <p>Para usar um monstro pronto {variosLivros() ? 'dos livros ligados' : 'do Livro Básico'}: é só procurar e escolher.</p>
           <button disabled={!livro.length} onclick={() => (caminho = 'livro')}>{livro.length ? 'Escolher do livro' : 'Em breve'}</button>
           {#if !livro.length}<small class="mut">As fichas completas do livro ainda não foram carregadas.</small>{/if}
         </div>
@@ -87,9 +96,10 @@
       <div class="linha">
         <input type="search" placeholder="Buscar ameaça" aria-label="Buscar no livro" bind:value={busca} />
         <select aria-label="Filtrar por ND" bind:value={ndFiltro}><option value="">todos os ND</option>{#each nds as n (n)}<option value={n}>ND {n}</option>{/each}</select>
+        <FiltroLivro bind:valor={filtroLivro} rotulo="Filtrar ameaças por livro" />
       </div>
       <ul>
-        {#each visiveis as a (a.id)}<li><button onclick={() => doLivro(a)}><b>{a.nome}</b> <span class="mut">ND {a.nd}</span></button></li>{:else}<li class="mut">Nada encontrado.</li>{/each}
+        {#each visiveis as a (a.id)}<li><button onclick={() => doLivro(a)}><b>{a.nome}</b><Sigla de={a} /> <span class="mut">ND {a.nd}</span></button></li>{:else}<li class="mut">Nada encontrado.</li>{/each}
       </ul>
       <div class="acoes"><button type="button" onclick={() => (caminho = '')}>Voltar</button></div>
     {/if}

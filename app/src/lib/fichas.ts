@@ -2,6 +2,7 @@
 import { fichaDeJson, fichaNova, fichaParaJson, semRetrato } from './regras/ficha';
 import { comCondicoes } from './regras/danoFicha';
 import { nivelTotal } from './regras/niveis';
+import { anotarLivros } from './livros/anotar';
 import type { Ficha } from './regras/tipos';
 import type { Catalogo } from './regras/tipos';
 
@@ -45,9 +46,10 @@ function condicoesEmDia(f: Ficha): Ficha {
 
 /** Atualiza os dados de uma ficha; só mexe em editadaEm se algo mudou. */
 export function atualizarFicha(lista: readonly FichaSalva[], id: string, nova: Ficha, agora: Date = new Date()): FichaSalva[] {
-  const ficha = condicoesEmDia(nova);
   const alvo = lista.find((s) => s.id === id);
-  if (!alvo || fichaParaJson(alvo.ficha) === fichaParaJson(ficha)) return lista as FichaSalva[];
+  if (!alvo) return lista as FichaSalva[];
+  const ficha = anotarLivros(condicoesEmDia(nova), alvo.ficha.deLivros);
+  if (fichaParaJson(alvo.ficha) === fichaParaJson(ficha)) return lista as FichaSalva[];
   return lista.map((s) => (s.id === id ? { ...s, ficha, editadaEm: agora.toISOString() } : s));
 }
 

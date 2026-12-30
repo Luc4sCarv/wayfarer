@@ -9,6 +9,7 @@ import type { ClienteRede } from '../rede/cliente';
 import type { Mensagem } from './chat';
 import type { AtaqueDeclarado } from './combateAtaque';
 import * as magia from './combateMagia';
+import { gastarNoTeste } from '../regras/usosAtaque';
 import { agravaDoCatalogo, aplicarMagiaNaFicha, contaDaMagiaNaFicha } from '../regras/magiaFicha';
 import * as livro from './combateMestre';
 import type { Efeito, LivroCombate, Passo, PedidoAtaque, PropostaDano } from './combateMestre';
@@ -87,7 +88,9 @@ export class MotorMestre {
       if (e.tipo === 'pvToken') this.amb.mudarPvDoToken(e.pagina, e.token, e.pv);
       else if (e.tipo === 'tokenMagia') this.amb.mudarToken?.(e.pagina, e.token, e);
       else if (e.tipo === 'cartao') {
-        if (!this.rede?.enviarCartao(e.mensagem, this.estado.mostrarAlvo)) this.amb.cartaoLocal(e.mensagem);
+        // dano de condição num token escondido: o cartão levaria o nome dele aos jogadores, então fica só aqui
+        const escondido = e.mensagem.tipo === 'acao' && !!e.mensagem.acao.condicao && !!e.mensagem.acao.oculto;
+        if (escondido || !this.rede?.enviarCartao(e.mensagem, this.estado.mostrarAlvo)) this.amb.cartaoLocal(e.mensagem);
       } else if (this.rede?.atual.jogadores.some((j) => j.id === e.jogadorId)) {
         // offline: continua no livro e vai quando o jogador voltar
         if (e.tipo === 'enviarDano') this.rede.enviarDano(e.jogadorId, e.proposta);
@@ -221,8 +224,12 @@ export class MotorJogador {
     const final = valor === undefined ? c.conta.final : Math.min(100_000, Math.max(0, Math.trunc(valor) || 0));
     const d = calcular(f, this.amb.catalogo);
     const ajustado = p.magia ? valor !== undefined && final !== c.conta.final : final !== p.previsto;
-    const r = p.magia ? aplicarMagiaNaFicha(f, id, p.magia, final, ajustado, d.pvMax.total, d.pmMax.total, this.amb.catalogo) : aplicarDanoNaFicha(f, id, final, ajustado, d.pvMax.total);
-    if (!r.repetido) this.amb.salvarFicha(r.ficha);
+    const r = p.magia ? aplicarMagiaNaFicha(f, id, p.magia, final, ajustado, d.pvMax.total, d.pmMax.total, this.amb.catalogo, !!d.semCuraMagica) : aplicarDanoNaFicha(f, id, final, ajustado, d.pvMax.total);
+    if (!r.repetido) {
+      // o teste de resistência que a mesa rolou gasta o que vale um teste
+      for (const pericia of new Set([...(p.magia?.testes ?? []), ...(p.magia?.golpes.flatMap((g) => (g.teste ? [g.teste.pericia] : [])) ?? [])])) gastarNoTeste(r.ficha, d, pericia, p.magia!.nome);
+      this.amb.salvarFicha(r.ficha);
+    }
     this.mudar(this.fila.filter((x) => x.id !== id));
     // sem conexão a resposta se perde; o mestre reenvia a proposta e a resposta vai de novo
     this.rede.responderDano({ id, final: r.registro.final, ajustado: r.registro.ajustado, desfeito: r.registro.desfeito, ...(r.registro.condicoes ? { condicoes: r.registro.condicoes } : {}) });

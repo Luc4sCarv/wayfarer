@@ -67,6 +67,7 @@ pub fn run() {
     .invoke_handler(tauri::generate_handler![mesa_abrir, mesa_fechar, mesa_info, mesa_ips])
     .plugin(tauri_plugin_fs::init())
     .plugin(tauri_plugin_opener::init())
+    .plugin(tauri_plugin_updater::Builder::new().build())
     .setup(|app| {
       if cfg!(debug_assertions) {
         app.handle().plugin(

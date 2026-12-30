@@ -1,10 +1,13 @@
 <script lang="ts">
-  // Formulário da ficha de ameaça (seções Básico, Defesas, Ataques, Habilidades, Perícias): painel da mesa e menu de Fichas.
+  // Formulário da ficha de ameaça (seções Básico com as perícias, Defesas, Ataques, Habilidades): painel da mesa e menu de Fichas.
   import { Plus, X, ImagePlus } from 'lucide-svelte';
   import EditorDefesas from '../ficha/EditorDefesas.svelte';
   import { NOME_TIPO_DANO, TIPOS_DANO, interpretarDefesas } from '../regras/defesas';
   import { CATEGORIAS_TAMANHO, COLOSSAL_MIN, CELULAS_MAX, type CategoriaTamanho } from '../mesa/tokens';
   import { normalizarAmeaca, type AmeacaMestre } from '../mesa/ameacas';
+  import { catalogo } from '../conteudo';
+  import { textoDoAtaque, type AtaqueAmeaca } from '../regras/ameaca';
+  import { dadosExtra, danoExtra } from '../dados';
 
   let { ameaca, onsalvar, onimagem }: { ameaca: AmeacaMestre; onsalvar: (a: AmeacaMestre) => void; onimagem?: (a: AmeacaMestre) => void } = $props();
   const a = $derived(ameaca);
@@ -15,13 +18,51 @@
     ['nd', 'ND'], ['iniciativa', 'Iniciativa'], ['percepcao', 'Percepção'], ['fortitude', 'Fortitude'], ['reflexos', 'Reflexos'], ['vontade', 'Vontade'], ['deslocamento', 'Deslocamento'],
   ] as const;
 
-  function mudarAtaque(a: AmeacaMestre, lista: 'corpoACorpo' | 'aDistancia', i: number, patch: Record<string, string>) {
+  function mudarAtaque(a: AmeacaMestre, lista: 'corpoACorpo' | 'aDistancia', i: number, patch: Partial<AtaqueAmeaca>) {
     const novo = a.dados[lista].map((x, k) => {
       if (k !== i) return x;
       const y = { ...x, ...patch };
-      return { ...y, texto: `${y.nome} ${y.bonus} (${y.dano}${y.critico ? `, ${y.critico}` : ''})` };
+      return { ...y, texto: textoDoAtaque(y) };
     });
     mudarDados(a, { [lista]: novo });
+  }
+  const nomesDePericia = $derived(catalogo.pericias.map((p) => p.nome).sort((x, y) => x.localeCompare(y, 'pt-BR')));
+  /** as que já têm campo próprio no Básico não se repetem na lista de extras */
+  const COM_CAMPO = ['Iniciativa', 'Percepção', 'Fortitude', 'Reflexos', 'Vontade'];
+  const paraSomar = $derived(nomesDePericia.filter((n) => !COM_CAMPO.includes(n)));
+  const periciaDeCostume = (lista: 'corpoACorpo' | 'aDistancia') => (lista === 'corpoACorpo' ? 'Luta' : 'Pontaria');
+  let dadosRuins = $state('');
+  function mudarDadosExtra(a: AmeacaMestre, lista: 'corpoACorpo' | 'aDistancia', i: number, campo: HTMLInputElement) {
+    const at = a.dados[lista][i];
+    const t = campo.value.trim();
+    if (t && !dadosExtra(t)) {
+      dadosRuins = lista + i;
+      campo.value = at.extra?.dados ?? '';
+      return;
+    }
+    dadosRuins = '';
+    mudarAtaque(a, lista, i, { extra: danoExtra(at.extra?.fixo, t) });
+  }
+
+  /** linhas de perícia em que o nome é escrito à mão ("Outra…") */
+  let livres = $state<number[]>([]);
+  const ehLivre = (i: number, nome: string) => livres.includes(i) || !nomesDePericia.includes(nome);
+  const mudarPericia = (i: number, patch: Partial<{ nome: string; bonus: string }>) => mudarDados(a, { pericias: a.dados.pericias.map((x, k) => (k === i ? { ...x, ...patch } : x)) });
+  function escolherPericia(i: number, valor: string) {
+    if (valor === '') livres = [...livres, i];
+    else {
+      livres = livres.filter((k) => k !== i);
+      mudarPericia(i, { nome: valor });
+    }
+  }
+  function somarPericia() {
+    const usadas = new Set(a.dados.pericias.map((p) => p.nome));
+    const nome = ['Misticismo', ...paraSomar].find((n) => !usadas.has(n)) ?? 'Perícia';
+    mudarDados(a, { pericias: [...a.dados.pericias, { nome, bonus: '+0' }] });
+  }
+  function tirarPericia(i: number) {
+    livres = livres.filter((k) => k !== i).map((k) => (k > i ? k - 1 : k));
+    mudarDados(a, { pericias: a.dados.pericias.filter((_, k) => k !== i) });
   }
   const novoAtaque = { nome: 'Ataque', bonus: '+0', dano: '1d6', critico: '', texto: 'Ataque +0 (1d6)' };
 </script>
@@ -48,6 +89,19 @@
       <label>PM <input type="number" min="0" value={a.dados.pm} onchange={(e) => mudarDados(a, { pm: Math.max(0, numero(e.currentTarget.value, a.dados.pm)) })} /></label>
       <label>Cor da borda <input type="color" value={a.cor} onchange={(e) => salvar({ ...a, cor: e.currentTarget.value })} /></label>
     </div>
+    <h5>Outras perícias <button class="peq" aria-label="Somar perícia" title="Somar outra perícia" onclick={somarPericia}><Plus size={12} /></button></h5>
+    {#each a.dados.pericias as p, i (i)}
+      <div class="linha pericia">
+        <select aria-label="Qual perícia" value={ehLivre(i, p.nome) ? '' : p.nome} onchange={(e) => escolherPericia(i, e.currentTarget.value)}>
+          {#if COM_CAMPO.includes(p.nome) && !ehLivre(i, p.nome)}<option value={p.nome}>{p.nome}</option>{/if}
+          {#each paraSomar as n (n)}<option value={n}>{n}</option>{/each}
+          <option value="">Outra…</option>
+        </select>
+        {#if ehLivre(i, p.nome)}<input type="text" aria-label="Nome da perícia" maxlength="60" value={p.nome} onchange={(e) => mudarPericia(i, { nome: e.currentTarget.value.trim() || p.nome })} />{/if}
+        <input class="c" type="text" aria-label="Bônus da perícia" maxlength="8" value={p.bonus} onchange={(e) => mudarPericia(i, { bonus: e.currentTarget.value })} />
+        <button class="peq" aria-label="Remover perícia {p.nome}" onclick={() => tirarPericia(i)}><X size={12} /></button>
+      </div>
+    {/each}
     <h4>Defesas e sentidos</h4>
     <label class="larga">Sentidos <input type="text" maxlength="200" value={a.dados.sentidos} onchange={(e) => mudarDados(a, { sentidos: e.currentTarget.value })} /></label>
     <label class="larga">Resistências, imunidades e vulnerabilidades <textarea rows="2" maxlength="600" value={a.dados.resistencias} onchange={(e) => mudarDados(a, { resistencias: e.currentTarget.value })}></textarea></label>
@@ -62,18 +116,29 @@
       <h4>{rot} <button class="peq" onclick={() => mudarDados(a, { [lista]: [...a.dados[lista], { ...novoAtaque }] })}><Plus size={12} /></button></h4>
       {#each a.dados[lista] as at, i (i)}
         <div class="linha">
-          <input type="text" aria-label="Nome do ataque" value={at.nome} onchange={(e) => mudarAtaque(a, lista, i, { nome: e.currentTarget.value })} />
+          <input class="nome-atq" type="text" aria-label="Nome do ataque" value={at.nome} onchange={(e) => mudarAtaque(a, lista, i, { nome: e.currentTarget.value })} />
           <input class="c" type="text" aria-label="Bônus" value={at.bonus} onchange={(e) => mudarAtaque(a, lista, i, { bonus: e.currentTarget.value })} />
           <input class="c" type="text" aria-label="Dano" value={at.dano} onchange={(e) => mudarAtaque(a, lista, i, { dano: e.currentTarget.value })} />
-          <input class="c" type="text" aria-label="Crítico" placeholder="19/x2" value={at.critico} onchange={(e) => mudarAtaque(a, lista, i, { critico: e.currentTarget.value })} />
+          <input class="c" type="text" aria-label="Crítico" placeholder="20/x2" title="Vazio vale 20/x2. Para não ter crítico, escreva um traço (-)." value={at.critico} onchange={(e) => mudarAtaque(a, lista, i, { critico: e.currentTarget.value })} />
           <select aria-label="Tipo de dano" value={at.tipoDano ?? ''} onchange={(e) => mudarAtaque(a, lista, i, { tipoDano: e.currentTarget.value })}>
             <option value="">sem tipo</option>
             {#each TIPOS_DANO as t (t)}<option value={t}>{NOME_TIPO_DANO[t]}</option>{/each}
             <option value="corte, perfuracao">Corte ou Perfuração</option>
             {#if at.tipoDano?.includes(',') && at.tipoDano !== 'corte, perfuracao'}<option value={at.tipoDano}>{at.tipoDano}</option>{/if}
           </select>
-          <button class="peq" aria-label="Remover ataque" onclick={() => mudarDados(a, { [lista]: a.dados[lista].filter((_, k) => k !== i) })}><X size={12} /></button>
+          <button class="peq tira-atq" aria-label="Remover ataque" onclick={() => mudarDados(a, { [lista]: a.dados[lista].filter((_, k) => k !== i) })}><X size={12} /></button>
         </div>
+        <div class="linha do-ataque">
+          <label title="Soma ao dano e não multiplica no crítico">Dano extra <input class="c" type="number" step="1" placeholder="0" value={at.extra?.fixo ?? ''} onchange={(e) => mudarAtaque(a, lista, i, { extra: danoExtra(e.currentTarget.value, at.extra?.dados) })} /></label>
+          <label title="Soma ao dano e não multiplica no crítico">Dados extra <input class="c" type="text" placeholder="2d6" value={at.extra?.dados ?? ''} onchange={(e) => mudarDadosExtra(a, lista, i, e.currentTarget)} /></label>
+          <label class="per">Perícia
+            <select value={at.pericia ?? periciaDeCostume(lista)} onchange={(e) => mudarAtaque(a, lista, i, { pericia: e.currentTarget.value === periciaDeCostume(lista) ? undefined : e.currentTarget.value })}>
+              {#if at.pericia && !nomesDePericia.includes(at.pericia)}<option value={at.pericia}>{at.pericia}</option>{/if}
+              {#each nomesDePericia as n (n)}<option value={n}>{n}</option>{/each}
+            </select>
+          </label>
+        </div>
+        {#if dadosRuins === lista + i}<small class="ruim" role="alert">Dados extra: só dados somados, como 2d6 ou 1d6+1d4.</small>{/if}
       {/each}
     {/each}
 
@@ -88,14 +153,6 @@
       </div>
     {/each}
 
-    <h4>Perícias <button class="peq" onclick={() => mudarDados(a, { pericias: [...a.dados.pericias, { nome: 'Perícia', bonus: '+0' }] })}><Plus size={12} /></button></h4>
-    {#each a.dados.pericias as p, i (i)}
-      <div class="linha">
-        <input type="text" aria-label="Perícia" value={p.nome} onchange={(e) => mudarDados(a, { pericias: a.dados.pericias.map((x, k) => (k === i ? { ...x, nome: e.currentTarget.value } : x)) })} />
-        <input class="c" type="text" aria-label="Bônus" value={p.bonus} onchange={(e) => mudarDados(a, { pericias: a.dados.pericias.map((x, k) => (k === i ? { ...x, bonus: e.currentTarget.value } : x)) })} />
-        <button class="peq" aria-label="Remover perícia" onclick={() => mudarDados(a, { pericias: a.dados.pericias.filter((_, k) => k !== i) })}><X size={12} /></button>
-      </div>
-    {/each}
     <label class="larga">Tesouro <input type="text" maxlength="300" value={a.dados.tesouro} onchange={(e) => mudarDados(a, { tesouro: e.currentTarget.value })} /></label>
     {#if onimagem}<button class="sec" onclick={() => onimagem(a)}><ImagePlus size={14} /> {a.imagem ? 'Trocar a imagem do token' : 'Imagem do token'}</button>{/if}
   </section>
@@ -121,6 +178,16 @@
   .linha input { flex: 1; min-width: 0; }
   .editor-am :global(.defesas-combate fieldset) { min-width: 0; }
   .linha .c { flex: none; width: 60px; }
+  /* o nome ocupa a primeira linha (com o X ao lado); os números vão embaixo */
+  .linha input.nome-atq { flex: 1 1 calc(100% - 30px); }
+  .linha .nome-atq ~ * { order: 1; }
+  .linha .nome-atq ~ .tira-atq { order: 0; }
+  .do-ataque { gap: 4px 8px; margin-bottom: 4px; }
+  .do-ataque label { flex-direction: row; align-items: center; gap: 4px; }
+  .do-ataque .per { min-width: 0; }
+  .pericia select { flex: 1; min-width: 0; }
+  h5 { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .ruim { color: var(--aviso); }
   .linha select { flex: none; max-width: 100%; }
   .hab { display: flex; flex-direction: column; gap: 3px; }
   .peq { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 1px solid var(--borda); border-radius: var(--raio-p); background: none; color: var(--muted); cursor: pointer; }

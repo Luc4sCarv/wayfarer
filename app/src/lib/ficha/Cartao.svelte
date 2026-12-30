@@ -4,8 +4,10 @@
   import Wand2 from 'lucide-svelte/icons/wand-2';
 
   // Cartão recolhível. O conteúdo só entra no DOM quando está aberto (listas grandes não pesam).
-  let { titulo, etiqueta = '', resumo = '', aberto = $bindable(), onchat, onlancar, children }: {
+  let { titulo, sigla = '', etiqueta = '', resumo = '', aberto = $bindable(), onchat, onlancar, children }: {
     titulo: string;
+    /** o livro de onde veio (só com mais de um valendo) */
+    sigla?: string;
     etiqueta?: string;
     resumo?: string;
     aberto?: boolean | undefined;
@@ -20,6 +22,7 @@
 <details class="cartao" bind:open={aberto}>
   <summary class:lancavel={!!onlancar}>
     <span class="t">{titulo}</span>
+    {#if sigla}<span class="sigla-livro">{sigla}</span>{/if}
     {#if etiqueta}<span class="etq">{etiqueta}</span>{/if}
     {#if resumo}<span class="res" title={onlancar ? resumo : undefined}>{resumo}</span>{/if}
     {#if onlancar}<button type="button" class="ao-chat lancar" class:solto={!resumo} title="Lançar na mesa" aria-label="Lançar {titulo}" onclick={(e) => { e.preventDefault(); e.stopPropagation(); onlancar(); }}><Wand2 size={13} /></button>{/if}

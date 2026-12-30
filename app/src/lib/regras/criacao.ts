@@ -1,12 +1,14 @@
+import { classeBaseId, devotoDeQualquerDeus, escolheEscolas, magiaDaClasse, proibidaDevocao, recebeConcedidosDobro, temCaminhoArcanista } from './classes';
 // Assistente de criação de personagem (nível 1): modelo do rascunho, montagem da ficha, validação por passo,
 // limpeza de escolhas dependentes e histórico de origem. TypeScript puro, sem UI. Só Livro Básico.
 // Linhas citadas = Referencia_Tormenta20.md (seção do Livro Básico).
 //   Passos da criação: 14764-14800 (cap. 1) | atributos: 14943-14990 (Tabela 1-1) | origens: 26313-26337
 //   devoção: 28113-28160 (p. 96) | equipamento inicial e dinheiro: 34907-34950 (p. 140; Tabela 3-1)
-import { calcular, CONCEDIDOS_DOBRO, DEUSES_CLASSE, escolhasRaca, NOME_PROF } from './calculos';
+import { calcular, DEUSES_CLASSE, escolhasRaca, NOME_PROF, semOrigem } from './calculos';
 import { custoCompraPontos, fichaNova } from './ficha';
 import { semAcento } from './formato';
-import { beneficiosOrigem } from './origem';
+import { beneficiosDaOrigem, beneficiosOrigem, marcadosDaOrigem, naCategoria, periciasRepetidas, poderDeOrigem } from './origem';
+import { racasDe } from './efeitos';
 import {
   ATRIBUTOS,
   NOME_ATRIBUTO,
@@ -81,6 +83,8 @@ export interface Rascunho {
   racaPericias: string[];
   racaPoderes: string[];
   versatilTroca: boolean;
+  /** escolhas de poder que a raça pede (presentes do duende), como na ficha */
+  escolhasPoder?: Ficha['escolhasPoder'];
   // classe
   classeId: string;
   caminhoArcanista: 'bruxo' | 'mago' | 'feiticeiro';
@@ -103,6 +107,7 @@ export interface Rascunho {
   // divindade
   divindadeId: string;
   poderesConcedidos: string[];
+  complicacao?: Ficha['complicacao'];
   // equipamento
   armaSimples: string;
   armaMarcial: string;
@@ -260,9 +265,27 @@ export function escolhasDaRaca(raca: Raca | undefined): { k: string; e: Efeito }
   return [...raca.efeitos.map((e) => ({ k: '_raca', e })), ...raca.habilidades.flatMap((h) => (h.efeitos ?? []).map((e) => ({ k: h.id, e })))].filter((x) => x.e.tipo === 'escolha');
 }
 
-/** Efeito `atributo_escolha` da raça (Humano, Lefou, Osteon, Sereia/Tritão), se houver. */
-export const efeitoAtributoEscolha = (raca: Raca | undefined): Efeito | undefined =>
-  raca ? [...raca.efeitos, ...raca.habilidades.flatMap((h) => h.efeitos ?? [])].find((e) => e.tipo === 'atributo_escolha') : undefined;
+/**
+ * Efeito `atributo_escolha` da raça (Humano, Lefou, Osteon, Sereia/Tritão), se houver. Há raças (Kallyanach,
+ * Moreau) em que ele está dentro de uma opção: só aparece depois que `marcadas` diz qual foi escolhida.
+ */
+export const efeitoAtributoEscolha = (raca: Raca | undefined, marcadas?: Record<string, number[]>): Efeito | undefined => {
+  if (!raca) return undefined;
+  const fixo = [...raca.efeitos, ...raca.habilidades.flatMap((h) => h.efeitos ?? [])].find((e) => e.tipo === 'atributo_escolha');
+  if (fixo || !marcadas) return fixo;
+  for (const { k, e } of escolhasDaRaca(raca)) {
+    const opcoes = e.opcoes as { efeitos?: Efeito[] }[];
+    for (const i of marcadas[k] ?? []) {
+      const dentro = opcoes[i]?.efeitos?.find((x) => x.tipo === 'atributo_escolha');
+      if (dentro) return dentro;
+    }
+  }
+  return undefined;
+};
+
+/** a escolha de atributos desta raça depende de uma opção (ver acima) */
+export const atributoNaOpcao = (raca: Raca | undefined): boolean =>
+  escolhasDaRaca(raca).some(({ e }) => (e.opcoes as { efeitos?: Efeito[] }[]).some((o) => o.efeitos?.some((x) => x.tipo === 'atributo_escolha')));
 
 /** Reinicia as escolhas que dependem da raça (usado ao trocar de raça no Editar e no assistente). */
 export function reiniciarRaca(f: Pick<Ficha, 'racaAtributos' | 'racaEscolhas' | 'racaPericias' | 'racaPoderes' | 'versatilTroca'>) {
@@ -317,12 +340,14 @@ export function pvPmIniciais(r: Pick<Rascunho, 'classeId'>, cat: Catalogo): { pv
 // ---------- divindade (p. 96, linhas 28113-28160) ----------
 
 /** Plural/singular -> radical comparável ("anões" e "Anão" => "anao"; "golens" e "Golem" => "golem"). */
+// palavra a palavra ("meios-elfos", "elfos-do-mar"); "caçadores" e "lutadores" perdem o "es"
 function radical(s: string): string {
-  let t = semAcento(s).toLowerCase().trim().replace(/[^a-z]/g, '');
-  if (t.endsWith('oes')) t = t.slice(0, -3) + 'ao';
-  else if (t.endsWith('ens')) t = t.slice(0, -3) + 'em';
-  else if (t.endsWith('s') && t.length > 3) t = t.slice(0, -1);
-  return t;
+  return semAcento(s).toLowerCase().split(/[^a-z]+/).filter(Boolean).map((p) => {
+    if (p.endsWith('oes')) return p.slice(0, -3) + 'ao';
+    if (p.endsWith('ens')) return p.slice(0, -3) + 'em';
+    if (p.endsWith('ores')) return p.slice(0, -2);
+    return p.endsWith('s') && p.length > 3 ? p.slice(0, -1) : p;
+  }).join('');
 }
 
 export interface DevotosDoDeus {
@@ -348,6 +373,8 @@ export function devotosDoDeus(deus: Deus, cat: Catalogo): DevotosDoDeus {
       const k = radical(parte);
       if (!k) continue;
       if (k === 'aggelu' || k === 'sulfure') r.racas.add('suraggel');
+      // o Guia de Deuses Menores escreve "eiradann" numa das listas
+      else if (k === 'eiradann') r.racas.add('eiradaan');
       else if (nomesRaca.has(k)) r.racas.add(nomesRaca.get(k)!);
       else if (nomesClasse.has(k)) r.classes.add(nomesClasse.get(k)!);
     }
@@ -358,21 +385,34 @@ export function devotosDoDeus(deus: Deus, cat: Catalogo): DevotosDoDeus {
 /** null = pode ser devoto; senão, o motivo. Regra: raça OU classe constam em "Devotos"; humanos e clérigos podem qualquer deus. */
 export function motivoDeusProibido(deus: Deus, f: Pick<Ficha, 'racaId' | 'classeId'>, cat: Catalogo): string | null {
   const classe = cat.classes[f.classeId];
-  const lista = DEUSES_CLASSE[f.classeId];
+  const base = classeBaseId(f.classeId, cat);
+  if (proibidaDevocao(classe, deus.id)) return (classe?.nome ?? 'A classe') + ' não permite esta devoção.';
+  if (deus.somente_classes && !deus.somente_classes.includes(base) && !(devotoDeQualquerDeus(base) && deus.somente_classes.includes('clerigo'))) return `${deus.nome}: só para ${deus.somente_classes.map((i) => cat.classes[i]?.nome ?? i).join(', ')}.`;
+  const lista = DEUSES_CLASSE[base];
+  if (deus.status_divino && lista) {
+    const aceita = deus.devotos?.classes?.includes(base);
+    return aceita ? null : (classe?.nome ?? 'A classe') + ' não consta em Devotos de ' + deus.nome + '.';
+  }
   if (lista) return lista.includes(deus.id) ? null : `${classe?.nome ?? 'A classe'} só pode ser devoto de: ${lista.map((i) => cat.deuses[i]?.nome ?? i).join(', ')}.`;
-  if (f.classeId === 'clerigo' || f.racaId === 'humano') return null;
+  // a raça e o que ela conta como (Meio-Elfo também é elfo)
+  const racas = racasDe(f.racaId, cat);
+  if (devotoDeQualquerDeus(base) || racas.includes('humano')) return null;
+  // o que o livro da raça diz e o que outro livro soma ao deus
+  const propria = cat.racas[f.racaId]?.devocao;
+  if (propria === 'qualquer' || propria?.includes(deus.id)) return null;
+  if (deus.devotos_racas?.some((x) => racas.includes(x)) || deus.devotos_classes?.includes(base)) return null;
   const dev = devotosDoDeus(deus, cat);
   if (dev.qualquer) return null;
-  if (dev.duyshidakk) return f.racaId === 'goblin' ? null : `${deus.nome}: só devotos aceitos pelo povo goblinoide (duyshidakk).`;
-  if (dev.racas.has(f.racaId) || dev.classes.has(f.classeId)) return null;
+  if (dev.duyshidakk) return racas.includes('goblin') ? null : `${deus.nome}: só devotos aceitos pelo povo goblinoide (duyshidakk).`;
+  if (racas.some((r) => dev.racas.has(r) || (deus.status_divino && deus.devotos?.racas?.includes(r))) || dev.classes.has(base) || (deus.status_divino && deus.devotos?.classes?.includes(base))) return null;
   return `Nem a raça nem a classe constam em "Devotos" de ${deus.nome}.`;
 }
 
-export const deusesPermitidos = (f: Pick<Ficha, 'racaId' | 'classeId'>, cat: Catalogo): Deus[] => Object.values(cat.deuses).filter((d) => !motivoDeusProibido(d, f, cat));
+export const deusesPermitidos = (f: Pick<Ficha, 'racaId' | 'classeId'>, cat: Catalogo): Deus[] => Object.values(cat.deuses).filter((d) => !d.faltando && !motivoDeusProibido(d, f, cat));
 /** Clérigo, druida e paladino são sempre devotos (p. 96). */
-export const devotoObrigatorio = (classeId: string) => CONCEDIDOS_DOBRO.includes(classeId);
+export const devotoObrigatorio = (classeId: string, cat: Catalogo) => recebeConcedidosDobro(cat.classes[classeId]);
 /** Poderes concedidos recebidos ao se tornar devoto: 1; clérigo, druida e paladino recebem 2. */
-export const qtdConcedidos = (classeId: string, temDeus: boolean) => (!temDeus ? 0 : CONCEDIDOS_DOBRO.includes(classeId) ? 2 : 1);
+export const qtdConcedidos = (classeId: string, deus: Deus | undefined, cat: Catalogo) => (!deus?.poderes_concedidos.length ? 0 : !deus.status_divino && devotoObrigatorio(classeId, cat) ? 2 : 1);
 
 // ---------- origem (p. 85, linhas 26313-26337) ----------
 
@@ -440,7 +480,7 @@ export const proficienteMarcial = (r: Pick<Rascunho, 'classeId'>, cat: Catalogo)
 
 /** Armaduras iniciais à escolha: couro, couro batido ou gibão de peles; brunea se proficiente em pesadas; arcanista começa sem armadura. */
 export function armadurasIniciais(r: Pick<Rascunho, 'classeId'>, cat: Catalogo): string[] {
-  if (r.classeId === 'arcanista') return [];
+  if (classeBaseId(r.classeId, cat) === 'arcanista') return [];
   const profs = profsDaClasse(r.classeId, cat);
   return [...ARMADURAS_INICIAIS, ...(profs.includes('armaduras_pesadas') ? [BRUNEA] : [])].filter((id) => cat.armaduras[id]);
 }
@@ -470,16 +510,15 @@ export const dinheiroRestante = (r: Rascunho, cat: Catalogo) => arredonda(dinhei
 // ---------- magias (nível 1) ----------
 
 export const capitalizar = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
-export const CLASSES_COM_ESCOLAS = ['bardo', 'druida'];
 
 /** Magias que a classe pode aprender no nível 1 (tradição, círculo e, para bardo/druida, as 3 escolas). */
 /** `escolas` null = sem o filtro das 3 escolas (livro à risca desligado). */
 export function magiasPermitidas(classeId: string, escolas: string[] | null, cat: Catalogo, circuloMax = 1): Magia[] {
   const c = cat.classes[classeId]?.magias;
   if (!c) return [];
-  const filtrarEscola = escolas !== null && CLASSES_COM_ESCOLAS.includes(classeId);
+  const filtrarEscola = escolas !== null && escolheEscolas(cat.classes[classeId]);
   return Object.values(cat.magias)
-    .filter((m) => (m.tradicao === c.tradicao || m.tradicao === 'universal') && m.circulo <= circuloMax && (!filtrarEscola || escolas!.includes(capitalizar(m.escola))))
+    .filter((m) => magiaDaClasse(c, m) && m.circulo <= circuloMax && (!filtrarEscola || escolas!.includes(capitalizar(m.escola))))
     .sort((a, b) => a.circulo - b.circulo || a.nome.localeCompare(b.nome));
 }
 export const escolasDeMagia = (cat: Catalogo): string[] => [...new Set(Object.values(cat.magias).map((m) => capitalizar(m.escola)))].sort((a, b) => a.localeCompare(b));
@@ -501,6 +540,7 @@ export function fichaDoRascunho(r: Rascunho, cat: Catalogo): Ficha {
   f.racaPericias = [...r.racaPericias];
   f.racaPoderes = [...r.racaPoderes];
   f.versatilTroca = r.versatilTroca;
+  if (r.escolhasPoder) f.escolhasPoder = Object.fromEntries(Object.entries(r.escolhasPoder).map(([k, v]) => [k, [...v]]));
   f.classePericiaOu = [...r.classePericiaOu];
   f.classePericias = [...r.classePericias];
   f.origemBeneficios = [...r.origemBeneficios];
@@ -510,6 +550,7 @@ export function fichaDoRascunho(r: Rascunho, cat: Catalogo): Ficha {
   f.escolasMagia = [...r.escolasMagia];
   f.magiasIds = [...r.magiasIds];
   f.poderesConcedidos = [...r.poderesConcedidos];
+  if (r.complicacao) f.complicacao = { ...r.complicacao };
   f.aparencia = r.aparencia;
   f.historia = r.historia;
   if (r.historiaResumo?.trim()) f.historiaResumo = r.historiaResumo;
@@ -518,9 +559,10 @@ export function fichaDoRascunho(r: Rascunho, cat: Catalogo): Ficha {
   // especialização de Ofício vinda de um benefício de origem (ex.: assistente de laboratório: alquimista)
   const origem = cat.origens[r.origemId];
   if (origem) {
-    const marcados = beneficiosOrigem(origem).filter((b) => r.origemBeneficios.includes(b.chave) && b.especializacao);
+    const marcados = marcadosDaOrigem(r, origem).filter((b) => b.especializacao);
     if (marcados.length) f.oficioEspecializacao = marcados[0].especializacao ?? '';
   }
+  f.oficioEspecializacao = cat.classes[r.classeId]?.oficio_inicial ?? f.oficioEspecializacao;
 
   // ----- equipamento -----
   const itens = new Map<string, number>();
@@ -615,6 +657,8 @@ export function validarPasso(passo: PassoId, r: Rascunho, cat: Catalogo, an: Ana
       }
       break;
     case 'origem': {
+      // golem não tem origem
+      if (semOrigem(f, cat)) break;
       const o = cat.origens[r.origemId];
       if (!o) {
         motivos.push('Escolha uma origem.');
@@ -645,7 +689,7 @@ export function validarPasso(passo: PassoId, r: Rascunho, cat: Catalogo, an: Ana
     case 'divindade': {
       const deus = cat.deuses[r.divindadeId];
       if (!r.divindadeId) {
-        if (devotoObrigatorio(r.classeId)) motivos.push(`${classe?.nome ?? 'Esta classe'} é sempre devota: escolha uma divindade.`);
+        if (devotoObrigatorio(r.classeId, cat)) motivos.push(`${classe?.nome ?? 'Esta classe'} é sempre devota: escolha uma divindade.`);
         break;
       }
       if (!deus) {
@@ -656,6 +700,22 @@ export function validarPasso(passo: PassoId, r: Rascunho, cat: Catalogo, an: Ana
       if (proibido) motivos.push(proibido);
       motivos.push(...pend(an, 'divindade').filter((t) => !/não pode ser devoto/.test(t)));
       avisos.push(...pendPrereq(an, 'divindade'));
+      break;
+    }
+    case 'detalhes': {
+      if (!r.nome.trim()) motivos.push('Dê um nome ao personagem.');
+      const escolha = r.complicacao;
+      if (!escolha?.ativa) break;
+      const c = escolha.id ? cat.complicacoes?.[escolha.id] : undefined;
+      if (!escolha.id) motivos.push('Escolha uma complicação.');
+      else if (!c || c.faltando) avisos.push('Complicação faltando. Ligue o livro para voltar a usá-la.');
+      else {
+        if (c.classe && classeBaseId(c.classe, cat) !== classeBaseId(r.classeId, cat)) motivos.push('A complicação precisa ser geral ou da classe inicial.');
+        const p = escolha.poder ? cat.poderes[escolha.poder] : undefined;
+        if (!escolha.poder || p?.categoria === 'concedido') motivos.push('Escolha o poder geral da complicação.');
+        else if (!p || p.faltando) avisos.push('Poder da complicação faltando. Ligue o livro para voltar a usá-lo.');
+        else motivos.push(...an.d.faltaPrereq(p.id));
+      }
       break;
     }
     case 'equipamento': {
@@ -679,17 +739,14 @@ export function validarPasso(passo: PassoId, r: Rascunho, cat: Catalogo, an: Ana
         motivos.push('Carregando as magias...');
         break;
       }
-      if (CLASSES_COM_ESCOLAS.includes(r.classeId) && r.escolasMagia.length !== 3) motivos.push(`Escolha 3 escolas de magia (marcadas: ${r.escolasMagia.length}).`);
+      if (escolheEscolas(classe) && r.escolasMagia.length !== 3) motivos.push(`Escolha 3 escolas de magia (marcadas: ${r.escolasMagia.length}).`);
       const conhecidas = an.d.magiasInfo.conhecidas ?? 0;
       if (r.magiasIds.length !== conhecidas) motivos.push(`Escolha ${conhecidas} magia(s) de 1º círculo (marcadas: ${r.magiasIds.length}).`);
-      motivos.push(...pend(an, 'magias').filter((t) => !/^Magias conhecidas/.test(t) && !/^Bardo|^Druida/.test(t)));
+      motivos.push(...pend(an, 'magias').filter((t) => !/^Magias conhecidas/.test(t) && !/: escolha 3 escolas de magia/.test(t)));
       const permitidas = new Set(magiasPermitidas(r.classeId, r.escolasMagia, cat).map((m) => m.id));
       for (const id of r.magiasIds) if (!permitidas.has(id)) motivos.push(`${cat.magias[id]?.nome ?? id}: fora das escolas ou do 1º círculo.`);
       break;
     }
-    case 'detalhes':
-      if (!r.nome.trim()) motivos.push('Dê um nome ao personagem.');
-      break;
     case 'resumo':
       break;
   }
@@ -741,6 +798,7 @@ export function reconciliar(r: Rascunho, ant: Rascunho | null, cat: Catalogo): s
   // 1) pais que mudaram
   if (ant && ant.racaId !== r.racaId) {
     reiniciarRaca(r);
+    delete r.escolhasPoder;
   }
   if (ant && ant.classeId !== r.classeId) {
     const tinha = r.classePericiaOu.length + r.classePericias.length + r.escolasMagia.length + r.magiasIds.length > 0;
@@ -771,6 +829,13 @@ export function reconciliar(r: Rascunho, ant: Rascunho | null, cat: Catalogo): s
   const an = analisar(r, cat);
   const classe = cat.classes[r.classeId];
   const f = an.ficha;
+  // trocar a opção que dá os atributos (Kallyanach, Moreau) deixa só os que ainda cabem
+  const raca = cat.racas[r.racaId];
+  if (!livre && atributoNaOpcao(raca)) {
+    const e = efeitoAtributoEscolha(raca, r.racaEscolhas);
+    const fora = (e?.excluir as string[] | undefined) ?? [];
+    r.racaAtributos = r.racaAtributos.filter((a) => !fora.includes(a)).slice(0, (e?.quantidade as number | undefined) ?? 0);
+  }
   const esc = escolhasRaca(f, cat);
   if (!livre && r.racaPericias.length > esc.pericias) {
     r.racaPericias = r.racaPericias.slice(0, esc.pericias);
@@ -780,8 +845,11 @@ export function reconciliar(r: Rascunho, ant: Rascunho | null, cat: Catalogo): s
     r.racaPoderes = r.racaPoderes.slice(0, esc.poderes);
     av.push('Os poderes da raça foram reduzidos ao número permitido.');
   }
-  const raca = cat.racas[r.racaId];
-  if (r.versatilTroca && !raca?.habilidades.some((h) => h.id === 'versatil')) r.versatilTroca = false;
+  if (r.versatilTroca && !raca?.habilidades.some((h) => h.id === 'versatil' || h.id === 'deformidade')) r.versatilTroca = false;
+  if (r.origemId && semOrigem(f, cat)) {
+    definirOrigem(r, '', cat);
+    av.push(`${raca?.nome ?? 'Esta raça'} não tem origem: a origem foi removida.`);
+  }
   if (classe) {
     const ous = classe.pericias.fixas.filter((x): x is { ou: string[] } => typeof x !== 'string');
     const todasOu = ous.flatMap((o) => o.ou);
@@ -791,15 +859,19 @@ export function reconciliar(r: Rascunho, ant: Rascunho | null, cat: Catalogo): s
   const origem = cat.origens[r.origemId];
   if (origem) {
     const ben = beneficiosOrigem(origem);
-    r.origemBeneficios = dentro(r.origemBeneficios, ben.map((b) => b.chave)).slice(0, livre ? undefined : 2);
+    r.origemBeneficios = dentro(r.origemBeneficios, ben.map((b) => b.chave)).slice(0, livre ? undefined : beneficiosDaOrigem(origem));
     const escolhidos: Record<string, string> = {};
-    for (const b of ben) {
-      if (!r.origemBeneficios.includes(b.chave)) continue;
-      const chave = b.tipo === 'escolhaPericia' ? 'ep' : b.tipo === 'escolhaPoder' ? b.chave : '';
+    for (const b of marcadosDaOrigem(r, origem)) {
+      const chave = b.tipo === 'escolhaPericia' || b.tipo === 'escolhaPoder' ? b.chave : '';
       const v = chave ? r.origemEscolhas[chave] : '';
       if (!v) continue;
-      const ok = b.tipo === 'escolhaPericia' ? cat.pericias.some((p) => p.id === v) : cat.poderes[v]?.categoria === b.categoria;
+      const ok = b.tipo === 'escolhaPericia' ? cat.pericias.some((p) => p.id === v) && (!b.opcoes || b.opcoes.includes(v)) : naCategoria(cat.poderes[v], b.categoria);
       if (ok) escolhidos[chave] = v;
+    }
+    // a perícia de classe no lugar da repetida (origem de benefício fixo)
+    for (const t of periciasRepetidas({ ...r, origemEscolhas: { ...r.origemEscolhas, ...escolhidos } }, origem, cat)) {
+      const v = r.origemEscolhas[t.chave];
+      if (v && t.opcoes.includes(v)) escolhidos[t.chave] = v;
     }
     r.origemEscolhas = escolhidos;
     for (const it of itensDaOrigem(origem, cat)) {
@@ -817,23 +889,23 @@ export function reconciliar(r: Rascunho, ant: Rascunho | null, cat: Catalogo): s
   } else r.periciasExtras = extras;
 
   const deus = cat.deuses[r.divindadeId];
-  if (r.divindadeId && (!deus || (!livre && motivoDeusProibido(deus, r, cat)))) {
+  if (r.divindadeId && !deus?.faltando && (!deus || (!livre && motivoDeusProibido(deus, r, cat)))) {
     av.push(`${deus?.nome ?? 'A divindade'} não é permitida com esta raça e classe: a divindade foi removida.`);
     r.divindadeId = '';
     r.poderesConcedidos = [];
-  } else if (deus) {
-    const n = qtdConcedidos(r.classeId, true);
+  } else if (deus && !deus.faltando) {
+    const n = qtdConcedidos(r.classeId, deus, cat);
     const ok = dentro(r.poderesConcedidos, deus.poderes_concedidos);
     if (!livre && ok.length > n) av.push('Poderes concedidos reduzidos ao número permitido.');
     r.poderesConcedidos = livre ? ok : ok.slice(0, n);
-  } else r.poderesConcedidos = [];
+  } else if (!r.divindadeId) r.poderesConcedidos = [];
 
   if (!classe?.magias) {
     if (r.magiasIds.length || r.escolasMagia.length) av.push('A classe não conjura magias: as magias e escolas foram limpas.');
     r.magiasIds = [];
     r.escolasMagia = [];
   } else {
-    if (!CLASSES_COM_ESCOLAS.includes(r.classeId)) r.escolasMagia = [];
+    if (!escolheEscolas(classe)) r.escolasMagia = [];
     else r.escolasMagia = dentro(r.escolasMagia, escolasDeMagia(cat).length ? escolasDeMagia(cat) : r.escolasMagia).slice(0, livre ? undefined : 3);
     if (Object.keys(cat.magias).length) {
       const permitidas = magiasPermitidas(r.classeId, livre ? null : r.escolasMagia, cat).map((m) => m.id);
@@ -869,7 +941,7 @@ export function historicoDoRascunho(r: Rascunho, cat: Catalogo, ficha: Ficha = f
   const h: RegistroOrigem[] = [];
   const add = (fonte: string, escolha: string) => h.push({ nivel: 1, fonte, escolha });
   const nomePericia = (id: string) => cat.pericias.find((p) => p.id === id)?.nome ?? id;
-  const nomePoder = (id: string) => cat.poderes[id]?.nome ?? cat.classes[r.classeId]?.poderes.find((p) => p.id === id)?.nome ?? cat.origens[r.origemId]?.poder_unico?.nome ?? id;
+  const nomePoder = (id: string) => cat.poderes[id]?.nome ?? cat.classes[r.classeId]?.poderes.find((p) => p.id === id)?.nome ?? poderDeOrigem(id, cat.origens[r.origemId], cat)?.nome ?? id;
   const raca = cat.racas[r.racaId];
   const classe = cat.classes[r.classeId];
   const origem = cat.origens[r.origemId];
@@ -891,18 +963,17 @@ export function historicoDoRascunho(r: Rascunho, cat: Catalogo, ficha: Ficha = f
     const fixas = classe.pericias.fixas.filter((x): x is string => typeof x === 'string');
     const treinadas = [...fixas, ...r.classePericiaOu, ...r.classePericias].map(nomePericia);
     if (treinadas.length) add(fonte, `Perícias de classe → ${listar(treinadas)}`);
-    if (r.classeId === 'arcanista') add(fonte, `Caminho do arcanista → ${capitalizar(r.caminhoArcanista)}`);
+    if (temCaminhoArcanista(classe)) add(fonte, `Caminho do arcanista → ${capitalizar(r.caminhoArcanista)}`);
     if (r.escolasMagia.length) add(fonte, `Escolas de magia → ${listar(r.escolasMagia)}`);
     if (r.magiasIds.length) add(fonte, `Magias de 1º círculo → ${listar(r.magiasIds.map((id) => cat.magias[id]?.nome ?? id))}`);
   }
   add('Atributos', r.metodo === 'pontos' ? `Compra de pontos (${PONTOS_TOTAIS}): ${ATRIBUTOS.map((a) => `${NOME_ATRIBUTO[a].slice(0, 3)} ${r.pontos[a]}`).join(', ')}` : `Rolagem 4d6: ${ATRIBUTOS.map((a) => `${NOME_ATRIBUTO[a].slice(0, 3)} ${ficha.atributosBase[a]}`).join(', ')}`);
   if (origem) {
     const fonte = `Origem: ${origem.nome}`;
-    for (const b of beneficiosOrigem(origem)) {
-      if (!r.origemBeneficios.includes(b.chave)) continue;
+    for (const b of marcadosDaOrigem(r, origem)) {
       if (b.tipo === 'pericia') add(fonte, `perícia ${nomePericia(b.id ?? '')}${b.especializacao ? ` (${b.especializacao})` : ''}`);
       else if (b.tipo === 'poder') add(fonte, `poder ${nomePoder(b.id ?? '')}`);
-      else if (b.tipo === 'escolhaPericia') add(fonte, `perícia ${nomePericia(r.origemEscolhas.ep ?? '')}`);
+      else if (b.tipo === 'escolhaPericia') add(fonte, `perícia ${nomePericia(r.origemEscolhas[b.chave] ?? '')}`);
       else add(fonte, `poder ${nomePoder(r.origemEscolhas[b.chave] ?? '')} (${b.categoria})`);
     }
     const itens = [...itensDaOrigem(origem, cat).filter((i) => i.tipo === 'catalogo').map((i) => i.texto), ...r.origemItens.map((i) => i.nome).filter(Boolean)];

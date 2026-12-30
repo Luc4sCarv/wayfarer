@@ -1,21 +1,36 @@
 <script lang="ts">
+  import { classeBaseId, escolheEscolas, proibidaDevocao, temCaminhoArcanista } from './lib/regras/classes';
   import { confirmar, avisar } from './lib/ui/confirmar';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import Cartao from './lib/ficha/Cartao.svelte';
   import ItensEditor from './lib/ficha/blocos/ItensEditor.svelte';
   import LayoutGrade from './lib/ficha/layouts/LayoutGrade.svelte';
   import TopoClassico from './lib/ficha/layouts/TopoClassico.svelte';
   import LivroARisca from './lib/ficha/blocos/LivroARisca.svelte';
+  import AvisoItens from './lib/ficha/blocos/AvisoItens.svelte';
+  import EscolhaRolagem from './lib/ficha/blocos/EscolhaRolagem.svelte';
+  import EmUso from './lib/ficha/blocos/EmUso.svelte';
+  import Complicacoes from './lib/ui/Complicacoes.svelte';
+  import PoderesNaFicha from './lib/ficha/blocos/PoderesNaFicha.svelte';
+  import BonusPericias from './lib/ficha/blocos/BonusPericias.svelte';
   import { fornecerFicha, type FichaCtx } from './lib/ficha/contexto';
   import './lib/ficha/ficha.css';
   import Toast from './lib/ficha/Toast.svelte';
-  import { carregarItensMagicos, carregarMagias, catalogo } from './lib/conteudo';
+  import { carregarItensMagicos, carregarMagias, catalogo, livrosAtivos } from './lib/conteudo';
+  import { refsDaFicha, registrarLivros } from './lib/livros/origem';
+  import { infoDoLivro } from './lib/livros/instalados';
+  import { passaNoFiltro, sufixoLivro } from './lib/livros/mostrar';
+  import Sigla from './lib/ui/Sigla.svelte';
+  import FiltroLivro from './lib/ui/FiltroLivro.svelte';
   import { magiaDoCatalogo, podeLancar } from './lib/regras/magias/lancamento';
-  import { calcular, DEUSES_CLASSE, efeitosRacaAtivos, escolhasRaca, MODS_EQUIP } from './lib/regras/calculos';
-  import { BENEFICIOS_ORIGEM, ENCANTOS_POR_ITEM, ESCOLAS_MAGIA, MELHORIAS_POR_ITEM, limiteConcedidos, limiteMagias, limitePericiasExtras, limitePoderesGerais } from './lib/regras/limites';
+  import { calcular, DEUSES_CLASSE, efeitosRacaAtivos, escolhasRaca, MODS_EQUIP, semOrigem } from './lib/regras/calculos';
+  import { notaDaMelhoria } from './lib/regras/melhorias';
+  import { ENCANTOS_POR_ITEM, ESCOLAS_MAGIA, MELHORIAS_POR_ITEM, limiteConcedidos, limiteMagias, limitePericiasExtras, limitePoderesGerais } from './lib/regras/limites';
   import { custoCompraPontos, fichaDeJson, fichaNova, semRetrato } from './lib/regras/ficha';
-  import { trocarClasse as trocarClasseF, trocarDeus as trocarDeusF, trocarOrigem as trocarOrigemF, trocarRaca as trocarRacaF } from './lib/regras/trocas';
-  import { beneficiosOrigem } from './lib/regras/origem';
+  import { podeTrocarClasse, trocarClasse as trocarClasseF, trocarDeus as trocarDeusF, trocarOrigem as trocarOrigemF, trocarRaca as trocarRacaF } from './lib/regras/trocas';
+  import { beneficiosDaOrigem, beneficiosOrigem, naCategoria, periciasRepetidas, poderDeOrigem } from './lib/regras/origem';
+  import { poderesNaConta } from './lib/regras/poderesConta';
+  import { custoDosEncantos, encantosPara, especificoDe, especificos, magicosNaConta, recusaEncanto, type TipoEquip } from './lib/regras/magicos';
   import SubirNivel from './lib/nivel/SubirNivel.svelte';
   import { apagarRascunhoNivel, existeRascunhoNivel } from './lib/nivel/rascunho';
   import { desfazerUltimoNivel, ultimoNivelDesfazivel, xpDoProximoNivel } from './lib/regras/subirNivel';
@@ -90,6 +105,25 @@
   $effect(() => {
     onmudar($state.snapshot(ficha) as Ficha);
   });
+  // a ficha anota de que livro veio o que usa (só o que não é do Básico: sem isso ela não muda)
+  $effect(() => {
+    void carregados;
+    void hbV;
+    livrosAtivos();
+    const atual = $state.snapshot(ficha) as Ficha;
+    const r = registrarLivros(atual, catalogo, (id) => infoDoLivro(id)?.nome);
+    if (JSON.stringify(r ?? null) === JSON.stringify(atual.deLivros ?? null)) return;
+    if (r) ficha.deLivros = r;
+    else delete ficha.deLivros;
+  });
+  // um livro ligado ou desligado com a ficha aberta: o catálogo mudou de baixo dela
+  $effect(() => {
+    livrosAtivos();
+    untrack(() => {
+      aplicarHomebrewFicha(ficha, catalogo);
+      hbV++;
+    });
+  });
   // 0 PV ou menos: marca (ou tira) inconsciente e sangrando
   $effect(() => {
     const max = d.pvMax.total;
@@ -117,25 +151,34 @@
       : [],
   );
   const ous = $derived((classe?.pericias.fixas ?? []).filter((x): x is { ou: string[] } => typeof x !== 'string'));
-  const beneficios = $derived(origem ? beneficiosOrigem(origem) : []);
-  const armaduras = Object.values(catalogo.armaduras).filter((a) => a.tipo !== 'escudo');
-  const escudos = Object.values(catalogo.armaduras).filter((a) => a.tipo === 'escudo');
+  const beneficios = $derived(origem ? beneficiosOrigem(origem, poderesNaConta(ficha)) : []);
+  const maxBeneficios = $derived(beneficiosDaOrigem(origem, poderesNaConta(ficha)));
+  // o que falta por livro desligado só aparece na lista em que esta ficha já o tem
+  const usados = $derived(new Set(refsDaFicha(ficha).map((r) => r.id)));
+  const naLista = <T extends { id: string; faltando?: unknown }>(registro: Record<string, T>): T[] => Object.values(registro).filter((e) => !e.faltando || usados.has(e.id));
+  const armaduras = $derived((void hbV, naLista(catalogo.armaduras).filter((a) => a.tipo !== 'escudo')));
+  const escudos = $derived((void hbV, naLista(catalogo.armaduras).filter((a) => a.tipo === 'escudo')));
+  let filtroLivroPoder = $state('');
+  let filtroLivroMagia = $state('');
   const compra = $derived(custoCompraPontos(ficha.atributosBase));
   const nomePericia = (id: string) => catalogo.pericias.find((p) => p.id === id)?.nome ?? id;
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
 
   // listas de apoio
-  const poderesGeraisLista = $derived((void hbV, Object.values(catalogo.poderes).filter((p) => p.categoria !== 'concedido')));
-  const categoriasGerais = ['combate', 'destino', 'magia', 'tormenta'];
-  const escolasTodas = $derived([...new Set(Object.values(catalogo.magias).map((m) => cap(m.escola)))].sort());
+  const poderesGeraisLista = $derived((void hbV, naLista(catalogo.poderes).filter((p) => p.categoria !== 'concedido')));
+  // de raça e de grupo vêm de outros livros: só aparecem se houver
+  const NOME_CATEGORIA: Record<string, string> = { raca: 'De raça', grupo: 'De grupo', distincao: 'Distinção' };
+  const categoriasGerais = $derived((void hbV, ['combate', 'destino', 'magia', 'tormenta', ...['raca', 'grupo', 'distincao'].filter((c) => poderesGeraisLista.some((p) => p.categoria === c && (!p.faltando || c === 'distincao')))]));
+  const escolasTodas = $derived([...new Set(Object.values(catalogo.magias).filter((m) => !m.faltando).map((m) => cap(m.escola)))].sort());
   let buscaMagia = $state('');
   let circuloFiltro = $state(0);
   let buscaPoder = $state('');
   const concedidosDeus = $derived(deus ? deus.poderes_concedidos.map((id) => catalogo.poderes[id]).filter(Boolean) : []);
 
   const magiasDisponiveis = $derived(
-    Object.values(catalogo.magias)
+    naLista(catalogo.magias)
       .filter((m) => {
+        if (!passaNoFiltro(m, filtroLivroMagia)) return false;
         if (!d.conjuradores.some((c) => c.circuloMax >= m.circulo && (m.tradicao === c.tradicao || m.tradicao === 'universal'))) return false;
         if (circuloFiltro && m.circulo !== circuloFiltro) return false;
         if (!casa(m.nome, buscaMagia)) return false;
@@ -143,7 +186,7 @@
       })
       .sort((a, b) => a.circulo - b.circulo || a.nome.localeCompare(b.nome)),
   );
-  const comEscolas = $derived(d.conjuradores.some((c) => ['bardo', 'druida'].includes(c.classe)));
+  const comEscolas = $derived(d.conjuradores.some((c) => escolheEscolas(catalogo.classes[c.classe])));
   const escolasPermitidas = $derived(comEscolas && ficha.escolasMagia.length === 3);
 
   function alternar(lista: string[], id: string) {
@@ -179,23 +222,49 @@
     alternar(e.mods, id);
   }
   // encantos são itens mágicos; o resto é melhoria de item superior (cada um tem o seu limite por item)
-  const nEncantos = (e: { mods: string[] }) => e.mods.filter((m) => catalogo.itensMagicos[m]).length;
-  const nMelhorias = (e: { mods: string[] }) => e.mods.length - nEncantos(e);
-  const modTravado = (e: { mods: string[] }, id: string) =>
-    catalogo.itensMagicos[id] ? travado(e.mods.includes(id), nEncantos(e), ENCANTOS_POR_ITEM) : travado(e.mods.includes(id), nMelhorias(e), MELHORIAS_POR_ITEM);
+  const magicos = $derived(magicosNaConta(ficha));
+  // com os itens mágicos na conta, os que valem dois contam dois
+  const nEncantos = (e: { mods: string[] }) => (magicos ? custoDosEncantos(catalogo, e.mods) : e.mods.filter((m) => catalogo.itensMagicos[m]).length);
+  const nMelhorias = (e: { mods: string[] }) => e.mods.filter((m) => !catalogo.itensMagicos[m]).length;
+  /** o que dizer ao lado de uma melhoria (pré-requisito, categoria, exclusão, substituição) */
+  const notaMod = (e: { mods: string[] }, id: string, categoria: string, itemId?: string) => notaDaMelhoria(catalogo, id, e.mods, { categorias: [categoria], ...(itemId ? { itemId } : {}) }, ficha.livroARisca !== false);
+  const tipoDaCategoria = (categoria: string): TipoEquip => (categoria === 'arma' ? 'arma' : categoria === 'escudo' ? 'escudo' : 'armadura');
+  const recusaDoEncanto = (e: { mods: string[] }, id: string, categoria: string, itemId?: string) =>
+    magicos && livro && itemId && !e.mods.includes(id) && catalogo.itensMagicos[id] ? recusaEncanto(catalogo, tipoDaCategoria(categoria), itemId, e.mods, id) : '';
+  const modTravado = (e: { mods: string[] }, id: string, categoria: string, itemId?: string) =>
+    catalogo.itensMagicos[id]
+      ? (magicos ? !!recusaDoEncanto(e, id, categoria, itemId) : travado(e.mods.includes(id), nEncantos(e), ENCANTOS_POR_ITEM))
+      : travado(e.mods.includes(id), nMelhorias(e), MELHORIAS_POR_ITEM) || (!e.mods.includes(id) && notaMod(e, id, categoria, itemId).trava);
+  /** `magico:<id>` nas listas é o item específico: a base dele com o id junto */
+  const escolhido = (valor: string) => {
+    const especifico = valor.startsWith('magico:') ? catalogo.itensMagicos[valor.slice(7)] : undefined;
+    return especifico?.base ? { id: especifico.base, mods: [especifico.id] } : { id: valor, mods: [] as string[] };
+  };
+  const valorDoEquip = (e: { id: string; mods: string[] } | null) => {
+    if (!e) return '';
+    const especifico = magicos ? especificoDe(catalogo, e.id, e.mods) : undefined;
+    return especifico ? `magico:${especifico.id}` : e.id;
+  };
+  const nomeDoEquip = (e: { id: string; mods: string[] }, nome: string) => (magicos ? especificoDe(catalogo, e.id, e.mods)?.nome ?? nome : nome);
   function addArma(e: Event) {
     const sel = e.currentTarget as HTMLSelectElement;
-    if (sel.value) ficha.armas.push({ id: sel.value, mods: [] });
+    if (sel.value) ficha.armas.push(escolhido(sel.value));
     sel.value = '';
   }
   function itensDaOrigem() {
     for (const i of origem?.itens ?? []) ficha.itensLivres.push({ nome: i.texto, quantidade: i.quantidade, espacos: 1 });
   }
-  // mitral em arma (margem de ameaça) não é automático: só entra nas listas de armadura e escudo
-  const melhoriasArma = Object.values(catalogo.melhorias).filter((m) => m.aplica_a.includes('arma') && MODS_EQUIP[m.id] && m.id !== 'mitral');
-  const melhoriasArmadura = Object.values(catalogo.melhorias).filter((m) => (m.aplica_a.includes('armadura') || m.aplica_a.includes('escudo')) && MODS_EQUIP[m.id]);
-  const encantosArma = $derived(Object.values(catalogo.itensMagicos).filter((i) => i.categoria === 'encanto_arma' && MODS_EQUIP[i.id]));
-  const encantosArmadura = $derived(Object.values(catalogo.itensMagicos).filter((i) => i.categoria === 'encanto_armadura' && MODS_EQUIP[i.id]));
+  // entram nas listas as melhorias e materiais que o app sabe somar; o que já está marcado continua à vista
+  const melhoriasDe = (alvo: string, marcadas: string[] = []) => Object.values(catalogo.melhorias).filter((m) => (m.efeitos?.length && m.aplica_a.includes(alvo)) || marcadas.includes(m.id));
+  // ficha que não aceitou os itens mágicos continua só com os encantos da conta antiga
+  const encantosDe = (tipo: TipoEquip, marcados: string[] = []) =>
+    magicos
+      ? encantosPara(catalogo, tipo)
+      : tipo === 'escudo'
+        ? []
+        : Object.values(catalogo.itensMagicos).filter((i) => i.categoria === (tipo === 'arma' ? 'encanto_arma' : 'encanto_armadura') && (MODS_EQUIP[i.id] || marcados.includes(i.id)));
+  const ehMaldicao = (id: string) => (catalogo.itensMagicos[id]?.categoria === 'maldicao' ? ' (maldição)' : '');
+  const tipoArmadura = $derived(`armadura_${catalogo.armaduras[ficha.armadura?.id ?? '']?.tipo}`);
   const opcoesDe = (e: unknown) => ((e as { opcoes?: { rotulo: string }[] }).opcoes) ?? [];
   const prereqDe = (id: string) => d.prereq[id];
 
@@ -267,7 +336,11 @@
   // coluna da direita: outras vistas do mesmo personagem
   let painel = $state<'jogador' | 'historia' | null>(null);
   // menu Editar: índice das partes (cada uma é um cartão)
-  const PARTES = ['Identidade', 'Atributos', 'Raça', 'Origem', 'Classe', 'Poderes de classe', 'Ajustes manuais e tamanho', 'Equipamento', 'Itens e inventário', 'Poderes gerais', 'Magias (escolher as conhecidas)'];
+  const haDistincoes = $derived(!!ficha.distincoes?.length || Object.values(catalogo.distincoes ?? {}).some((x) => !x.faltando));
+  const haComplicacoes = $derived(!!ficha.complicacao || Object.values(catalogo.complicacoes ?? {}).some((x) => !x.faltando));
+  const partes = $derived(['Identidade', 'Atributos', 'Raça', 'Origem', 'Classe',
+    ...(haDistincoes ? ['Distinções'] : []), ...(haComplicacoes ? ['Complicações'] : []),
+    'Poderes de classe', 'Ajustes manuais e tamanho', 'Equipamento', 'Itens e inventário', 'Poderes gerais', 'Magias (escolher as conhecidas)']);
   let editarEl = $state<HTMLElement>();
   function irPara(titulo: string) {
     const cartao = [...(editarEl?.querySelectorAll<HTMLDetailsElement>(':scope > details.cartao') ?? [])].find((c) => c.querySelector('summary .t')?.textContent === titulo);
@@ -497,6 +570,8 @@
   fornecerFicha(ctx);
 </script>
 
+{#snippet nota(t: string)}{#if t}<small>&nbsp;({t})</small>{/if}{/snippet}
+
 {#snippet conta(nome: string, n: number, max: number | null)}
   <span class="limite" data-conta-limite={nome} class:alerta={max !== null && n > max}>({n}/{max ?? 'sem limite'}){#if max !== null && n > max} acima do limite do livro{/if}</span>
 {/snippet}
@@ -510,12 +585,20 @@
 
   {#if !subindo}
     <LivroARisca ligado={ficha.livroARisca !== false} onmudar={(v) => { if (v) delete ficha.livroARisca; else ficha.livroARisca = false; }} />
+    <AvisoItens />
+    {#if modo === 'jogar'}<EscolhaRolagem comVisibilidade={!!onrolar} />{/if}
   {/if}
 
   {#if subindo}
     <SubirNivel {ficha} {uiId} onconfirmar={confirmarNivel} onsair={() => { subindo = false; rascunhoNivelTick++; }} />
   {:else if modo === 'jogar' && temaAtivo === 'classica'}
     <BarraClassica />
+    <!-- a ficha clássica é a marcação original: o que é novo fica em cartões acima dela -->
+    <div class="extras-classica">
+      <Cartao titulo="Em uso e efeitos" resumo="mãos, vestidos, ligar quando valer"><EmUso /></Cartao>
+      <Cartao titulo="Poderes: escolhas e botões" resumo="ligar quando valer, escolhas"><PoderesNaFicha /></Cartao>
+      <Cartao titulo="Bônus por perícia" resumo="somados à mão"><BonusPericias /></Cartao>
+    </div>
     <Classica />
   {:else if modo === 'jogar'}
     <LayoutGrade />
@@ -523,7 +606,7 @@
     <TopoClassico />
     <div class="editar-grade">
     <nav class="indice" aria-label="Partes do menu Editar">
-      {#each PARTES as p (p)}<button type="button" onclick={() => irPara(p)}>{p === 'Magias (escolher as conhecidas)' ? 'Magias' : p}</button>{/each}
+      {#each partes as p (p)}<button type="button" onclick={() => irPara(p)}>{p === 'Magias (escolher as conhecidas)' ? 'Magias' : p}</button>{/each}
     </nav>
     <div class="editar" bind:this={editarEl}>
       <p class="mut dica-modo">Modo Editar: criação e ajustes do personagem. Para jogar, volte para <b>Jogar</b>.</p>
@@ -548,12 +631,14 @@
             Divindade
             <select bind:value={ficha.divindadeId} onchange={trocarDeus}>
               <option value="">(nenhuma)</option>
-              {#each Object.values(catalogo.deuses) as x}<option value={x.id}>{x.nome}</option>{/each}
+              <!-- o Panteão é só de clérigo e o paladino do bem, só de paladino -->
+              {#each naLista(catalogo.deuses).filter((x) => ficha.livroARisca === false || !x.somente_classes || x.id === ficha.divindadeId || d.niveisClasse.some((n) => x.somente_classes?.includes(classeBaseId(n.classe, catalogo)))) as x}<option value={x.id}>{x.nome}{sufixoLivro(x)}</option>{/each}
             </select>
           </label>
-          {#if classe && DEUSES_CLASSE[classe.id]}<small class="mut">(permitidos para {classe.nome}: {DEUSES_CLASSE[classe.id].join(', ')})</small>{/if}
+          {#if classe && DEUSES_CLASSE[classeBaseId(classe)] && classe.devocao_proibida !== 'todos'}<small class="mut">(permitidos para {classe.nome}: {DEUSES_CLASSE[classeBaseId(classe)].filter((i) => !proibidaDevocao(classe, i)).map((i) => catalogo.deuses[i]?.nome ?? i).join(', ')})</small>{/if}
         </p>
         {#if deus}
+          {#if deus.status_divino}<p>Status divino {deus.status_divino}</p>{/if}
           <p>Devotos: {deus.devotos?.texto}</p>
           <p>Arma preferida: {catalogo.armas[deus.arma_preferida ?? '']?.nome ?? deus.arma_preferida ?? '—'}. Energia: {deus.canalizar_energia ?? '—'}.</p>
           <p>Obrigações e restrições: {deus.obrigacoes_restricoes}</p>
@@ -562,7 +647,7 @@
             {#each concedidosDeus as p}
               <label title={p.descricao}>
                 <input type="checkbox" checked={ficha.poderesConcedidos.includes(p.id)} disabled={travado(ficha.poderesConcedidos.includes(p.id), ficha.poderesConcedidos.length, limiteConcedidos(ficha, d, catalogo))} onchange={() => alternar(ficha.poderesConcedidos, p.id)} />
-                {p.nome}
+                {p.nome} <Sigla de={p} />
               </label>
             {/each}
           </div>
@@ -592,7 +677,7 @@
           <label>
             Raça
             <select bind:value={ficha.racaId} onchange={trocarRaca}>
-              {#each Object.values(catalogo.racas) as x}<option value={x.id}>{x.nome}</option>{/each}
+              {#each naLista(catalogo.racas) as x}<option value={x.id}>{x.nome}{sufixoLivro(x)}</option>{/each}
             </select>
           </label>
           Tamanho: {nomeTamanho(d.tamanho)}; deslocamento {d.deslocamento.total} m.
@@ -617,9 +702,12 @@
         {#if ehHumano}
           <p><label><input type="checkbox" bind:checked={ficha.versatilTroca} /> Versátil: trocar uma das perícias por um poder geral</label></p>
         {/if}
+        {#if escRaca.bonus}
+          <p><label><input type="checkbox" bind:checked={ficha.versatilTroca} /> Deformidade: trocar um dos bônus por um poder da Tormenta</label></p>
+        {/if}
         {#if escRaca.pericias > 0 || ficha.racaPericias.length}
           <p>
-            Perícias da raça ({escRaca.pericias}):
+            {escRaca.bonus ? `Deformidade: +${escRaca.bonus} em` : 'Perícias da raça'} ({escRaca.pericias}):
             {#each Array(escRaca.pericias) as _, i}
               <select value={ficha.racaPericias[i] ?? ''} onchange={(e) => setIdx(ficha.racaPericias, i, e.currentTarget.value)}>
                 <option value="">(escolher)</option>
@@ -647,37 +735,49 @@
           <label>
             Origem
             <select bind:value={ficha.origemId} onchange={trocarOrigem}>
-              {#each Object.values(catalogo.origens) as x}<option value={x.id}>{x.nome}</option>{/each}
+              {#each naLista(catalogo.origens) as x}<option value={x.id}>{x.nome}{sufixoLivro(x)}</option>{/each}
             </select>
           </label>
         </p>
-        {#if origem}
-          <p>Benefícios {@render conta('origem', ficha.origemBeneficios.length, BENEFICIOS_ORIGEM)}:</p>
+        {#if semOrigem(ficha, catalogo)}
+          <p class="mut">{raca?.nome} não tem origem: os benefícios dela não entram na ficha.</p>
+        {:else if origem}
+          {#if origem.beneficio_fixo}<p>Benefício (a origem dá tudo):</p>{:else}<p>Benefícios {@render conta('origem', ficha.origemBeneficios.length, maxBeneficios)}:</p>{/if}
           <ul class="sem-marcador" data-limite="origem">
             {#each beneficios as b}
               <li>
                 <label>
-                  <input type="checkbox" checked={ficha.origemBeneficios.includes(b.chave)} disabled={travado(ficha.origemBeneficios.includes(b.chave), ficha.origemBeneficios.length, BENEFICIOS_ORIGEM)} onchange={() => alternar(ficha.origemBeneficios, b.chave)} />
+                  {#if !origem.beneficio_fixo}<input type="checkbox" checked={ficha.origemBeneficios.includes(b.chave)} disabled={travado(ficha.origemBeneficios.includes(b.chave), ficha.origemBeneficios.length, maxBeneficios)} onchange={() => alternar(ficha.origemBeneficios, b.chave)} />{/if}
                   {#if b.tipo === 'pericia'}perícia {nomePericia(b.id ?? '')}{b.especializacao ? ` (${b.especializacao})` : ''}
-                  {:else if b.tipo === 'poder'}poder {catalogo.poderes[b.id ?? '']?.nome ?? origem.poder_unico?.nome ?? b.id}
+                  {:else if b.tipo === 'poder'}poder {poderDeOrigem(b.id ?? '', origem, catalogo)?.nome ?? b.id}
                   {:else if b.tipo === 'escolhaPericia'}uma perícia à escolha
-                  {:else}um poder à escolha ({b.categoria}){/if}
+                  {:else}um poder à escolha ({b.categoria}){/if}{#if b.chave.endsWith('#2')} (segunda vez: ocupa os dois benefícios){/if}
                 </label>
-                {#if b.tipo === 'escolhaPericia' && ficha.origemBeneficios.includes('ep')}
-                  <select bind:value={ficha.origemEscolhas.ep}>
-                    <option value="">(escolher)</option>
-                    {#each catalogo.pericias as p}<option value={p.id}>{p.nome}</option>{/each}
-                  </select>
-                {/if}
-                {#if b.tipo === 'escolhaPoder' && ficha.origemBeneficios.includes(b.chave)}
+                {#if b.tipo === 'escolhaPericia' && (origem.beneficio_fixo || ficha.origemBeneficios.includes(b.chave))}
                   <select bind:value={ficha.origemEscolhas[b.chave]}>
                     <option value="">(escolher)</option>
-                    {#each poderesGeraisLista.filter((p) => p.categoria === b.categoria) as p}<option value={p.id}>{p.nome}</option>{/each}
+                    {#each catalogo.pericias.filter((p) => !b.opcoes || b.opcoes.includes(p.id)) as p}<option value={p.id}>{p.nome}</option>{/each}
+                  </select>
+                {/if}
+                {#if b.tipo === 'escolhaPoder' && (origem.beneficio_fixo || ficha.origemBeneficios.includes(b.chave))}
+                  <select bind:value={ficha.origemEscolhas[b.chave]}>
+                    <option value="">(escolher)</option>
+                    {#each poderesGeraisLista.filter((p) => naCategoria(p, b.categoria)) as p}<option value={p.id}>{p.nome}{sufixoLivro(p)}</option>{/each}
                   </select>
                 {/if}
               </li>
             {/each}
           </ul>
+          {#each periciasRepetidas(ficha, origem, catalogo) as t (t.chave)}
+            {#if t.opcoes.length}
+              <p><label>Você já é treinado em {nomePericia(t.pericia)}. No lugar, uma perícia da classe:
+                <select aria-label="Perícia no lugar de {nomePericia(t.pericia)}" value={ficha.origemEscolhas[t.chave] ?? ''} onchange={(e) => (ficha.origemEscolhas[t.chave] = e.currentTarget.value)}>
+                  <option value="">(escolher)</option>
+                  {#each t.opcoes as id (id)}<option value={id}>{nomePericia(id)}</option>{/each}
+                </select>
+              </label></p>
+            {/if}
+          {/each}
           {#if origem.poder_unico}<p>Poder exclusivo da origem: <b>{origem.poder_unico.nome}</b> — {origem.poder_unico.descricao}</p>{/if}
           {#if origem.itens?.length}
             <p>Itens da origem: {origem.itens.map((i) => i.texto).join('; ')} <button type="button" onclick={itensDaOrigem}>adicionar ao inventário</button></p>
@@ -690,7 +790,7 @@
           <label>
             Classe
             <select bind:value={ficha.classeId} onchange={trocarClasse}>
-              {#each Object.values(catalogo.classes) as x}<option value={x.id}>{x.nome}</option>{/each}
+              {#each naLista(catalogo.classes) as x}<option value={x.id} disabled={!podeTrocarClasse(ficha, x.id, catalogo)}>{x.nome}{sufixoLivro(x)}</option>{/each}
             </select>
           </label>
           {#if classe}<small class="mut">PV: {classe.pv.inicial} (+Con) no 1º nível, +{classe.pv.por_nivel} (+Con) por nível; PM: {classe.pm_por_nivel} por nível. Atributo-chave: {classe.atributo_chave}.</small>{/if}
@@ -713,7 +813,7 @@
               <label><input type="checkbox" checked={ficha.classePericias.includes(id)} disabled={travado(ficha.classePericias.includes(id), ficha.classePericias.length, classe.pericias.escolha.quantidade)} onchange={() => alternar(ficha.classePericias, id)} /> {nomePericia(id)}</label>
             {/each}
           </div>
-          {#if ficha.classeId === 'arcanista'}
+          {#if temCaminhoArcanista(classe)}
             <p>
               Caminho do arcanista:
               {#each ['mago', 'bruxo', 'feiticeiro'] as c}
@@ -727,15 +827,38 @@
         <p>
           <label>Especialização de Ofício <input type="text" bind:value={ficha.oficioEspecializacao} /></label>
         </p>
-        <Cartao titulo="Perícias treinadas extras" resumo="{ficha.periciasExtras.length}/{limitePericiasExtras(ficha, d)} marcadas (Inteligência positiva, poderes...)">
-          <p>Perícias extras {@render conta('extras', ficha.periciasExtras.length, limitePericiasExtras(ficha, d))}</p>
+        <Cartao titulo="Perícias treinadas extras" resumo="{ficha.periciasExtras.length}/{limitePericiasExtras(ficha, d, catalogo)} marcadas (Inteligência positiva, poderes...)">
+          <p>Perícias extras {@render conta('extras', ficha.periciasExtras.length, limitePericiasExtras(ficha, d, catalogo))}</p>
           <div class="checks" data-limite="extras">
             {#each catalogo.pericias as p}
-              <label><input type="checkbox" checked={ficha.periciasExtras.includes(p.id)} disabled={travado(ficha.periciasExtras.includes(p.id), ficha.periciasExtras.length, limitePericiasExtras(ficha, d))} onchange={() => alternar(ficha.periciasExtras, p.id)} /> {p.nome}</label>
+              <label><input type="checkbox" checked={ficha.periciasExtras.includes(p.id)} disabled={travado(ficha.periciasExtras.includes(p.id), ficha.periciasExtras.length, limitePericiasExtras(ficha, d, catalogo))} onchange={() => alternar(ficha.periciasExtras, p.id)} /> {p.nome}</label>
             {/each}
           </div>
         </Cartao>
       </Cartao>
+
+      {#if haDistincoes}
+        <Cartao titulo="Distinções">
+          {#each naLista(catalogo.distincoes ?? {}) as x (x.id)}
+            {@const marcado = ficha.distincoes?.includes(x.id) ?? false}
+            {@const falta = d.faltaPrereq('admissao:' + x.id)}
+            <details>
+              <summary>{x.nome}<Sigla de={x} /></summary>
+              <p>{x.admissao || x.descricao}</p>
+              {#if !x.faltando}<p><b>{x.marca.nome}</b> — {x.marca.descricao}</p>{/if}
+              {#if !x.faltando && falta.length}<p class="alerta">Pré-requisitos: {falta.join('; ')}</p>{/if}
+              <label><input type="checkbox" checked={marcado} disabled={!marcado && (!!x.faltando || (ficha.livroARisca !== false && falta.length > 0))}
+                onchange={() => { ficha.distincoes = marcado ? (ficha.distincoes ?? []).filter((id) => id !== x.id) : [...(ficha.distincoes ?? []), x.id]; }} /> Admissão confirmada</label>
+            </details>
+          {/each}
+        </Cartao>
+      {/if}
+      {#if haComplicacoes}
+        <Cartao titulo="Complicações">
+          <Complicacoes cat={catalogo} escolha={ficha.complicacao} classe={ficha.classeId} {d} livro={ficha.livroARisca !== false}
+            mudar={(valor) => { ficha.complicacao = valor; }} />
+        </Cartao>
+      {/if}
 
       <Cartao titulo="Poderes de classe" resumo="{d.slotsPoderClasse} no nível {d.nivel}" aberto>
         {#if d.slotsPoderClasse === 0}<p>Nenhum poder de classe neste nível.</p>{/if}
@@ -754,15 +877,15 @@
                 <select value={slot?.id ?? ''} aria-label="Poder geral no lugar do de classe" onchange={(e) => setSlotClasse(n.classe, i, e.currentTarget.value)}>
                   <option value="">(escolher)</option>
                   {#each categoriasGerais as cg}
-                    <optgroup label={cap(cg)}>
-                      {#each poderesGeraisLista.filter((p) => p.categoria === cg) as p}<option value={p.id}>{p.nome}</option>{/each}
+                    <optgroup label={NOME_CATEGORIA[cg] ?? cap(cg)}>
+                      {#each poderesGeraisLista.filter((p) => p.categoria === cg) as p}<option value={p.id} disabled={p.categoria === 'distincao' && p.id !== slot?.id && ficha.livroARisca !== false && d.faltaPrereq(p.id).length > 0}>{p.nome}{sufixoLivro(p)}</option>{/each}
                     </optgroup>
                   {/each}
                 </select>
               {:else}
                 <select value={slot?.id ?? ''} aria-label="Poder de classe" onchange={(e) => setSlotClasse(n.classe, i, e.currentTarget.value)}>
                   <option value="">(escolher)</option>
-                  {#each catalogo.classes[n.classe]?.poderes ?? [] as p}<option value={p.id}>{p.nome}</option>{/each}
+                  {#each (catalogo.classes[n.classe]?.poderes ?? []).filter((p) => !p.faltando || p.id === slot?.id) as p}<option value={p.id}>{p.nome}{sufixoLivro(p)}</option>{/each}
                 </select>
               {/if}
               {#if slot?.id === 'aumento-de-atributo'}
@@ -791,32 +914,38 @@
         <p>
           <label>
             Armadura
-            <select value={ficha.armadura?.id ?? ''} onchange={(e) => (ficha.armadura = e.currentTarget.value ? { id: e.currentTarget.value, mods: [] } : null)}>
+            <select data-testid="escolha-armadura" value={valorDoEquip(ficha.armadura)} onchange={(e) => (ficha.armadura = e.currentTarget.value ? escolhido(e.currentTarget.value) : null)}>
               <option value="">(nenhuma)</option>
-              {#each armaduras as a}<option value={a.id}>{a.nome} ({a.tipo}, Def +{a.defesa}, pen. {a.penalidade}, {a.espacos} esp.)</option>{/each}
+              {#each armaduras as a}<option value={a.id}>{a.nome}{sufixoLivro(a)} ({a.tipo}, Def +{a.defesa}, pen. {a.penalidade}, {a.espacos} esp.)</option>{/each}
+              {#if magicos}<optgroup label="Mágicas">{#each especificos(catalogo, 'armadura') as m}<option value="magico:{m.id}">{m.nome}</option>{/each}</optgroup>{/if}
             </select>
           </label>
           <label>
             Escudo
-            <select value={ficha.escudo?.id ?? ''} onchange={(e) => (ficha.escudo = e.currentTarget.value ? { id: e.currentTarget.value, mods: [] } : null)}>
+            <select data-testid="escolha-escudo" value={valorDoEquip(ficha.escudo)} onchange={(e) => (ficha.escudo = e.currentTarget.value ? escolhido(e.currentTarget.value) : null)}>
               <option value="">(nenhum)</option>
-              {#each escudos as a}<option value={a.id}>{a.nome} (Def +{a.defesa}, pen. {a.penalidade})</option>{/each}
+              {#each escudos as a}<option value={a.id}>{a.nome}{sufixoLivro(a)} (Def +{a.defesa}, pen. {a.penalidade})</option>{/each}
+              {#if magicos}<optgroup label="Mágicos">{#each especificos(catalogo, 'escudo') as m}<option value="magico:{m.id}">{m.nome}</option>{/each}</optgroup>{/if}
             </select>
           </label>
         </p>
         {#if ficha.armadura}
+          {@const especifico = magicos ? especificoDe(catalogo, ficha.armadura.id, ficha.armadura.mods) : undefined}
+          {#if especifico}<p class="mut" data-testid="especifico-armadura"><b>{especifico.nome}</b>: {especifico.descricao}{livro ? ' Item específico não recebe encantos.' : ''}</p>{/if}
           <p>Melhorias {@render conta('melhorias-armadura', nMelhorias(ficha.armadura), MELHORIAS_POR_ITEM)} e encantos {@render conta('encantos-armadura', nEncantos(ficha.armadura), ENCANTOS_POR_ITEM)} da armadura:</p>
           <div class="checks" data-limite="melhorias-armadura">
-            {#each [...melhoriasArmadura, ...encantosArmadura] as m}
-              <label title={m.descricao}><input type="checkbox" checked={ficha.armadura.mods.includes(m.id)} disabled={modTravado(ficha.armadura, m.id)} onchange={() => alternarEquip(ficha.armadura!, m.id)} /> {m.nome}</label>
+            {#each [...melhoriasDe('armadura', ficha.armadura.mods), ...encantosDe('armadura', ficha.armadura.mods).filter((i) => !(especifico && livro) || i.categoria === 'maldicao')] as m}
+              <label title={recusaDoEncanto(ficha.armadura, m.id, tipoArmadura, ficha.armadura.id) || m.descricao}><input type="checkbox" checked={ficha.armadura.mods.includes(m.id)} disabled={modTravado(ficha.armadura, m.id, tipoArmadura, ficha.armadura.id)} onchange={() => alternarEquip(ficha.armadura!, m.id)} /> {m.nome}{ehMaldicao(m.id)}{@render nota(notaMod(ficha.armadura, m.id, tipoArmadura, ficha.armadura.id).nota)}</label>
             {/each}
           </div>
         {/if}
         {#if ficha.escudo}
-          <p>Melhorias do escudo {@render conta('melhorias-escudo', nMelhorias(ficha.escudo), MELHORIAS_POR_ITEM)}:</p>
+          {@const especifico = magicos ? especificoDe(catalogo, ficha.escudo.id, ficha.escudo.mods) : undefined}
+          {#if especifico}<p class="mut" data-testid="especifico-escudo"><b>{especifico.nome}</b>: {especifico.descricao}{livro ? ' Item específico não recebe encantos.' : ''}</p>{/if}
+          <p>Melhorias {@render conta('melhorias-escudo', nMelhorias(ficha.escudo), MELHORIAS_POR_ITEM)}{#if magicos}&nbsp;e encantos {@render conta('encantos-escudo', nEncantos(ficha.escudo), ENCANTOS_POR_ITEM)}{/if} do escudo:</p>
           <div class="checks" data-limite="melhorias-escudo">
-            {#each melhoriasArmadura as m}
-              <label title={m.descricao}><input type="checkbox" checked={ficha.escudo.mods.includes(m.id)} disabled={modTravado(ficha.escudo, m.id)} onchange={() => alternarEquip(ficha.escudo!, m.id)} /> {m.nome}</label>
+            {#each [...melhoriasDe('escudo', ficha.escudo.mods), ...encantosDe('escudo', ficha.escudo.mods).filter((i) => !(especifico && livro) || i.categoria === 'maldicao')] as m}
+              <label title={recusaDoEncanto(ficha.escudo, m.id, 'escudo', ficha.escudo.id) || m.descricao}><input type="checkbox" checked={ficha.escudo.mods.includes(m.id)} disabled={modTravado(ficha.escudo, m.id, 'escudo', ficha.escudo.id)} onchange={() => alternarEquip(ficha.escudo!, m.id)} /> {m.nome}{ehMaldicao(m.id)}{@render nota(notaMod(ficha.escudo, m.id, 'escudo', ficha.escudo.id).nota)}</label>
             {/each}
           </div>
         {/if}
@@ -825,20 +954,23 @@
         </p>
         <p>
           <label>Adicionar arma
-            <select onchange={addArma}>
+            <select data-testid="adicionar-arma" onchange={addArma}>
               <option value="">(escolher)</option>
-              {#each Object.values(catalogo.armas) as a}<option value={a.id}>{a.nome} ({a.proficiencia}, {a.dano})</option>{/each}
+              {#each naLista(catalogo.armas) as a}<option value={a.id}>{a.nome}{sufixoLivro(a)} ({a.proficiencia}, {a.dano})</option>{/each}
+              {#if magicos}<optgroup label="Mágicas">{#each especificos(catalogo, 'arma') as m}<option value="magico:{m.id}">{m.nome}</option>{/each}</optgroup>{/if}
             </select>
           </label>
         </p>
         {#each ficha.armas as arma, i}
+          {@const especifico = magicos ? especificoDe(catalogo, arma.id, arma.mods) : undefined}
           <div class="arma-ed">
-            <b>{catalogo.armas[arma.id]?.nome}</b>
+            <b>{nomeDoEquip(arma, catalogo.armas[arma.id]?.nome ?? arma.id)}</b>
             <button type="button" onclick={() => ficha.armas.splice(i, 1)}>remover</button>
+            {#if especifico}<p class="mut">{catalogo.armas[arma.id]?.nome}. {especifico.descricao}{livro ? ' Item específico não recebe encantos.' : ''}</p>{/if}
             <p>Melhorias {@render conta(`melhorias-arma-${i}`, nMelhorias(arma), MELHORIAS_POR_ITEM)} e encantos {@render conta(`encantos-arma-${i}`, nEncantos(arma), ENCANTOS_POR_ITEM)}:</p>
             <div class="checks" data-limite="melhorias-arma-{i}">
-              {#each [...melhoriasArma, ...encantosArma] as m}
-                <label title={m.descricao}><input type="checkbox" checked={arma.mods.includes(m.id)} disabled={modTravado(arma, m.id)} onchange={() => alternarEquip(arma, m.id)} /> {m.nome}</label>
+              {#each [...melhoriasDe('arma', arma.mods), ...encantosDe('arma', arma.mods).filter((i) => !(especifico && livro) || i.categoria === 'maldicao')] as m}
+                <label title={recusaDoEncanto(arma, m.id, 'arma', arma.id) || m.descricao}><input type="checkbox" checked={arma.mods.includes(m.id)} disabled={modTravado(arma, m.id, 'arma', arma.id)} onchange={() => alternarEquip(arma, m.id)} /> {m.nome}{ehMaldicao(m.id)}{@render nota(notaMod(arma, m.id, 'arma', arma.id).nota)}</label>
               {/each}
             </div>
           </div>
@@ -851,15 +983,15 @@
 
       <Cartao titulo="Poderes gerais" resumo="{ficha.poderesGerais.length} marcados">
         <p>Poderes gerais avulsos {@render conta('gerais', ficha.poderesGerais.length, limitePoderesGerais(ficha, d))} <span class="mut">(só no lugar de um poder de classe ainda não escolhido; os da raça e da origem ficam nos campos deles)</span></p>
-        <p><label>Buscar <input type="text" bind:value={buscaPoder} /></label></p>
+        <p><label>Buscar <input type="text" bind:value={buscaPoder} /></label> <FiltroLivro bind:valor={filtroLivroPoder} rotulo="Filtrar poderes por livro" /></p>
         {#each categoriasGerais as cat}
-          <Cartao titulo={cap(cat)} resumo={String(poderesGeraisLista.filter((p) => p.categoria === cat).length)}>
+          <Cartao titulo={NOME_CATEGORIA[cat] ?? cap(cat)} resumo={String(poderesGeraisLista.filter((p) => p.categoria === cat).length)}>
             <ul class="sem-marcador">
-              {#each poderesGeraisLista.filter((p) => p.categoria === cat && casa(p.nome, buscaPoder)) as p}
+              {#each poderesGeraisLista.filter((p) => p.categoria === cat && casa(p.nome, buscaPoder) && passaNoFiltro(p, filtroLivroPoder)) as p}
                 <li>
                   <label>
-                    <input type="checkbox" checked={ficha.poderesGerais.includes(p.id)} disabled={travado(ficha.poderesGerais.includes(p.id), ficha.poderesGerais.length, limitePoderesGerais(ficha, d))} onchange={() => alternar(ficha.poderesGerais, p.id)} />
-                    <b>{p.nome}</b>
+                    <input type="checkbox" checked={ficha.poderesGerais.includes(p.id)} disabled={travado(ficha.poderesGerais.includes(p.id), ficha.poderesGerais.length, limitePoderesGerais(ficha, d)) || (p.categoria === 'distincao' && !ficha.poderesGerais.includes(p.id) && ficha.livroARisca !== false && d.faltaPrereq(p.id).length > 0)} onchange={() => alternar(ficha.poderesGerais, p.id)} />
+                    <b>{p.nome}</b> <Sigla de={p} />
                   </label>
                   {#if prereqDe(p.id) && ficha.poderesGerais.includes(p.id)}<b class="alerta">(pré-requisito não cumprido: {prereqDe(p.id).join('; ')})</b>{/if}
                   <span class="mut">— {p.descricao}</span>
@@ -881,7 +1013,7 @@
             </p>
             <p class="mut">{catalogo.classes[cj.classe]?.magias?.magias_conhecidas}</p>
           {/each}
-          <p>Magias marcadas {@render conta('magias', ficha.magiasIds.length, limiteMagias(ficha, d))}</p>
+          <p>Magias marcadas {@render conta('magias', ficha.magiasIds.length, limiteMagias(ficha, d, catalogo))}</p>
           {#if comEscolas}
             <p>Escolas {@render conta('escolas', ficha.escolasMagia.length, ESCOLAS_MAGIA)}:</p>
             <div class="checks" data-limite="escolas">
@@ -898,13 +1030,14 @@
                 {#each [1, 2, 3, 4, 5] as c}<option value={c}>{c}º</option>{/each}
               </select>
             </label>
+            <FiltroLivro bind:valor={filtroLivroMagia} rotulo="Filtrar magias por livro" />
             <small class="mut">({magiasDisponiveis.length} magias{Object.keys(catalogo.magias).length ? '' : ' - carregando...'})</small>
           </p>
           <div class="checks col1" data-limite="magias">
             {#each magiasDisponiveis as m}
               <label title={m.descricao}>
-                <input type="checkbox" checked={ficha.magiasIds.includes(m.id)} disabled={travado(ficha.magiasIds.includes(m.id), ficha.magiasIds.length, limiteMagias(ficha, d))} onchange={() => alternar(ficha.magiasIds, m.id)} />
-                {m.circulo}º {m.nome} <span class="mut">({m.escola}, {m.pm} PM)</span>
+                <input type="checkbox" checked={ficha.magiasIds.includes(m.id)} disabled={travado(ficha.magiasIds.includes(m.id), ficha.magiasIds.length, limiteMagias(ficha, d, catalogo))} onchange={() => alternar(ficha.magiasIds, m.id)} />
+                {m.circulo}º {m.nome} <Sigla de={m} /> <span class="mut">({m.escola}, {m.pm} PM)</span>
                 {#if escolasPermitidas && !ficha.escolasMagia.includes(cap(m.escola))}<b class="alerta">[fora das escolas escolhidas]</b>{/if}
               </label>
             {/each}
@@ -935,6 +1068,7 @@
       lancaveis={new Set(d.magias.filter((m) => podeLancar(magiaDoCatalogo(catalogo, m.id))).map((m) => m.id))}
       onlancar={onrolar ? (id) => emitir({ titulo: catalogo.magias[id]?.nome as string, linhas: [], magia: id }) : undefined}
       onvincular={() => {}}
+      comVisibilidade={!!onrolar}
       onpericia={(p) => emitir(rolarTeste(p.nome, p.calculo.total))}
       onataque={(a) => emitir(rolarAtaqueFicha(a))}
       onatributo={(nome, total) => emitir(rolarTeste(nome, total))}

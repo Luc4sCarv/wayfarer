@@ -1,7 +1,7 @@
 // As condições do TOKEN nos números de uma ameaça (TS puro). O bloco da ameaça guarda os números de base; cada token
 // dela tem as próprias condições, então a conta é feita na hora, por token, e nada é gravado no bloco.
 import { quadradosDe } from '../fichaUi';
-import type { AtaqueAmeaca, DadosAmeaca } from './ameaca';
+import { textoDoAtaque, type AtaqueAmeaca, type DadosAmeaca } from './ameaca';
 import { contaCondicoes, notaCondicao, rotuloCondicao, type Penalidade } from './condicoesConta';
 import { comSinal, semAcento } from './formato';
 import type { AtributoId, Catalogo } from './tipos';
@@ -19,6 +19,8 @@ export interface AmeacaNaConta {
   ataque: <T extends AtaqueAmeaca>(a: T, aDistancia: boolean) => { ataque: T; nota?: string };
   /** teste pelo nome que o bloco usa ("Iniciativa", "Fort", "Atletismo") */
   teste: (nome: string, bonus: string) => { bonus: string; nota?: string };
+  /** teste de atributo: 1d20 + o valor do atributo, com a condição que vale para ele */
+  testeAtributo: (atributo: AtributoId, valor: number) => { bonus: string; nota?: string };
   /** uma linha por número que mudou, para a dica na tela */
   linhas: string[];
 }
@@ -50,11 +52,12 @@ export function ameacaComCondicoes(d: DadosAmeaca, ids: readonly string[], cat: 
     const r = somar(bonus, p ? c.pericia(p.id, p.atributo) : c.pericia('', 'car'));
     return k === 'reflexos' && c.falhaReflexos ? { ...r, nota: [r.nota, `${c.falhaReflexos}: falha automática`].filter(Boolean).join('; ') } : r;
   };
+  const testeAtributo: AmeacaNaConta['testeAtributo'] = (atributo, valor) => somar(comSinal(valor), c.testeAtributo(atributo));
   const ataque: AmeacaNaConta['ataque'] = (a, aDistancia) => {
     const [pericia, atributo] = PERICIA_ATAQUE(aDistancia);
     const r = somar(a.bonus, c.ataque(pericia, atributo, !aDistancia));
     if (!r.nota) return { ataque: a };
-    return { ataque: { ...a, bonus: r.bonus, texto: `${a.nome} ${r.bonus} (${[a.dano, a.critico].filter(Boolean).join(', ')})` }, nota: r.nota };
+    return { ataque: { ...a, bonus: r.bonus, texto: textoDoAtaque({ ...a, bonus: r.bonus }) }, nota: r.nota };
   };
 
   const notaDefesa = c.defesa ? notaCondicao(c.defesa) : undefined;
@@ -101,6 +104,7 @@ export function ameacaComCondicoes(d: DadosAmeaca, ids: readonly string[], cat: 
     caido,
     ataque,
     teste,
+    testeAtributo,
     linhas,
   };
 }

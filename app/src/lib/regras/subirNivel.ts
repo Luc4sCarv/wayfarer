@@ -1,9 +1,11 @@
+import { classeBaseId, classesEmOrdem, escolheEscolas, magiaDaClasse, proibidaDevocao, recebeConcedidosDobro, temCaminhoArcanista } from './classes';
 // Subir de nível com assistente: regras puras (sem UI).
 // Livro Básico (Referencia_Tormenta20.md): "Subindo de Nível" e multiclasse ~17722-17800 (PV: ~17760; multiclasse: ~17775-17800);
 // poderes de classe e troca por poder geral ~17519-17535 e ~32503-32506; perícias por Inteligência ~30713-30720;
 // devoção na multiclasse ~28149-28153 / ~28247-28251.
-import { atributoMagiaDe, bonusTreino, calcular, CONCEDIDOS_DOBRO, DEUSES_CLASSE, circuloMaximo, magiasConhecidas } from './calculos';
+import { atributoMagiaDe, bonusTreino, calcular, DEUSES_CLASSE, circuloMaximo, magiasConhecidas } from './calculos';
 import { capitalizar, devotoObrigatorio, motivoDeusProibido } from './criacao';
+import { limiteDivino } from './regrasDosLivros';
 import { PERICIAS_DE_PODER, MAGIAS_DE_PODER } from './limites';
 import { indicesDaClasse, niveisDePoder, niveisEfetivos, nivelTotal, patamar, definirSlotClasse, slotsDePoder } from './niveis';
 import { ATRIBUTOS, NOME_ATRIBUTO, type AtributoId, type Catalogo, type Classe, type Derivados, type Deus, type Ficha, type Magia, type NivelClasse, type Poder, type RegistroNivel } from './tipos';
@@ -75,9 +77,11 @@ export function trocarClasseDoNivel(f: Ficha, r: RascunhoNivel, classe: string) 
 
 /** Divindades que todas as classes aceitam (a classe com menos opções determina; ~28149). */
 export function deusesCompativeis(racaId: string, classes: string[], cat: Catalogo): Deus[] {
-  const listas = classes.filter((c) => DEUSES_CLASSE[c]);
-  if (listas.length) return Object.values(cat.deuses).filter((d) => listas.every((c) => DEUSES_CLASSE[c].includes(d.id)));
-  return Object.values(cat.deuses).filter((d) => classes.some((c) => motivoDeusProibido(d, { racaId, classeId: c }, cat) === null));
+  const listas = classes.filter((c) => DEUSES_CLASSE[classeBaseId(c, cat)]);
+  // o que falta por livro desligado não se oferece (vale para todas as listas deste arquivo)
+  const deuses = Object.values(cat.deuses).filter((d) => !d.faltando && !classes.some((id) => proibidaDevocao(cat.classes[id], d.id)));
+  if (listas.length) return deuses.filter((d) => listas.every((c) => d.status_divino ? motivoDeusProibido(d, { racaId, classeId: c }, cat) === null : DEUSES_CLASSE[classeBaseId(c, cat)].includes(d.id)));
+  return deuses.filter((d) => classes.some((c) => motivoDeusProibido(d, { racaId, classeId: c }, cat) === null));
 }
 
 export interface ClasseDisponivel {
@@ -87,18 +91,24 @@ export interface ClasseDisponivel {
   nivel: number;
   /** motivo de não poder (multiclasse sem divindade compatível) */
   bloqueio: string | null;
+  mesmaClasse: boolean;
 }
 
 export function classesDisponiveis(f: Ficha, cat: Catalogo): ClasseDisponivel[] {
   const niveis = niveisEfetivos(f, nivelTotal(f, cat.xpPorNivel));
   const tem = niveis.map((n) => n.classe);
-  return Object.values(cat.classes).map((c) => {
+  return classesEmOrdem(Object.values(cat.classes).filter((c) => !c.faltando)).map((c) => {
     const n = niveis.find((x) => x.classe === c.id)?.nivel ?? 0;
     let bloqueio: string | null = null;
-    if (n === 0 && !deusesCompativeis(f.racaId, [...tem, c.id], cat).length) {
+    const mesmaClasse = n === 0 && tem.some((id) => classeBaseId(id, cat) === classeBaseId(c));
+    const juntas = [...tem, c.id];
+    const semDeus = !f.divindadeId && juntas.some((id) => proibidaDevocao(cat.classes[id])) && !juntas.some((id) => devotoObrigatorio(id, cat));
+    if (mesmaClasse) {
+      bloqueio = 'Classe indisponível: a classe base e a variante são a mesma classe para multiclasse.';
+    } else if (n === 0 && !semDeus && !deusesCompativeis(f.racaId, juntas, cat).length) {
       bloqueio = `Nenhuma divindade serve a todas as suas classes e ${c.nome} (a multiclasse não pode ser feita).`;
     }
-    return { id: c.id, nome: c.nome, nivel: n, bloqueio };
+    return { id: c.id, nome: c.nome, nivel: n, bloqueio, mesmaClasse };
   });
 }
 
@@ -172,7 +182,7 @@ function montarBase(f: Ficha, r: RascunhoNivel, cat: Catalogo): { g: Ficha; nive
   else niveis.push({ classe: r.classe, nivel: 1 });
   g.niveisClasse = niveis;
   g.nivelManual = null;
-  if (r.classe === 'arcanista' && !alvo) g.caminhoArcanista = r.caminho;
+  if (temCaminhoArcanista(cat.classes[r.classe]) && !alvo) g.caminhoArcanista = r.caminho;
   g.divindadeId = r.divindadeId;
   g.poderesConcedidos = [...r.concedidos];
   return { g, nivelAntes, niveisDepois: niveis };
@@ -199,24 +209,26 @@ export function analisarNivel(f: Ficha, r: RascunhoNivel, cat: Catalogo): Analis
   const ncDepois = ncAntes + 1;
   const nivelDepois = nivelAntes + 1;
   const novaClasse = ehNovaClasse(ncAntes);
-  const ok = !!classe && nivelAntes < 20 && (!novaClasse || !classesDisponiveis(f, cat).find((c) => c.id === r.classe)?.bloqueio);
+  const ok = !!classe && !classe.faltando && nivelAntes < 20 && (!novaClasse || !classesDisponiveis(f, cat).find((c) => c.id === r.classe)?.bloqueio);
 
   const dBase = calcular(base, cat);
   const ganhaPoder = !!classe && niveisDePoder(classe.progressao, ncDepois).length > niveisDePoder(classe.progressao, ncAntes).length;
-  const caminhoDepois = r.classe === 'arcanista' && novaClasse ? r.caminho : f.caminhoArcanista;
+  const caminhoDepois = temCaminhoArcanista(classe) && novaClasse ? r.caminho : f.caminhoArcanista;
   const poderId = ganhaPoder ? (r.poder?.id ?? '') : '';
   // poderes que ensinam magias à escolha (Conhecimento Mágico e afins, p. 38) ou treinam perícias
   const magiasDoPoder = ['conhecimento-magico', 'aumentar-repertorio', 'segredos-da-natureza'].includes(poderId) ? MAGIAS_DE_PODER[poderId] : 0;
   const magiasNovas = classe?.magias ? Math.max(0, conhecidasDe(classe, ncDepois, caminhoDepois) - conhecidasDe(classe, ncAntes, f.caminhoArcanista)) + magiasDoPoder : 0;
   const periciasDoPoder = ['treinamento-em-pericia', 'educacao-privilegiada'].includes(poderId) ? PERICIAS_DE_PODER[poderId] : 0;
-  const nobre = cat.classes.nobre;
+  const nobre = poderId === 'educacao-privilegiada' && classeBaseId(classe) === 'nobre' ? classe : cat.classes.nobre;
   const periciasPermitidas = poderId === 'educacao-privilegiada' && nobre
     ? [...nobre.pericias.fixas.filter((x): x is string => typeof x === 'string'), ...nobre.pericias.escolha.opcoes]
     : null;
-  const circuloMax = classe ? circuloMaximo(classe, ncDepois) : 0;
-  const comEscolas = !!classe && ['bardo', 'druida'].includes(classe.id);
+  // devoto de deus menor: as magias divinas param no círculo igual ao status divino dele
+  const deusDoNivel = cat.deuses[r.divindadeId || f.divindadeId];
+  const circuloMax = classe ? Math.min(circuloMaximo(classe, ncDepois), limiteDivino(deusDoNivel, classe.magias?.tradicao ?? '') ?? Infinity) : 0;
+  const comEscolas = escolheEscolas(classe);
   const precisaEscolas = comEscolas && f.escolasMagia.length !== 3;
-  const precisaCaminho = r.classe === 'arcanista' && novaClasse;
+  const precisaCaminho = temCaminhoArcanista(classe) && novaClasse;
 
   // ----- ficha final (com as escolhas) -----
   const g = structuredClone(base);
@@ -238,17 +250,19 @@ export function analisarNivel(f: Ficha, r: RascunhoNivel, cat: Catalogo): Analis
   const classesDepois = niveisDepois.map((n) => n.classe);
   const compativeis = deusesCompativeis(f.racaId, classesDepois, cat);
   const doDeus = cat.deuses[f.divindadeId];
-  const qtd = classesDepois.some((c) => CONCEDIDOS_DOBRO.includes(c)) ? 2 : 1;
-  const deusAtualOk = !doDeus || compativeis.some((d) => d.id === doDeus.id);
-  const precisaObrig = !f.divindadeId && classesDepois.some(devotoObrigatorio);
-  const faltaConcedido = !!doDeus && f.poderesConcedidos.filter((id) => doDeus.poderes_concedidos.includes(id)).length !== qtd;
+  const podeDois = classesDepois.some((c) => recebeConcedidosDobro(cat.classes[c]));
+  const qtd = cat.deuses[r.divindadeId]?.status_divino || !podeDois ? 1 : 2;
+  const qtdAtual = doDeus?.status_divino || !podeDois ? 1 : 2;
+  const deusAtualOk = !doDeus || !!doDeus.faltando || compativeis.some((d) => d.id === doDeus.id);
+  const precisaObrig = !f.divindadeId && classesDepois.some((c) => devotoObrigatorio(c, cat));
+  const faltaConcedido = !!doDeus?.poderes_concedidos.length && f.poderesConcedidos.filter((id) => doDeus.poderes_concedidos.includes(id)).length !== qtdAtual;
   const precisaDeus = precisaObrig || !deusAtualOk || faltaConcedido;
   const motivoDeus = precisaObrig
     ? `${classe?.nome ?? 'A classe'} é sempre devota: escolha uma divindade.`
     : !deusAtualOk
       ? `${doDeus?.nome} não serve a todas as suas classes: a classe com menos opções determina a divindade (pode trocar).`
       : faltaConcedido
-        ? `Devotos de ${doDeus?.nome} têm ${qtd} poder(es) concedido(s) com essas classes.`
+        ? `Devotos de ${doDeus?.nome} têm ${qtdAtual} poder(es) concedido(s) com essas classes.`
         : '';
 
   // ----- ganhos -----
@@ -259,7 +273,7 @@ export function analisarNivel(f: Ficha, r: RascunhoNivel, cat: Catalogo): Analis
   const textoPv = classe
     ? `${classe.pv.por_nivel} (classe) ${con < 0 ? '-' : '+'} ${Math.abs(con)} (Con), mínimo 1 = ${sinal(porNivel)}${novaClasse ? ' — 1º nível numa nova classe: vale o PV de um nível subsequente, não o inicial' : ''}`
     : '';
-  const textoPm = classe ? `${classe.pm_por_nivel} por nível${classe.magias && novaClasse && atributoMagiaDe(classe.id, caminhoDepois) ? ' + atributo-chave de magia (nova classe conjuradora)' : ''}` : '';
+  const textoPm = classe ? `${classe.pm_por_nivel} por nível${classe.magias && !classe.magias.simuladas && novaClasse && atributoMagiaDe(classe, caminhoDepois) ? ' + atributo-chave de magia (nova classe conjuradora)' : ''}` : '';
   const textoTabela = classe?.progressao.find((l) => l.nivel === ncDepois)?.texto.replace(/\s*\d+\s*```.*/s, '') ?? '';
   const habilidades = classe ? habilidadesDoNivel(classe, ncDepois) : [];
 
@@ -301,15 +315,25 @@ export interface OpcaoPoder {
 export function opcoesDePoder(an: AnaliseNivel, cat: Catalogo): OpcaoPoder[] {
   if (!an.classe) return [];
   const possuidos = new Set(an.dBase.habilidades.map((h) => h.id));
+  // "uma vez por patamar, um presente no lugar de um poder de classe": o grupo já usado neste patamar fica preso
+  const usados = new Set(slotsDePoder(an.base, cat, an.niveisDepois).flatMap((s) => {
+    const e = s.indice >= 0 ? an.base.poderesClasse[s.indice] : undefined;
+    const u = e && patamar(e.nivel ?? s.nivelPoder) === patamar(an.nivelDepois) ? cat.poderes[e.id]?.um_por_patamar : undefined;
+    return u ? [u] : [];
+  }));
+  const jaUsado = (id: string) => {
+    const u = cat.poderes[id]?.um_por_patamar;
+    return u && usados.has(u) ? [`já há um ${u} no lugar de poder neste patamar`] : [];
+  };
   const monta = (poder: OpcaoPoder['poder'], grupo: string): OpcaoPoder => ({
     poder,
     grupo,
-    falta: an.dBase.faltaPrereq(poder.id),
-    possui: poder.id !== 'aumento-de-atributo' && possuidos.has(poder.id),
+    falta: [...an.dBase.faltaPrereq(poder.id), ...jaUsado(poder.id)],
+    possui: poder.id !== 'aumento-de-atributo' && !('repetivel' in poder && poder.repetivel) && possuidos.has(poder.id),
   });
-  const deClasse = an.classe.poderes.map((p) => monta(p, 'classe'));
+  const deClasse = an.classe.poderes.filter((p) => !p.faltando).map((p) => monta(p, 'classe'));
   const gerais = Object.values(cat.poderes)
-    .filter((p) => p.categoria !== 'concedido')
+    .filter((p) => !p.faltando && p.categoria !== 'concedido')
     .map((p) => monta(p, p.categoria));
   return [...deClasse, ...gerais];
 }
@@ -332,10 +356,10 @@ export function atributosBloqueadosNoPatamar(an: AnaliseNivel, cat: Catalogo): A
 export function magiasParaAprender(an: AnaliseNivel, r: RascunhoNivel, f: Ficha, cat: Catalogo): Magia[] {
   const c = an.classe?.magias;
   if (!c || !an.classe) return [];
-  const escolas = ['bardo', 'druida'].includes(an.classe.id) ? (an.precisaEscolas ? r.escolas : f.escolasMagia) : null;
+  const escolas = escolheEscolas(an.classe) ? (an.precisaEscolas ? r.escolas : f.escolasMagia) : null;
   const conhecidas = new Set(f.magiasIds);
   return Object.values(cat.magias)
-    .filter((m) => (m.tradicao === c.tradicao || m.tradicao === 'universal') && m.circulo <= an.circuloMax && !conhecidas.has(m.id) && (!escolas || escolas.includes(capitalizar(m.escola))))
+    .filter((m) => !m.faltando && magiaDaClasse(c, m) && m.circulo <= an.circuloMax && !conhecidas.has(m.id) && (!escolas || escolas.includes(capitalizar(m.escola))))
     .sort((a, b) => a.circulo - b.circulo || a.nome.localeCompare(b.nome));
 }
 
@@ -350,7 +374,7 @@ export function validarNivel(passo: PassoNivel, an: AnaliseNivel, r: RascunhoNiv
   if (passo === 'classe' || passo === 'resumo') {
     if (an.nivelAntes >= 20) motivos.push('O personagem já está no 20º nível.');
     else if (!an.classe) motivos.push('Escolha a classe deste nível.');
-    else if (an.novaClasse && !an.ok) motivos.push(classesDisponiveis(f, cat).find((c) => c.id === r.classe)?.bloqueio ?? 'Classe indisponível.');
+    else if (!an.ok) motivos.push(classesDisponiveis(f, cat).find((c) => c.id === r.classe)?.bloqueio ?? 'Classe indisponível.');
   }
   if (passo === 'escolhas' || passo === 'resumo') {
     if (an.classe) {
@@ -387,7 +411,8 @@ export function validarNivel(passo: PassoNivel, an: AnaliseNivel, r: RascunhoNiv
         if (!deus) motivos.push('Escolha a divindade.');
         else {
           if (!an.deus.compativeis.some((d) => d.id === deus.id)) motivos.push(`${deus.nome} não serve a todas as suas classes.`);
-          if (r.concedidos.length !== an.deus.qtd || r.concedidos.some((id) => !deus.poderes_concedidos.includes(id))) motivos.push(`Escolha ${an.deus.qtd} poder(es) concedido(s) de ${deus.nome} (marcados: ${r.concedidos.length}).`);
+          const qtd = deus.poderes_concedidos.length ? an.deus.qtd : 0;
+          if (r.concedidos.length !== qtd || r.concedidos.some((id) => !deus.poderes_concedidos.includes(id))) motivos.push(`Escolha ${an.deus.qtd} poder(es) concedido(s) de ${deus.nome} (marcados: ${r.concedidos.length}).`);
         }
       }
     }

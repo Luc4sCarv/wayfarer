@@ -1,7 +1,10 @@
 <script lang="ts">
-  import { Copy, Check, Radio, Power, ChevronRight } from 'lucide-svelte';
+  import { Copy, Check, Radio, Power, ChevronDown, ChevronRight } from 'lucide-svelte';
   import { enderecoCompleto, type InfoMesa } from '../rede/anfitriao';
   import { montarLinkConvite } from '../perfil';
+  import { SISTEMA_ATIVO_ID } from '../sistemaAtivo';
+  import { copiarTexto } from '../copiar';
+  import { estaRecolhido, guardarRecolhido } from './recolhidos';
 
   let { info, ocupado, erro, disponivel, porta, conectados, onabrir, onfechar }: {
     info: InfoMesa | null;
@@ -17,17 +20,14 @@
 
   let copiado = $state('');
   let ajuda = $state(false);
+  let recolhido = $state(estaRecolhido('mesa-mestre'));
+  const fechado = $derived(!!info && recolhido);
+  function alternar() {
+    recolhido = !recolhido;
+    guardarRecolhido('mesa-mestre', recolhido);
+  }
   async function copiar(texto: string, chave: string) {
-    try {
-      await navigator.clipboard.writeText(texto);
-    } catch {
-      const t = document.createElement('textarea');
-      t.value = texto;
-      document.body.appendChild(t);
-      t.select();
-      document.execCommand('copy');
-      t.remove();
-    }
+    await copiarTexto(texto);
     copiado = chave;
     setTimeout(() => copiado === chave && (copiado = ''), 1500);
   }
@@ -45,7 +45,8 @@
     {/if}
     {#if erro}<p class="erro" role="alert">{erro}</p>{/if}
   {:else}
-    <h3 class="aberta"><span class="ponto"></span> Aberta para jogadores <span class="cont">{conectados} {conectados === 1 ? 'jogador' : 'jogadores'}</span></h3>
+    <h3 class="aberta"><button type="button" class="topo" aria-expanded={!recolhido} title={recolhido ? 'Mostrar código e endereço' : 'Recolher'} onclick={alternar}><span class="ponto"></span> Aberta para jogadores <span class="cont">{conectados} {conectados === 1 ? 'jogador' : 'jogadores'}</span><span class="dobra" class:recolhido><ChevronDown size={15} /></span></button></h3>
+    {#if !recolhido}
     <div class="bloco">
       <span class="rot">Código</span>
       <div class="linha">
@@ -60,7 +61,7 @@
           <code class="end">{enderecoCompleto(i.ip, info.porta)}</code>
           <span class="iface" title="Placa de rede">{i.interface}</span>
           <button class="copiar" onclick={() => copiar(enderecoCompleto(i.ip, info.porta), i.ip)}>{#if copiado === i.ip}<Check size={13} /> Copiado{:else}<Copy size={13} /> Copiar{/if}</button>
-          <button class="copiar" title="Copia um link que o jogador cola em Entrar para preencher IP e código" onclick={() => copiar(montarLinkConvite({ ip: i.ip, porta: info.porta, codigo: info.codigo }), 'link' + i.ip)}>{#if copiado === 'link' + i.ip}<Check size={13} /> Copiado{:else}<Copy size={13} /> Link{/if}</button>
+          <button class="copiar" title="Copia um link que o jogador cola em Entrar para preencher IP e código" onclick={() => copiar(montarLinkConvite({ ip: i.ip, porta: info.porta, codigo: info.codigo, sistema: SISTEMA_ATIVO_ID }), 'link' + i.ip)}>{#if copiado === 'link' + i.ip}<Check size={13} /> Copiado{:else}<Copy size={13} /> Link{/if}</button>
         </div>
       {:else}
         <p class="aviso">Nenhuma rede encontrada. Conecte-se a uma rede (Wi-Fi, cabo ou VPN) e abra para jogadores de novo.</p>
@@ -68,9 +69,11 @@
       <p class="dica">Use o IP da mesma rede dos jogadores. Pela internet, use uma VPN de rede local (Radmin, ZeroTier, Hamachi) e o IP dela.</p>
     </div>
     <button class="sec" onclick={onfechar}><Power size={14} /> Fechar para jogadores</button>
+    {/if}
     {#if erro}<p class="erro" role="alert">{erro}</p>{/if}
   {/if}
 
+  {#if !fechado}
   <button class="ajuda-bt" aria-expanded={ajuda} onclick={() => (ajuda = !ajuda)}>
     <span class="seta" class:aberta={ajuda}><ChevronRight size={13} /></span> Ninguém consegue entrar?
   </button>
@@ -84,11 +87,15 @@
       </ul>
     </div>
   {/if}
+  {/if}
 </section>
 
 <style>
   .anf { padding: 12px; border-bottom: 1px solid var(--borda); display: flex; flex-direction: column; gap: 10px; background: var(--superf); }
   h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-family: var(--serif); font-weight: 400; font-size: 17px; }
+  .topo { display: flex; align-items: center; gap: 8px; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .dobra { display: inline-flex; color: var(--muted); transition: transform 0.15s ease; }
+  .dobra.recolhido { transform: rotate(-90deg); }
   .ponto { width: 9px; height: 9px; border-radius: var(--raio-circ); background: var(--sage); box-shadow: 0 0 0 3px color-mix(in srgb, var(--sage) 25%, transparent); }
   .cont { margin-left: auto; font-family: var(--sans); font-size: 11.5px; color: var(--muted); }
   .txt, .dica { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.5; }

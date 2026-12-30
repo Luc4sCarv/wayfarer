@@ -4,7 +4,11 @@
   import { casa } from '../ficha/util';
   import { dinheiro } from './formato';
   import { usarAssist } from './contexto';
+  import { danoExtra, textoExtra } from '../dados';
 
+  import { passaNoFiltro } from '../livros/mostrar';
+  import Sigla from '../ui/Sigla.svelte';
+  import FiltroLivro from '../ui/FiltroLivro.svelte';
   const c = usarAssist();
   const cat = c.cat;
   const r = $derived(c.r);
@@ -12,15 +16,16 @@
   let aba = $state<ColecaoMercado>('itens');
   let busca = $state('');
   let categoria = $state('');
+  let filtroLivro = $state('');
   let limite = $state(60);
 
   const tudo = $derived.by(() => {
-    if (aba === 'itens') return itensDoMercado(cat).map((i) => ({ id: i.id, nome: i.nome, preco: i.preco_ts as number, espacos: i.espacos, categoria: i.categoria, descricao: i.descricao }));
-    if (aba === 'armas') return Object.values(cat.armas).filter((a) => typeof a.preco_ts === 'number').map((a) => ({ id: a.id, nome: a.nome, preco: a.preco_ts as number, espacos: a.espacos, categoria: a.proficiencia, descricao: `${a.dano}, crítico ${a.critico ? (a.critico.margem === 20 ? '' : a.critico.margem + '/') + 'x' + a.critico.multiplicador : '—'}` }));
-    return Object.values(cat.armaduras).filter((a) => typeof a.preco_ts === 'number').map((a) => ({ id: a.id, nome: a.nome, preco: a.preco_ts as number, espacos: a.espacos, categoria: a.tipo, descricao: `Defesa +${a.defesa}, penalidade ${a.penalidade}` }));
+    if (aba === 'itens') return itensDoMercado(cat).map((i) => ({ id: i.id, nome: i.nome, fonte: i.fonte, preco: i.preco_ts as number, espacos: i.espacos, categoria: i.categoria, descricao: i.descricao }));
+    if (aba === 'armas') return Object.values(cat.armas).filter((a) => typeof a.preco_ts === 'number').map((a) => ({ id: a.id, nome: a.nome, fonte: a.fonte, preco: a.preco_ts as number, espacos: a.espacos, categoria: a.proficiencia, descricao: `${a.dano}${a.dano_extra || a.dados_extra ? `, extra ${textoExtra(danoExtra(a.dano_extra, a.dados_extra))}` : ''}, crítico ${a.critico ? (a.critico.margem === 20 ? '' : a.critico.margem + '/') + 'x' + a.critico.multiplicador : '—'}` }));
+    return Object.values(cat.armaduras).filter((a) => typeof a.preco_ts === 'number').map((a) => ({ id: a.id, nome: a.nome, fonte: a.fonte, preco: a.preco_ts as number, espacos: a.espacos, categoria: a.tipo, descricao: `Defesa +${a.defesa}, penalidade ${a.penalidade}` }));
   });
   const categorias = $derived([...new Set(tudo.map((x) => x.categoria))].sort());
-  const lista = $derived(tudo.filter((x) => (!categoria || x.categoria === categoria) && casa(x.nome, busca)).sort((a, b) => a.nome.localeCompare(b.nome)));
+  const lista = $derived(tudo.filter((x) => (!categoria || x.categoria === categoria) && casa(x.nome, busca) && passaNoFiltro(x, filtroLivro)).sort((a, b) => a.nome.localeCompare(b.nome)));
   const qtd = (id: string) => r.compras[aba][id] ?? 0;
   const mudar = (id: string, delta: number) =>
     c.alterar((q) => {
@@ -47,6 +52,7 @@
     <option value="">Todas as categorias</option>
     {#each categorias as k (k)}<option value={k}>{k.replace(/_/g, ' ')}</option>{/each}
   </select>
+  <FiltroLivro bind:valor={filtroLivro} rotulo="Filtrar o mercado por livro" />
   <span class="mut peq">{lista.length} à venda</span>
 </div>
 <div class="lista-rolagem">
@@ -54,7 +60,7 @@
     {@const q = qtd(x.id)}
     {@const sem = x.preco > restante}
     <div class="linha-item">
-      <span class="nome-item" title={x.descricao}>{x.nome} <small class="mut">{x.espacos ? `${x.espacos} esp.` : ''}</small></span>
+      <span class="nome-item" title={x.descricao}>{x.nome}<Sigla de={x} /> <small class="mut">{x.espacos ? `${x.espacos} esp.` : ''}</small></span>
       <span>{dinheiro(x.preco)}</span>
       <span class="qtd-ctl">
         <button type="button" class="icone" aria-label="Remover {x.nome}" disabled={q === 0} onclick={() => mudar(x.id, -1)}>−</button>

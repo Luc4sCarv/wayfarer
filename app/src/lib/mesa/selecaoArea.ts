@@ -11,6 +11,7 @@ import type { Pagina } from './paginas';
 import { caixaComTraco, moverAnotacao, novoIdAnotacao, type Anotacao } from './anotacoes';
 import { ehRecorte, recortesDaPagina, todosObjetos, type Recorte } from './recortes';
 import { novoIdFonte, novoIdParede, type ConfigLuz, type FonteLuz, type Parede } from './luz';
+import { caixaDaImagem, pontoNaImagem } from './imagens';
 import { CAMADAS_TOKEN, copiaDoToken, ladoPx, novoIdToken, todosTokens, type CamadaToken, type Retangulo, type Token } from './tokens';
 
 // ---------- a seleção mista ----------
@@ -96,7 +97,7 @@ export function tokensNaArea(tokens: readonly Token[], r: Retangulo, celulaPx: n
 /** Peças: só as que cabem inteiras dentro do retângulo (uma peça grande de fundo não vem junto a cada seleção). */
 export function pecasNaArea(pecas: readonly Recorte[], r: Retangulo): string[] {
   const n = normalizar(r);
-  return pecas.filter((p) => p.x - p.largura / 2 >= n.x0 && p.x + p.largura / 2 <= n.x1 && p.y - p.altura / 2 >= n.y0 && p.y + p.altura / 2 <= n.y1).map((p) => p.id);
+  return pecas.filter((p) => { const c = caixaDaImagem(p); return c.x0 >= n.x0 && c.x1 <= n.x1 && c.y0 >= n.y0 && c.y1 <= n.y1; }).map((p) => p.id);
 }
 /** Fontes de luz: o ponto da fonte (já com a posição do token, se presa a um) está dentro. */
 export function fontesNaArea(fontes: readonly FonteLuz[], r: Retangulo, posicao: (f: FonteLuz) => Pt = (f) => f): string[] {
@@ -120,12 +121,9 @@ export function desenhosNaArea(lista: readonly Anotacao[], r: Retangulo): string
   const n = normalizar(r);
   return lista.filter((a) => { const c = caixaComTraco(a); return tocaCaixa({ x0: c.x, y0: c.y, x1: c.x + c.l, y1: c.y + c.a }, n); }).map((a) => a.id);
 }
-/** A peça mais por cima sob o ponto (retângulo da peça). */
+/** A peça (imagem) mais por cima sob o ponto, contando o giro. */
 export function pecaNoPonto(pecas: readonly Recorte[], p: Pt): Recorte | null {
-  for (let i = pecas.length - 1; i >= 0; i--) {
-    const r = pecas[i];
-    if (Math.abs(p.x - r.x) <= r.largura / 2 && Math.abs(p.y - r.y) <= r.altura / 2) return r;
-  }
+  for (let i = pecas.length - 1; i >= 0; i--) if (pontoNaImagem(pecas[i], p)) return pecas[i];
   return null;
 }
 
@@ -205,7 +203,7 @@ export function caixaDoItem(i: ItemCopiado, celulaPx: number): CaixaMundo {
     const m = ladoPx(i.token, celulaPx) / 2;
     return { x0: i.token.x - m, y0: i.token.y - m, x1: i.token.x + m, y1: i.token.y + m };
   }
-  if (i.k === 'peca') return { x0: i.recorte.x - i.recorte.largura / 2, y0: i.recorte.y - i.recorte.altura / 2, x1: i.recorte.x + i.recorte.largura / 2, y1: i.recorte.y + i.recorte.altura / 2 };
+  if (i.k === 'peca') return caixaDaImagem(i.recorte);
   if (i.k === 'fonte') return { x0: i.fonte.x, y0: i.fonte.y, x1: i.fonte.x, y1: i.fonte.y };
   if (i.k === 'parede') return caixaDePontos(i.parede.pontos);
   const c = caixaComTraco(i.an);

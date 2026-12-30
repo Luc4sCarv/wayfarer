@@ -3,6 +3,7 @@
   // mouse (ou ao focar com o teclado) em cima do dado. Ataque: dois quadrados lado a lado (teste e dano).
   // O cartão grande (CardSimples/CardAtaque) fica só para crítico e falha crítica.
   import IconeDado from './IconeDado.svelte';
+  import ParesDados from './ParesDados.svelte';
   import { partesDetalhe, type Rolagem } from '../dados';
 
   type Estado = 'normal' | 'critico' | 'falha';
@@ -37,6 +38,7 @@
   <button type="button" class="dado" aria-label="{nome} {r.total}: {r.expressao}, {conta(r)}">
     <span class="forma"><IconeDado tipo={formaDe(r)} size={76} contorno /><b class="total">{r.total}</b></span>
     <span class="sob">{sobre}</span>
+    <ParesDados rolagem={r} />
     <span class="conta" role="tooltip"><span class="exp">{r.expressao}</span><span class="det">{conta(r)} = {r.total}</span></span>
   </button>
 {/snippet}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import Cartao from '../Cartao.svelte';
   import ItensEditor from './ItensEditor.svelte';
+  import EmUso from './EmUso.svelte';
   import BotaoHomebrew from '../../ui/BotaoHomebrew.svelte';
   import ChevronRight from 'lucide-svelte/icons/chevron-right';
   import EditorLinhaHb from './EditorLinhaHb.svelte';
@@ -31,6 +32,8 @@
     T$ <b>{ficha.dinheiro}</b> · Carga <b>{d.carga.usados} / {d.carga.limite}</b> espaços (máximo {d.carga.maximo}){d.carga.sobrecarregado ? ' · SOBRECARREGADO' : ''}<br />
     Armadura: {d.armaduraEscudo.armadura}{d.armaduraEscudo.proficienteArmadura ? '' : ' (SEM proficiência)'} · Escudo: {d.armaduraEscudo.escudo}{d.armaduraEscudo.proficienteEscudo ? '' : ' (SEM proficiência)'} · Penalidade total {d.armaduraEscudo.penalidade}
   </p>
+  <EmUso />
+  <h3>Mochila</h3>
   {#if d.inventario.length}
     <table class="tab inv">
       <thead><tr><th>Item</th><th class="n">Qtd.</th><th class="n">Espaços</th></tr></thead>
@@ -56,7 +59,7 @@
   <div class="cartoes sep">
     <Cartao titulo="Adicionar e editar itens" resumo="T$ e espaços">
       <ItensEditor />
-      <p class="mut peq">Troque armas e armaduras em Editar › Equipamento.</p>
+      <p class="mut peq">Troque armas e armaduras em Editar › Equipamento; o que está em uso fica em Em uso, acima.</p>
     </Cartao>
   </div>
 {/snippet}

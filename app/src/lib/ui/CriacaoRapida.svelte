@@ -10,6 +10,8 @@
   let nivel = $state(1);
   let papel = $state<PapelPersonagem | ''>('');
   let tamanho = $state('');
+  let complicacoes = $state(false);
+  const podeComplicar = $derived(Object.values(catalogo.complicacoes ?? {}).some((c) => !c.faltando));
   let campo = $state<HTMLInputElement>();
   const tamanhos = tamanhosDasRacas(catalogo);
   const combinam = $derived(papel ? PAPEIS_PERSONAGEM[papel].classes.map((c) => catalogo.classes[c]?.nome ?? c).join(', ') : '');
@@ -21,7 +23,7 @@
   }
   function criar(e: Event) {
     e.preventDefault();
-    oncriar({ nome, nivel: nivel || undefined, papel, tamanho });
+    oncriar({ nome, nivel: nivel || undefined, papel, tamanho, ...(podeComplicar && complicacoes ? { complicacoes } : {}) });
   }
 </script>
 
@@ -54,6 +56,7 @@
         </select>
         <small class="mut">Sorteia só raças do tamanho escolhido.</small>
       </label>
+      {#if podeComplicar}<label class="complicacoes"><input type="checkbox" bind:checked={complicacoes} /> Sortear complicação e poder extra, se disponíveis</label>{/if}
       <div class="acoes">
         <button type="button" onclick={oncancelar}>Cancelar</button>
         <button type="submit" class="pri">Criar</button>
@@ -72,6 +75,8 @@
   form { display: flex; flex-direction: column; gap: 10px; }
   label { display: flex; flex-direction: column; gap: 3px; font-weight: 600; }
   input, select { width: 100%; box-sizing: border-box; padding: 7px 10px; background: var(--campo); color: var(--texto); border: 1px solid var(--borda); border-radius: var(--raio-p); font: inherit; font-weight: 400; }
+  label.complicacoes { flex-direction: row; align-items: center; }
+  .complicacoes input { width: auto; }
   .acoes { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
   button { padding: 9px 16px; border: 1px solid var(--borda); border-radius: var(--raio); background: var(--menu); color: var(--texto); font: inherit; font-weight: 600; cursor: pointer; }
   .pri { background: var(--sage); border-color: var(--sage); color: var(--sobre-sage); }
