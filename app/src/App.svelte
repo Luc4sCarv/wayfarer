@@ -29,6 +29,7 @@
   import { abrirFichaNav, abrirMesaNav, irPara, sairDaMesaNav, type Tela } from './lib/navegacao';
   import { SISTEMA_ATIVO } from './lib/sistemaAtivo';
   import Atualizacao from './lib/inicio/Atualizacao.svelte';
+  import Novidades from './lib/inicio/Novidades.svelte';
   import { alternarLateral, aplicarArraste, larguraEfetiva } from './lib/lateral';
   import { ativarLivros, livrosProntos } from './lib/conteudo';
   import { carregarLivrosPadrao, idsDeLivros } from './lib/livros/preferencias';
@@ -474,6 +475,7 @@
   </div>
   {/if}
   <Atualizacao adiar={!perfil || !!chaveMesa || entrarAberto} />
+  <Novidades adiar={!perfil || !!chaveMesa || entrarAberto} />
   {#if entrarAberto && perfil}
     {#key reconectando?.campanhaId ?? 'novo'}<Entrar {fichas} {perfil} {urlArte} reconectar={reconectando} onentrou={entrouNaRede} onfechar={fecharEntrar} />{/key}
   {/if}

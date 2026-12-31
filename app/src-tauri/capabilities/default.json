@@ -23,6 +23,7 @@
     "core:window:allow-set-title",
     "core:window:allow-create",
     "core:webview:allow-create-webview-window",
+    "core:webview:allow-set-webview-zoom",
     "core:event:default",
     {
       "identifier": "fs:allow-read-dir",

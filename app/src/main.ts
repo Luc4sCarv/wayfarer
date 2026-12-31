@@ -3,6 +3,7 @@ import './app.css';
 import { iniciarAbas } from './lib/animaAbas';
 import { aplicarPreferencias, sincronizarEntreJanelas } from './lib/preferencias';
 import { iniciarConfigMesa } from './lib/configMesa';
+import { iniciarEscala } from './lib/escala';
 import App from './App.svelte';
 import { permiteMenuNativo } from './lib/mesa/menuContexto';
 import { podeFechar } from './lib/sair';
@@ -28,6 +29,7 @@ document.documentElement.dataset.sistema = SISTEMA_ATIVO_ID;
 // tema/cantos: aplica ao abrir e acompanha mudanças feitas em outra janela
 aplicarPreferencias();
 sincronizarEntreJanelas();
+iniciarEscala(); // escala da interface (Configurações > Aparência; Ctrl + / Ctrl − / Ctrl 0), em todas as janelas
 iniciarAbas();
 iniciarConfigMesa(); // animações, sombras e rolagem de contraste valem para o app inteiro
 

@@ -12,10 +12,25 @@
   import { carregarLivrosPadrao, salvarLivrosPadrao } from '../livros/preferencias';
   import { atualizacao, procurar, procuraAoAbrir, definirProcurarAoAbrir } from '../atualizacao.svelte';
   import PerfilForm from './PerfilForm.svelte';
+  import { VERSAO_APP, verTodasAsNovidades } from '../novidades';
+  import { ESCALA_MAX, ESCALA_MIN, carregarEscala, carregarEscolha, escalaAutomatica, mudarEscala } from '../escala';
   import type { Perfil } from '../perfil';
 
   let { perfil, menuPequeno = true, onmenu, urlArte = () => '', onperfil, onlivros }: { menuPequeno?: boolean; onmenu?: (pequeno: boolean) => void; perfil: Perfil; urlArte?: (rel: string) => string; onperfil: (nome: string, avatar: string) => void; onlivros?: (ids: string[]) => void } = $props();
   let tema = $state<TemaApp>(carregarTemaApp());
+  let escala = $state(carregarEscala());
+  let escalaAuto = $state(carregarEscolha() === 'auto');
+  let escalaMonitor = $state(escalaAutomatica());
+  // Ctrl + / Ctrl − e outras janelas também mudam a escala: o controle acompanha
+  $effect(() => {
+    const f = (e: Event) => {
+      escala = (e as CustomEvent<number>).detail;
+      escalaAuto = carregarEscolha() === 'auto';
+      escalaMonitor = escalaAutomatica();
+    };
+    window.addEventListener('wayfarer-escala', f);
+    return () => window.removeEventListener('wayfarer-escala', f);
+  });
   let raio = $state(carregarRaio());
   let cores = $state(carregarCores());
   const avisos = $derived(derivarTema(tema, cores[tema]).avisos);
@@ -81,6 +96,23 @@
 
   <section>
     <h2>Aparência</h2>
+    <div class="linha empilhada">
+      <div class="linha-topo">
+        <div class="txt">
+          <span class="rot" id="rot-escala">Escala da interface: <b>{escala}%</b></span>
+          <span class="dica">Aumenta ou diminui o app inteiro: menus, ficha, mesa e janelas separadas. Automática acompanha o monitor (maior em 2K e 4K, {escalaMonitor}% neste). Atalhos em qualquer tela: Ctrl + e Ctrl − ajustam, Ctrl 0 volta à automática.</span>
+        </div>
+        <div class="seg" role="radiogroup" aria-labelledby="rot-escala">
+          <button type="button" role="radio" aria-checked={escalaAuto} class:ativo={escalaAuto} onclick={() => (escala = mudarEscala('auto'))}>Automática</button>
+          <button type="button" role="radio" aria-checked={!escalaAuto} class:ativo={!escalaAuto} onclick={() => (escala = mudarEscala(escala))}>Manual</button>
+        </div>
+      </div>
+      <div class="raio">
+        <span class="ponta">{ESCALA_MIN}%</span>
+        <input id="escala" type="range" aria-label="Escala da interface em porcentagem" min={ESCALA_MIN} max={ESCALA_MAX} step="5" value={escala} oninput={(e) => (escala = Number(e.currentTarget.value))} onchange={(e) => (escala = mudarEscala(Number(e.currentTarget.value)))} />
+        <span class="ponta">{ESCALA_MAX}%</span>
+      </div>
+    </div>
     <div class="linha">
       <div class="txt">
         <span class="rot" id="rot-tema">Tema do app</span>
@@ -137,6 +169,13 @@
 
   <section>
     <h2>Atualizações</h2>
+    <div class="linha">
+      <div class="txt">
+        <span class="rot">Versão {VERSAO_APP}</span>
+        <span class="dica">O que mudou em cada versão do Wayfarer.</span>
+      </div>
+      <button type="button" class="abrir" onclick={verTodasAsNovidades}>Todas as versões</button>
+    </div>
     <div class="linha">
       <div class="txt">
         <span class="rot" id="atualizar-t">Procurar versão nova ao abrir</span>
@@ -220,5 +259,6 @@
   .raio { display: flex; align-items: center; gap: 8px; flex: none; }
   .raio input { flex: 1; min-width: 0; accent-color: var(--sage); }
   .raio .abrir { align-self: center; }
+  .linha-topo { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
   .ponta { font-size: 11.5px; color: var(--muted); }
 </style>

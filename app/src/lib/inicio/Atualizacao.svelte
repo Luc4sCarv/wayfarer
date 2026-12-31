@@ -3,6 +3,8 @@
   import { onMount } from 'svelte';
   import { atualizacao, deixarParaDepois, instalar, procurar, procuraAoAbrir } from '../atualizacao.svelte';
   import { podeSair } from '../ui/guardaSaida';
+  import { lerNotas } from '../novidades';
+  import NotasVersao from './NotasVersao.svelte';
 
   let { adiar = false }: { adiar?: boolean } = $props();
   const aberta = $derived(!!atualizacao.nova && (!adiar || atualizacao.instalando));
@@ -24,7 +26,7 @@
 {#if aberta && atualizacao.nova}
   <dialog bind:this={caixa} aria-labelledby="atualizacao-t" oncancel={(e) => { e.preventDefault(); if (!atualizacao.instalando) deixarParaDepois(); }}>
     <h2 id="atualizacao-t">Versão {atualizacao.nova.versao} disponível</h2>
-    {#if atualizacao.nova.notas}<div class="notas">{atualizacao.nova.notas}</div>{/if}
+    {#if atualizacao.nova.notas}<div class="notas"><NotasVersao notas={lerNotas(atualizacao.nova.versao, atualizacao.nova.notas)} titulo={false} /></div>{/if}
     <p>O Wayfarer fecha, atualiza e abre de novo. Suas fichas e campanhas continuam. Todos na mesa precisam da mesma versão.</p>
     {#if atualizacao.instalando}
       <p role="status">{atualizacao.progresso === null ? 'Baixando...' : atualizacao.progresso < 100 ? `Baixando: ${atualizacao.progresso}%` : 'Instalando...'}</p>
@@ -40,11 +42,11 @@
 {/if}
 
 <style>
-  dialog { width: 440px; max-width: 92vw; box-sizing: border-box; padding: 24px; border: 1px solid var(--borda); border-radius: var(--raio-g); background: var(--painel); color: var(--texto); box-shadow: var(--elev-3); }
+  dialog { width: 500px; max-width: 92vw; box-sizing: border-box; padding: 24px; border: 1px solid var(--borda); border-radius: var(--raio-g); background: var(--painel); color: var(--texto); box-shadow: var(--elev-3); }
   dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
   h2 { margin: 0 0 12px; font-family: var(--serif); font-weight: 400; font-size: 24px; }
   p { margin: 0 0 14px; font-size: 13px; line-height: 1.5; color: var(--texto-2); }
-  .notas { max-height: 40vh; overflow-y: auto; margin-bottom: 14px; padding: 12px; border: 1px solid var(--borda); border-radius: var(--raio); background: var(--painel-2); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .notas { max-height: 40vh; overflow-y: auto; margin-bottom: 14px; padding: 12px; border: 1px solid var(--borda); border-radius: var(--raio); background: var(--painel-2); overflow-wrap: anywhere; }
   .erro { color: var(--erro); }
   progress { width: 100%; accent-color: var(--sage); }
   .acoes { display: flex; justify-content: flex-end; gap: 10px; }
