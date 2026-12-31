@@ -57,6 +57,14 @@ const MAX_AVATAR: usize = 30_000;
 pub const MAX_HISTORICO: usize = 200;
 const MAX_NOME: usize = 40;
 const MAX_RETRATO: usize = 30_000;
+/// A foto do token (512 pontos), que vai à parte e uma vez só. `bemvindo.recursos` diz ao app que este servidor a aceita.
+const MAX_FOTO_TOKEN: usize = 200_000;
+const RECURSOS: [&str; 1] = ["fotoToken"];
+
+fn foto_valida(s: &str) -> bool {
+  let corpo = ["data:image/webp;base64,", "data:image/jpeg;base64,", "data:image/png;base64,"].iter().find_map(|p| s.strip_prefix(p));
+  s.len() <= MAX_FOTO_TOKEN && corpo.is_some_and(|c| !c.is_empty() && c.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=')))
+}
 const PONTOS_MIN: i64 = -10_000;
 const PONTOS_MAX: i64 = 100_000;
 const MAX_ENTRADAS_INI: usize = 100;
@@ -206,6 +214,10 @@ pub enum Entrada {
     ficha: Value,
     resumo: Value,
     retrato: Option<String>,
+  },
+  /// Jogador: a foto do token dele em tamanho bom (`null` = tirou).
+  FotoToken {
+    dados: Option<String>,
   },
   AlterarPontos {
     jogador_id: String,
@@ -462,6 +474,7 @@ struct Cliente {
   resumo: Option<Value>,
   ficha: Option<Value>,
   retrato: Option<String>,
+  foto: Option<String>,
   avatar: Option<String>,
   ultimo_ping: u64,
   /// instantes dos últimos efeitos lançados (limite de rajada do FX)
@@ -1489,7 +1502,7 @@ impl Mesa {
     let reentrada = self.ini.entradas.iter().any(|x| x.dono.as_deref() == Some(e.cliente_id.as_str()));
     self.clientes.insert(
       conn,
-      Cliente { id: e.cliente_id.clone(), nome: nome.clone(), papel: e.papel, resumo, ficha, retrato, avatar, ultimo_ping: 0, fx_recentes: Vec::new(), segredo: segredo.clone(), livros: livros::filtrar_livros(e.livros.as_ref()) },
+      Cliente { id: e.cliente_id.clone(), nome: nome.clone(), papel: e.papel, resumo, ficha, retrato, foto: None, avatar, ultimo_ping: 0, fx_recentes: Vec::new(), segredo: segredo.clone(), livros: livros::filtrar_livros(e.livros.as_ref()) },
     );
 
     self.lembrar_moldura(conn);
@@ -1528,8 +1541,13 @@ impl Mesa {
     }
     saidas.push(Saida::Enviar(
       Alvo::Conn(conn),
-      json!({ "tipo": "bemvindo", "v": VERSAO, "id": e.cliente_id, "papel": e.papel.texto(), "campanha": self.campanha.as_ref().map(|(id, n)| json!({ "id": id, "nome": n, "mestre": self.nome_mestre })), "estado": estado }),
+      json!({ "tipo": "bemvindo", "v": VERSAO, "recursos": RECURSOS, "id": e.cliente_id, "papel": e.papel.texto(), "campanha": self.campanha.as_ref().map(|(id, n)| json!({ "id": id, "nome": n, "mestre": self.nome_mestre })), "estado": estado }),
     ));
+    for c in self.clientes.values() {
+      if let Some(f) = &c.foto {
+        saidas.push(Saida::Enviar(Alvo::Conn(conn), json!({ "tipo": "fotoToken", "id": c.id, "dados": f })));
+      }
+    }
     saidas.push(Saida::Enviar(Alvo::Todos, json!({ "tipo": "presenca", "lista": self.presenca() })));
     if ligado_agora {
       saidas.push(Saida::Enviar(Alvo::Mestres, json!({ "tipo": "identidade", "id": e.cliente_id, "resumo": segredo })));
@@ -1638,6 +1656,17 @@ impl Mesa {
           saidas.extend(self.paginas_aos_jogadores());
         }
         saidas
+      }
+      Entrada::FotoToken { dados } => {
+        if papel != Papel::Jogador || dados.as_deref().is_some_and(|d| !foto_valida(d)) {
+          return responder(erro("imagem_invalida"));
+        }
+        let c = self.clientes.get_mut(&conn).unwrap();
+        if c.foto == dados {
+          return vec![];
+        }
+        c.foto = dados.clone();
+        vec![Saida::Enviar(Alvo::Todos, json!({ "tipo": "fotoToken", "id": c.id, "dados": dados }))]
       }
       Entrada::AlterarPontos { jogador_id, pv, pv_temp, pm, pm_temp, condicoes, livro_a_risca } => {
         if papel != Papel::Mestre {
@@ -3070,6 +3099,25 @@ mod testes {
     assert_eq!(envios(&s, "erro")[0].1["motivo"], "sem_permissao");
     let s = m.tratar(1, ent(json!({ "tipo": "mapa", "pagina": { "id": "x y" } })), 5);
     assert_eq!(envios(&s, "erro")[0].1["motivo"], "pagina_invalida");
+  }
+
+  #[test]
+  fn foto_do_token_vai_a_todos_uma_vez_e_a_quem_entra_depois() {
+    let mut m = mesa_com_tres();
+    let foto = |d: Value| ent(json!({ "tipo": "fotoToken", "dados": d }));
+    let boa = "data:image/webp;base64,AAAA";
+    let s = m.tratar(2, foto(json!(boa)), 0);
+    assert_eq!(envios(&s, "fotoToken"), vec![(Alvo::Todos, json!({ "tipo": "fotoToken", "id": "a", "dados": boa }))]);
+    assert!(m.tratar(2, foto(json!(boa)), 0).is_empty(), "igual não vai de novo");
+    let grande = format!("data:image/webp;base64,{}", "A".repeat(MAX_FOTO_TOKEN));
+    for ruim in ["http://x/y.png", "data:image/svg+xml;base64,AAAA", "data:image/png;base64,<a>", grande.as_str()] {
+      assert_eq!(envios(&m.tratar(2, foto(json!(ruim)), 0), "erro")[0].1["motivo"], "imagem_invalida");
+    }
+    assert_eq!(envios(&m.tratar(1, foto(json!(boa)), 0), "erro").len(), 1, "o mestre não tem");
+    let s = m.entrar(7, Entrar { v: VERSAO, nome: "Cid".into(), codigo: "123456".into(), papel: Papel::Jogador, cliente_id: "c7".into(), chave: None, resumo: None, retrato: None, ficha: None, avatar: None, campanha: None, segredo: None, identidades: None, livros: None, sistema: None }, 0).unwrap();
+    assert_eq!(envios(&s, "bemvindo")[0].1["recursos"], json!(["fotoToken"]));
+    assert_eq!(envios(&s, "fotoToken")[0].0, Alvo::Conn(7));
+    assert_eq!(envios(&m.tratar(2, foto(Value::Null), 0), "fotoToken")[0].1["dados"], Value::Null);
   }
 
   #[test]

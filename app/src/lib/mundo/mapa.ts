@@ -4,7 +4,7 @@ import { ehEstilo, type Estilo } from './arte/cores';
 import { FORMAS_DE_CHAO, MATERIAIS_DE_PAREDE, PISOS_DE_MASMORRA, QUADRADO, ehChao, ehParede, ehPortaSecreta, escondidoEm, paredesDasPortas, type FormaDeChao, type MaterialDeParede, type PisoDeMasmorra } from './masmorra';
 import { ehCivilizacao, type Civilizacao } from './arte/registro';
 import { moverNevoa, recortarPelaNevoa, type ModoDeRecorte, type Nevoa } from './nevoa';
-import { ErroLeitura, VERSAO, agoraIso, deJson, idValido, novoId, objeto } from './modelo';
+import { ErroLeitura, VERSAO, agoraIso, coisaLida, deJson, idValido, novoId, objeto, type CoisaLigada } from './modelo';
 
 // ---------- o que há num mapa ----------
 
@@ -254,7 +254,8 @@ export const ESTILOS_DE_NOME = [
 ] as const;
 export type EstiloNome = (typeof ESTILOS_DE_NOME)[number]['id'];
 export type Nome = Base & { tipo: 'nome'; x: number; y: number; texto: string; tamanho: number; estilo?: EstiloNome; cor?: string; curva?: number };
-export type Marcador = Base & { tipo: 'marcador'; x: number; y: number; entrada?: string; texto?: string };
+/** `coisa`: em vez de uma entrada, outro mapa, um texto, um mural... (`texto` guarda o nome, para uma versão antiga) */
+export type Marcador = Base & { tipo: 'marcador'; x: number; y: number; entrada?: string; coisa?: CoisaLigada; texto?: string };
 export type ImagemNoMapa = Base & { tipo: 'imagem'; x: number; y: number; largura: number; altura: number; imagem: string };
 /** um pedaço de piso de masmorra; os que se tocam juntam-se sozinhos */
 export type Chao = Base & {
@@ -473,6 +474,7 @@ function lerItem(v: unknown): ItemMapa {
       xy();
       if (o.entrada !== undefined && !idValido(o.entrada)) falhou('marcador');
       if (o.texto !== undefined) txt(o.texto, 'marcador');
+      if (o.coisa !== undefined && !coisaLida(o.coisa)) falhou('marcador');
       break;
     case 'imagem':
       Object.assign(xy(), { largura: num(o.largura, 'imagem', 1, LIMITE_LADO), altura: num(o.altura, 'imagem', 1, LIMITE_LADO), imagem: txt(o.imagem, 'imagem', 500) });

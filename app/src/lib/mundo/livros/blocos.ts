@@ -10,7 +10,7 @@ export interface Lugar {
   o: number;
 }
 
-function trecho(t: Trecho): Node {
+export function trecho(t: Trecho): Node {
   let n: Node;
   if (t.m) {
     const s = document.createElement('span');

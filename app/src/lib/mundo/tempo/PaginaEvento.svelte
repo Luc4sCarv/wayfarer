@@ -103,12 +103,12 @@
     </div>
     <hr />
     <div class="texto">
-      <EditorTexto valor={e.texto} rotulo="O que aconteceu" dica="Escreva o que aconteceu..." entradas={oficina.vivas} reconhecedor={oficina.reconhecedor} propria={id}
+      <EditorTexto {oficina} valor={e.texto} rotulo="O que aconteceu" dica="Escreva o que aconteceu..." entradas={oficina.vivas} reconhecedor={oficina.reconhecedor} propria={id}
         onmudar={(v) => { if (v !== e.texto) oficina.mudarEntrada(id, { texto: v }, 'texto'); }} onabrir={onabrirentrada} oncriar={(n) => { const x = criar(n, 'outro'); oficina.fazer({ entradas: [x] }); return x.id; }} />
     </div>
     <div class="mestre">
       <span class="mu-rotulo"><Lock size={12} /> Só do mestre</span>
-      <EditorTexto valor={e.mestre} rotulo="Só do mestre" dica="Clique para escrever um segredo." entradas={oficina.vivas} reconhecedor={oficina.reconhecedor} propria={id}
+      <EditorTexto {oficina} segredo valor={e.mestre} rotulo="Só do mestre" dica="Clique para escrever um segredo." entradas={oficina.vivas} reconhecedor={oficina.reconhecedor} propria={id}
         onmudar={(v) => { if (v !== e.mestre) oficina.mudarEntrada(id, { mestre: v }, 'mestre'); }} onabrir={onabrirentrada} oncriar={(n) => { const x = criar(n, 'outro'); oficina.fazer({ entradas: [x] }); return x.id; }} />
       <label><input type="checkbox" checked={!!e.soMestre} onchange={(ev) => oficina.mudarEntrada(id, { soMestre: ev.currentTarget.checked ? true : undefined })} /> O evento inteiro é só do mestre</label>
     </div>

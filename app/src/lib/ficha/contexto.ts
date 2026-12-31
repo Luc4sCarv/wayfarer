@@ -29,7 +29,8 @@ export interface FichaCtx {
   readonly layout: ItemLayout[];
   /** `salvar: false` só atualiza a tela (durante o arrasto); grava ao soltar */
   setLayout(l: ItemLayout[], salvar?: boolean): void;
-  restaurarLayout(): void;
+  /** volta ao arranjo padrão (em abas) ou, com `aberto`, ao de tudo à mostra */
+  restaurarLayout(aberto?: boolean): void;
   readonly editandoLayout: boolean;
   setEditandoLayout(v: boolean): void;
   /** escolha da ficha ('auto' = seguir o tema do app) e o tema em uso */

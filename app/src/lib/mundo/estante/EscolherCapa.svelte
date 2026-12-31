@@ -11,7 +11,7 @@
 
   let { nome, livro = $bindable(), capa = $bindable(), children }: { nome: string; livro: LivroDoMundo; capa: string; children?: Snippet } = $props();
   async function imagem() {
-    const c = await escolherImagem({ titulo: 'Capa do mundo', atual: capa });
+    const c = await escolherImagem({ titulo: 'Capa do mundo', recorte: 'retrato', atual: capa });
     if (c) capa = c;
   }
   async function recortar() {

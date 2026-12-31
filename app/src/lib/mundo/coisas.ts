@@ -5,6 +5,7 @@ import { tipoPorId, tiposDoMundo } from './modelo';
 import type { Oficina } from './oficina.svelte';
 import { textoPlano } from './texto';
 import type { CoisaNoQuadro } from '../diario/modelo';
+import type { CoisaLigada } from './modelo';
 
 export type TipoCoisa = 'entrada' | 'mural' | CoisaNoQuadro['tipo'];
 export interface Coisa {
@@ -55,6 +56,39 @@ export function coisasDe(o: Oficina, tipo: TipoCoisa): Coisa[] {
 export function acharCoisa(o: Oficina, tipo: TipoCoisa, id: string): Coisa | null {
   return coisasDe(o, tipo).find((c) => c.id === id) ?? null;
 }
+/** Como um texto guarda a menção: a entrada é só o id; o resto leva o tipo na frente ("mapa:<id>"). */
+export const chaveDaCoisa = (c: Pick<Coisa, 'tipo' | 'id'>) => (c.tipo === 'entrada' ? c.id : `${c.tipo}:${c.id}`);
+export function daChave(k: string): Pick<Coisa, 'tipo' | 'id'> {
+  const i = k.indexOf(':');
+  return i < 0 ? { tipo: 'entrada', id: k } : { tipo: k.slice(0, i) as TipoCoisa, id: k.slice(i + 1) };
+}
+/** O nome dela agora; nada se foi para a lixeira ou não existe. Direto, sem montar a lista (o mapa pergunta a cada quadro). */
+export function nomeDaCoisa(o: Oficina, c: Pick<Coisa, 'tipo' | 'id'>): string | null {
+  const vivo = <T extends { apagadoEm?: string; apagadaEm?: string }>(x: T | undefined) => (x && !x.apagadoEm && !x.apagadaEm ? x : undefined);
+  switch (c.tipo) {
+    case 'entrada': return vivo(o.entradas.get(c.id))?.nome ?? null;
+    case 'mapa': return vivo(o.estado.mapas.get(c.id))?.nome ?? null;
+    case 'mural':
+    case 'fluxo': return vivo(o.estado.murais.get(c.id))?.titulo ?? null;
+    case 'texto':
+    case 'documento': return vivo(o.estado.livros.get(c.id))?.titulo ?? null;
+    case 'lingua': return vivo(o.estado.linguas.get(c.id))?.nome ?? null;
+    case 'visao': return VISOES.find((v) => v[0] === c.id)?.[1] ?? null;
+  }
+}
+/** O que fica junto de uma entrada, com mais estas (sem repetir; gente e imagens não entram aqui). */
+export function juntarCoisas(ja: readonly CoisaLigada[] | undefined, l: readonly (Achado | Pick<Coisa, 'tipo' | 'id'>)[]): CoisaLigada[] {
+  const r = [...(ja ?? [])];
+  for (const c of l) if (c.tipo !== 'imagem' && c.tipo !== 'entrada' && !r.some((x) => x.tipo === c.tipo && x.id === c.id)) r.push({ tipo: c.tipo, id: c.id });
+  return r;
+}
+/** O que saiu da janela, do jeito que um texto recebe. */
+export const paraTexto = (o: Oficina, l: readonly Achado[]) => ({
+  nomes: l.flatMap((c) => (c.tipo === 'imagem' ? [] : [{ nome: c.nome, chave: chaveDaCoisa(c), secreta: ehSecreta(o, c) }])),
+  imagens: l.flatMap((c) => (c.tipo === 'imagem' ? [c.caminho] : [])),
+});
+/** As chaves (`tipo:id`) do que é só do mestre, para não oferecer num texto que os jogadores podem ler. */
+export const secretasDe = (o: Oficina): ReadonlySet<string> => new Set((['entrada', 'lingua', 'texto', 'documento'] as const).flatMap((t) => coisasDe(o, t)).filter((c) => ehSecreta(o, c)).map((c) => `${c.tipo}:${c.id}`));
 /** "biblioteca/Tokens/Aurora.png" -> "Aurora", para o que nasce de uma imagem */
 export const nomeDaImagem = (caminho: string) => caminho.slice(caminho.lastIndexOf('/') + 1).replace(/\.[^.]*$/, '').slice(0, 120);
 /** É só do mestre: o que nasce dela também tem de ser. */

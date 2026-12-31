@@ -3,13 +3,16 @@
   // ali mesmo (negrito, itálico, títulos, listas e @ para citar). Os elementos são montados um a um com o texto como
   // texto: nada do arquivo vira HTML.
   import { tick, untrack } from 'svelte';
-  import { AtSign, Bold, Heading1, Heading2, Italic, List, ListOrdered } from 'lucide-svelte';
+  import { AtSign, Bold, Heading1, Heading2, Italic, Library, List, ListOrdered } from 'lucide-svelte';
   import { paraBusca } from '../diario/modelo';
+  import BuscarDaBiblioteca from './BuscarDaBiblioteca.svelte';
+  import { daChave, nomeDaCoisa, paraTexto, secretasDe, type Achado } from './coisas';
   import type { Entrada } from './modelo';
   import { marcarNomes, type Reconhecedor } from './nomes';
+  import type { Oficina } from './oficina.svelte';
   import { escreverTexto, lerTexto, type Bloco, type Trecho } from './texto';
 
-  let { valor, rotulo, dica, entradas, reconhecedor, propria, onmudar, onabrir, oncriar }: {
+  let { valor, rotulo, dica, entradas, reconhecedor, propria, oficina, segredo = false, onmudar, onabrir, oncriar }: {
     valor: string;
     rotulo: string;
     dica: string;
@@ -17,6 +20,10 @@
     reconhecedor: Reconhecedor;
     /** a entrada deste texto (o nome dela não vira ligação) */
     propria: string;
+    /** o mundo, para "Buscar da biblioteca" */
+    oficina: Oficina;
+    /** o bloco "Só do mestre": pode citar o que os jogadores não veem */
+    segredo?: boolean;
     onmudar: (s: string) => void;
     onabrir: (id: string) => void;
     /** cria a entrada citada com @ e devolve o id */
@@ -26,7 +33,8 @@
   let editando = $state(false);
   let ed = $state<HTMLDivElement>();
   let raiz = $state<HTMLDivElement>();
-  const existe = $derived(new Set(entradas.map((e) => e.id)));
+  const vivas = $derived(new Set(entradas.map((e) => e.id)));
+  const existe = (k: string) => vivas.has(k) || (k.includes(':') && nomeDaCoisa(oficina, daChave(k)) !== null);
 
   // ---------- leitura ----------
   /** listas: itens seguidos entram na mesma */
@@ -227,6 +235,36 @@
     getSelection()!.collapse(depois, 1);
     salvar();
   }
+  // ---------- da biblioteca ----------
+  let buscando = $state(false);
+  let lugar: Range | null = null;
+  async function abrirBiblioteca() {
+    if (!editando) await editar();
+    const s = getSelection();
+    lugar = s?.rangeCount && ed?.contains(s.anchorNode) ? s.getRangeAt(0).cloneRange() : null;
+    menu = null;
+    buscando = true;
+  }
+  function achou(l: Achado[]) {
+    buscando = false;
+    if (!ed) return;
+    const { nomes } = paraTexto(oficina, l);
+    ed.focus({ preventScroll: true });
+    const r = lugar && ed.contains(lugar.endContainer) ? lugar : document.createRange();
+    if (r !== lugar) r.selectNodeContents(ed.lastElementChild ?? ed);
+    lugar = null;
+    r.collapse(false);
+    const depois = document.createTextNode('\u00a0');
+    const antes = r.startContainer.nodeType === Node.TEXT_NODE ? (r.startContainer as Text).data.slice(0, r.startOffset) : '';
+    r.insertNode(depois);
+    for (const [i, x] of [...nomes].reverse().entries()) {
+      if (i) r.insertNode(document.createTextNode(', '));
+      r.insertNode(trecho({ v: x.nome, m: x.chave }));
+    }
+    if (/\S$/.test(antes)) r.insertNode(document.createTextNode(' '));
+    getSelection()!.collapse(depois, 1);
+    salvar();
+  }
   function tecla(ev: KeyboardEvent) {
     if (menu && total) {
       if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); vez = (vez + (ev.key === 'ArrowDown' ? 1 : total - 1)) % total; return; }
@@ -258,6 +296,7 @@
     {#each FERRAMENTAS as f (f.nome)}
       <button type="button" class="mu-b ico mini solto" aria-label={f.nome} title={f.nome} onclick={() => comando(f.c, 'arg' in f ? f.arg : undefined)}><f.icone size={14} /></button>
     {/each}
+    <button type="button" class="mu-b ico mini solto" aria-label="Buscar da biblioteca" title="Buscar da biblioteca: cita gente, lugares, mapas, murais, textos..." onclick={abrirBiblioteca}><Library size={14} /></button>
   </div>
   {#if editando}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -267,7 +306,7 @@
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     <div class="ed-corpo lendo" role="group" tabindex="0" aria-label={`${rotulo} (Enter para escrever)`} onclick={clicou}
       onkeydown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); void editar(); } }}>
-      {#snippet linha(c: Trecho[])}{#each marcados(c) as t}{#if t.m}{#if existe.has(t.m)}<button type="button" class="mu-link" class:b={t.b} class:i={t.i} data-mencao={t.m} onclick={() => onabrir(t.m!)}>{t.v}</button>{:else}<span class:b={t.b} class:i={t.i}>{t.v}</span>{/if}{:else}<span class:b={t.b} class:i={t.i}>{t.v}</span>{/if}{:else}<br />{/each}{/snippet}
+      {#snippet linha(c: Trecho[])}{#each marcados(c) as t}{#if t.m}{#if existe(t.m)}<button type="button" class="mu-link" class:b={t.b} class:i={t.i} data-mencao={t.m} onclick={() => onabrir(t.m!)}>{t.v}</button>{:else}<span class:b={t.b} class:i={t.i}>{t.v}</span>{/if}{:else}<span class:b={t.b} class:i={t.i}>{t.v}</span>{/if}{:else}<br />{/each}{/snippet}
       {#each grupos as g}
         {#if g.t === 'ul'}<ul>{#each g.linhas as b}<li>{@render linha(b.c)}</li>{/each}</ul>
         {:else if g.t === 'ol'}<ol>{#each g.linhas as b}<li>{@render linha(b.c)}</li>{/each}</ol>
@@ -279,6 +318,8 @@
       {/each}
     </div>
   {/if}
+  <!-- dentro da caixa: o foco na janela não conta como sair do texto -->
+  {#if buscando}<BuscarDaBiblioteca {oficina} varios imagens={false} confirmar="Citar no texto" fora={new Set([`entrada:${propria}`, ...(segredo ? [] : secretasDe(oficina))])} onescolher={achou} onfechar={() => (buscando = false)} />{/if}
   {#if menu && total}
     <ul class="ed-menu" role="listbox" aria-label="Citar entrada" style={`left:${menu.x}px;top:${menu.y}px`} onmousedown={semFoco}>
       {#each opcoes as e, i (e.id)}

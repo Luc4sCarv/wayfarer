@@ -2,11 +2,13 @@
   // Um mapa do mundo: ver, desenhar (terreno, rios, estradas, símbolos, nomes), marcar lugares ligados às entradas, medir
   // e mandar para a mesa sem o que é só do mestre. Cada traço ou arrasto é um passo do desfazer do mundo.
   import { onMount, untrack } from 'svelte';
-  import { ArrowLeft, ArrowLeftRight, BrickWall, Building2, Circle, CornerDownRight, Mountain as Gruta, Square, SquareSplitHorizontal, Waypoints, Castle, CloudFog, CloudLightning, Copy, Ellipsis, Footprints, Grid3x3, Hand, Hexagon, Layers, Lock, MapPin, Maximize, Minus, Mountain, Pause, Play, Plus, Route, Ruler, Send, Shuffle, Trash2, Type, Waves, X } from 'lucide-svelte';
+  import { ArrowLeft, ArrowLeftRight, BrickWall, Building2, Circle, CornerDownRight, Mountain as Gruta, Square, SquareSplitHorizontal, Waypoints, Castle, CloudFog, CloudLightning, Copy, Ellipsis, Footprints, Grid3x3, Hand, Hexagon, Layers, Library, Lock, MapPin, Maximize, Minus, Mountain, Pause, Play, Plus, Route, Ruler, Send, Shuffle, Trash2, Type, Waves, X } from 'lucide-svelte';
   import { dur } from '../anim';
   import { salvarItem } from '../biblioteca';
   import { urlBiblioteca } from '../arquivos';
   import { escolherImagem } from '../seletorImagem';
+  import { marcarDensidade } from '../densidade';
+  import { LADO_MAX_DENSO } from '../mesa/mapaImagem';
   import { observarApp } from '../temaApp';
   import { confirmar } from '../ui/confirmar';
   import { cenaDe, desenharQuadro, flutua, type Cena } from './arte/animar';
@@ -28,7 +30,10 @@
   import TamanhoDoMapa from './TamanhoDoMapa.svelte';
   import GerarContinente from './GerarContinente.svelte';
   import type { Continente } from './gerador';
+  import BuscarDaBiblioteca from './BuscarDaBiblioteca.svelte';
+  import { PASTAS_PRONTAS, chaveDaCoisa, ehSecreta, nomeDaCoisa, type Achado } from './coisas';
   import Escolher from './Escolher.svelte';
+  import Previa from './Previa.svelte';
   import { visualDoTipo } from './icones';
   import IconeTipo from './IconeTipo.svelte';
   import { abrirImagem, fecharImagem, medidasDaImagem, nivelPara, type Niveis } from './imagemMapa';
@@ -154,6 +159,11 @@
     return e && !e.apagadaEm ? e : null;
   }
   function nomeDoMarcador(i: ItemMapa & { tipo: 'marcador' }): MarcadorVisto {
+    if (i.coisa) {
+      const v = visualDoTipo(`@${i.coisa.tipo}`);
+      const nome = nomeDaCoisa(oficina, i.coisa);
+      return { nome: nome ?? `${i.texto ?? 'Marcador'} (na lixeira)`, cor: v.cor, icone: v.d, sumida: nome === null };
+    }
     const e = entradaDe(i);
     if (e) {
       const v = visualDoTipo(e.tipo);
@@ -1578,11 +1588,23 @@
     textoNovo = '';
     if (c?.tipo === 'nome' && t) acrescentar(nomeEm(c.mx, c.my, t.slice(0, 120)));
   }
-  function marcar(entrada: string, nova?: Entrada) {
+  /** o que o marcador aponta, a partir do que saiu da janela (`undefined` tira o que havia) */
+  const alvoDo = (a: Exclude<Achado, { tipo: 'imagem' }>) => (a.tipo === 'entrada' ? { entrada: a.id, coisa: undefined, texto: undefined } : { entrada: undefined, coisa: { tipo: a.tipo, id: a.id }, texto: a.nome.slice(0, 120) });
+  /** a janela "Buscar da biblioteca": para um marcador novo ou para trocar o do escolhido */
+  let buscando = $state<'novo' | 'troca' | null>(null);
+  function achou(l: Achado[]) {
+    const para = buscando;
+    buscando = null;
+    const a = l[0];
+    if (!a || a.tipo === 'imagem') return;
+    if (para === 'novo') marcar(alvoDo(a));
+    else if (item?.tipo === 'marcador') trocarItem({ ...item, ...alvoDo(a) });
+  }
+  function marcar(alvo: ReturnType<typeof alvoDo> | { entrada: string }, nova?: Entrada) {
     const c = caixa;
     caixa = null;
     if (!c) return;
-    const i = acrescentar({ tipo: 'marcador', x: c.mx, y: c.my, entrada }, nova ? [nova] : undefined);
+    const i = acrescentar({ tipo: 'marcador', x: c.mx, y: c.my, ...alvo }, nova ? [nova] : undefined);
     escolhido = i.id;
     ferramenta = 'mover';
     pedir();
@@ -1604,7 +1626,8 @@
     const i = itemEm(...local(ev));
     if (i?.tipo === 'marcador') {
       const e = entradaDe(i);
-      if (e) onabrirentrada(e.id);
+      if (i.coisa) onabrirentrada(chaveDaCoisa(i.coisa));
+      else if (e) onabrirentrada(e.id);
     }
   }
   /** botão direito num ponto: tira */
@@ -1772,10 +1795,18 @@
     enviando = true;
     try {
       // nada do que está sob a névoa vai: nem item, nem nome, nem terreno (ver nevoa.ts)
-      const publico = semSegredos(m, 'imagem');
-      // a masmorra sai com um número inteiro de pontos por quadrado: 50, a grade de uma página nova da mesa (menos, se não couber)
-      const porQuadrado = Math.min(50, Math.floor(4096 / (Math.max(m.largura, m.altura) / QUADRADO)));
-      const k = cavada ? porQuadrado / QUADRADO : Math.min(1, 4096 / Math.max(m.largura, m.altura));
+      const inteiro = semSegredos(m, 'imagem');
+      // nem o marcador do que é só do mestre, mesmo numa camada comum
+      const publico = { ...inteiro, itens: inteiro.itens.filter((i) => !(i.tipo === 'marcador' && (i.coisa ? ehSecreta(oficina, i.coisa) : i.entrada && oficina.entradas.get(i.entrada)?.soMestre))) };
+      // sai com até o dobro de pontos do tamanho na página da mesa, para aguentar o zoom: `densidade` diz à mesa quanto encolher
+      const maior = Math.max(m.largura, m.altura);
+      // na masmorra, um número inteiro de pontos por quadrado; na página cada um tem 50, a grade de uma página nova (menos, se não couber)
+      const porQuadrado = Math.min(100, Math.floor(LADO_MAX_DENSO / (maior / QUADRADO)));
+      const naPagina = Math.min(50, porQuadrado);
+      // no terreno, um número inteiro de pontos por célula: um pedaço encosta no outro sem fio
+      const passo = m.terreno?.celula ?? 1;
+      const k = cavada ? porQuadrado / QUADRADO : m.terreno ? Math.max(1, Math.min(2 * passo, Math.floor((LADO_MAX_DENSO / maior) * passo))) / passo : Math.min(2, 4096 / maior);
+      const densidade = cavada ? porQuadrado / naPagina : Math.max(1, k);
       const c = document.createElement('canvas');
       c.width = Math.round(m.largura * k);
       c.height = Math.round(m.altura * k);
@@ -1787,9 +1818,14 @@
       if (paraFora && m.terreno) {
         paraFora.continuar(Infinity);
         const celula = m.terreno.celula * k;
-        // num mapa grande a imagem guardada é pouca para o tamanho que vai: pinta de novo, direto na saída
-        if (celula > paraFora.k * 1.1) paraFora.pintarEm(x, Math.min(16, celula), 0, 0, paraFora.colunas, paraFora.linhas, 0, 0);
-        else x.drawImage(paraFora.canvas, 0, 0, paraFora.colunas * celula, paraFora.linhas * celula);
+        // a imagem guardada é pouca para o tamanho que vai: pinta de novo, direto na saída, aos pedaços (a tela não trava)
+        if (celula > paraFora.k * 1.1) {
+          const P = 32;
+          for (let j = 0; j < paraFora.linhas; j += P) {
+            for (let i = 0; i < paraFora.colunas; i += P) paraFora.pintarEm(x, celula, i, j, Math.min(paraFora.colunas, i + P), Math.min(paraFora.linhas, j + P), 0, 0);
+            await new Promise((ok) => setTimeout(ok));
+          }
+        } else x.drawImage(paraFora.canvas, 0, 0, paraFora.colunas * celula, paraFora.linhas * celula);
       } else if (m.imagem) {
         if (!fundo) throw new Error('a imagem do mapa não foi encontrada');
         const f = m.fundo ?? { x: 0, y: 0, largura: m.largura, altura: m.altura };
@@ -1818,7 +1854,7 @@
         // o nome de quem está na lixeira não vai
         marcador: (i) => {
           const v = nomeDoMarcador(i);
-          return v.sumida ? { ...v, nome: i.texto ?? '' } : v;
+          return v.sumida ? { ...v, nome: i.coisa ? '' : (i.texto ?? '') } : v;
         },
       };
       if (cavada) tr.masmorra = doMapa();
@@ -1833,8 +1869,8 @@
       extras.forEach(fecharImagem);
       const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/png'));
       if (!blob) throw new Error('não deu para gerar a imagem');
-      await salvarItem('Mapas', `${m.nome}.png`, new Uint8Array(await blob.arrayBuffer()));
-      onaviso(cavada ? `Mapa salvo na Galeria, pasta Mapas, sem o que é só do mestre. Na mesa, use como fundo da página com grade de ${porQuadrado} (cada quadrado tem ${porQuadrado} pontos).` : 'Mapa salvo na Galeria, pasta Mapas, sem o que é só do mestre. Na mesa, use essa imagem como fundo da página.', false);
+      await salvarItem('Mapas', `${m.nome}.png`, marcarDensidade(new Uint8Array(await blob.arrayBuffer()), densidade));
+      onaviso(cavada ? `Mapa salvo na Galeria, pasta Mapas, sem o que é só do mestre. Na mesa, use como fundo da página com grade de ${naPagina} (cada quadrado tem ${naPagina} pontos).` : 'Mapa salvo na Galeria, pasta Mapas, sem o que é só do mestre. Na mesa, use essa imagem como fundo da página.', false);
     } catch (e) {
       onaviso(`Não deu para enviar o mapa: ${e instanceof Error ? e.message : e}`, false);
     } finally {
@@ -2089,7 +2125,7 @@
     labirinto: 'Arraste a área. Um clique na beira de um quadrado põe ou tira uma parede.',
     icone: '',
     nome: 'Clique onde o nome vai ficar.',
-    marcador: 'Clique no lugar para ligar a uma entrada.',
+    marcador: 'Clique no lugar para marcar: um lugar, uma pessoa, outro mapa, um texto...',
     viagem: 'Clique nos lugares por onde a viagem passa.',
     clima: 'Arraste do meio para fora.',
     nevoa: '',
@@ -2367,13 +2403,24 @@
               <div class="quem"><IconeTipo tipo={e.tipo} tamanho={20} /> <div><b>{e.nome}</b><small>{tipoNome(e.tipo)}</small></div></div>
               {#if e.texto}<p class="trecho">{textoPlano(e.texto).slice(0, 180)}{textoPlano(e.texto).length > 180 ? '…' : ''}</p>{/if}
               <button type="button" class="mu-b pri" onclick={() => onabrirentrada(e.id)}>Abrir</button>
+            {:else if item.coisa}
+              {@const c = item.coisa}
+              {@const nome = nomeDaCoisa(oficina, c)}
+              {#if nome === null}<p class="mu-vazio">“{item.texto}” foi para a lixeira ou não existe mais.</p>
+              {:else}
+                <div class="quem"><IconeTipo tipo={`@${c.tipo}`} tamanho={20} /> <div><b>{nome}</b><small>{PASTAS_PRONTAS.find((p) => p.tipo === c.tipo)?.um}</small></div></div>
+                <div class="previa"><Previa {oficina} coisa={c} l={212} a={110} /></div>
+                {#if ehSecreta(oficina, c)}<p class="mu-vazio">É só do mestre: este marcador não vai na imagem da mesa.</p>{/if}
+                <button type="button" class="mu-b pri" onclick={() => onabrirentrada(chaveDaCoisa(c))}>Abrir</button>
+              {/if}
             {:else}
               <p class="mu-vazio">{item.entrada && oficina.entradas.has(item.entrada) ? 'A entrada deste marcador está na lixeira.' : 'Este marcador não tem entrada.'}</p>
             {/if}
-            <span class="mu-rotulo">{e ? 'Ligar a outra' : 'Ligar a uma entrada'}</span>
+            <span class="mu-rotulo">{e || item.coisa ? 'Ligar a outra' : 'Ligar a uma entrada'}</span>
             <Escolher entradas={oficina.vivas} fora={new Set(e ? [e.id] : [])} rotulo="Entrada do marcador" {tipoNome}
-              onescolher={(x) => trocarItem({ ...item, entrada: x })}
-              oncriar={(nome) => { const n = novaEntrada(nome, 'lugar'); oficina.fazer({ entradas: [n], mapas: [{ ...m, itens: m.itens.map((i) => (i.id === item.id ? { ...item, entrada: n.id } : i)) }] }); }} />
+              onescolher={(x) => trocarItem({ ...item, entrada: x, coisa: undefined, texto: undefined })}
+              oncriar={(nome) => { const n = novaEntrada(nome, 'lugar'); oficina.fazer({ entradas: [n], mapas: [{ ...m, itens: m.itens.map((i) => (i.id === item.id ? { ...item, entrada: n.id, coisa: undefined, texto: undefined } : i)) }] }); }} />
+            <button type="button" class="mu-b mini" onclick={() => (buscando = 'troca')}><Library size={13} /> Buscar da biblioteca</button>
           {:else}
             {#if item.tipo === 'rio'}
               <OpcoesDoRio jeito={item} largura={item.largura} onmudar={(v) => mudarRio(item, v)} />
@@ -2501,8 +2548,9 @@
           {:else if caixa.tipo === 'marcador'}
             <strong>O que fica aqui?</strong>
             <Escolher entradas={oficina.vivas} rotulo="O que fica aqui" dica="Digite um nome" {tipoNome}
-              onescolher={(x) => marcar(x)} oncriar={(nome) => { const n = novaEntrada(nome, 'lugar'); marcar(n.id, n); }} />
+              onescolher={(x) => marcar({ entrada: x })} oncriar={(nome) => { const n = novaEntrada(nome, 'lugar'); marcar({ entrada: n.id }, n); }} />
             <small class="mu-vazio">Se não existir, dá para criar aqui mesmo.</small>
+            <button type="button" class="mu-b mini" title="Gente, lugares, outros mapas, murais, textos..." onclick={() => (buscando = 'novo')}><Library size={13} /> Buscar da biblioteca</button>
             <button type="button" class="mu-b mini" onclick={() => (caixa = null)}>Cancelar</button>
           {:else}
             <form class="escala" onsubmit={guardarEscala}>
@@ -2521,7 +2569,10 @@
 {#if tamanhoAberto}<TamanhoDoMapa mapa={m} onaplicar={redimensionado} onfechar={() => (tamanhoAberto = false)} />{/if}
 {#if gerarAberto}<GerarContinente mapa={m} onusar={usarContinente} onfechar={() => (gerarAberto = false)} />{/if}
 
+{#if buscando}<BuscarDaBiblioteca {oficina} imagens={false} titulo="O que fica aqui?" confirmar="Marcar no mapa" fora={new Set([`mapa:${m.id}`])} onescolher={achou} onfechar={() => (buscando = null)} />{/if}
+
 <style>
+  .previa { border: 1px solid var(--borda); border-radius: var(--raio-p); overflow: hidden; }
   .ed { display: flex; flex-direction: column; height: 100%; min-height: 0; }
   .ed > header { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--borda); min-width: 0; }
   .titulo { flex: 0 1 280px; font-family: var(--serif) !important; font-size: 15px !important; font-weight: 600; }

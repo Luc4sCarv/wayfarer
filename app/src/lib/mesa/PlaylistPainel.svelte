@@ -54,7 +54,7 @@
   let miniFalhou = $state(new Set<string>());
   const marcarFalha = (v: string) => { miniFalhou = new Set(miniFalhou).add(v); };
   async function escolherCapa() {
-    const c = await escolherImagem({ titulo: 'Capa da playlist', atual: lista.capa });
+    const c = await escolherImagem({ titulo: 'Capa da playlist', recorte: 'quadrado', atual: lista.capa });
     if (c) oncapalista(lista.id, c);
   }
   function abrirLista(id: string) {

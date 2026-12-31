@@ -13,7 +13,7 @@
     falhou = false;
   });
   async function escolher() {
-    const caminho = await escolherImagem({ titulo: 'Imagem do personagem' });
+    const caminho = await escolherImagem({ titulo: 'Imagem do personagem', recorte: 'quadrado' });
     if (caminho) await c.enviarRetrato(await arquivoDaBiblioteca(caminho));
   }
 </script>

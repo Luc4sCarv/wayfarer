@@ -49,7 +49,7 @@
   import { rolarAtaqueFicha, rolarTeste } from './lib/rolagensFicha';
   import BarraClassica from './lib/ficha/blocos/BarraClassica.svelte';
   import Classica from './lib/ficha/classica/Classica.svelte';
-  import { carregarUi, guardarContas, guardarPrefs, layoutPadrao, modoPadrao, nomeTamanho, normalizarLayout, prefsLayout, temaDe, temaEfetivo, espacamentoDe, type Espacamento, type ItemLayout, type ModoFicha, type TemaEscolha } from './lib/fichaUi';
+  import { carregarUi, guardarContas, guardarPrefs, layoutAberto, layoutPadrao, modoPadrao, nomeTamanho, normalizarLayout, prefsLayout, temaDe, temaEfetivo, espacamentoDe, type Espacamento, type ItemLayout, type ModoFicha, type TemaEscolha } from './lib/fichaUi';
   import { observarApp, temaDoApp, type TemaApp } from './lib/temaApp';
   import type { ResultadoFicha } from './lib/rolagensFicha';
   import { arquivosDisponivel, iniciarUrls, removerRetrato as apagarRetrato, salvarRetrato, urlArquivo } from './lib/arquivos';
@@ -354,7 +354,8 @@
     layout = l;
     if (uiId && salvar) guardarPrefs(uiId, prefsLayout(l));
   }
-  function restaurarLayout() {
+  function restaurarLayout(aberto = false) {
+    if (aberto) return setLayout(layoutAberto());
     layout = layoutPadrao();
     if (uiId) guardarPrefs(uiId, { layout: undefined, layoutV: undefined });
   }
@@ -457,6 +458,7 @@
     try {
       const { bytes, ext } = await prepararRetrato(arq);
       ficha.retrato = await salvarRetrato(uiId, ext, bytes);
+      delete ficha.tokenFoco; // era da imagem antiga
     } catch (e) {
       retratoErro = e instanceof ErroRetrato ? e.message : 'Não foi possível salvar a imagem.';
     }
@@ -464,6 +466,7 @@
   async function removerRetrato() {
     retratoErro = '';
     delete ficha.retrato;
+    delete ficha.tokenFoco;
     if (uiId) await apagarRetrato(uiId);
   }
 

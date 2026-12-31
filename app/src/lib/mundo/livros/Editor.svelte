@@ -3,13 +3,13 @@
   // junta ou separa parágrafos (Enter, apagar na borda, apagar ou colar sobre vários) é feito aqui, para um trecho só
   // do mestre nunca virar público sem querer. O desfazer é daqui, e o texto vai para o disco enquanto é escrito.
   import { onMount, untrack, type Snippet } from 'svelte';
-  import { Bold, ImagePlus, Italic, List, ListOrdered, Lock, Redo2, Undo2 } from 'lucide-svelte';
+  import { Bold, ImagePlus, Italic, Library, List, ListOrdered, Lock, Redo2, Undo2 } from 'lucide-svelte';
   import type { Lingua } from '../../lingua/modelo';
   import { planoDaLinha } from '../livro';
   import { gravador } from '../disco';
   import type { Reconhecedor } from '../nomes';
   import { escreverTexto, type TipoBloco } from '../texto';
-  import { comQuebra, letrasAte, linhaDe, paragrafo, paragrafoDe, ponto, porCursor, type Lugar } from './blocos';
+  import { comQuebra, letrasAte, linhaDe, paragrafo, paragrafoDe, ponto, porCursor, trecho, type Lugar } from './blocos';
   import { escritaEmSvg } from './letrasNoTexto';
   import { enviarDoPc, escolherImagem } from '../../seletorImagem';
   import Aparencia from '../pagina/Aparencia.svelte';
@@ -21,7 +21,7 @@
   import '../pagina/folha.css';
   import { ehImagem, formatoDe, imagemDe, porFormato, porImagem, vestir } from '../pagina/vestir';
 
-  let { capitulo, texto, reconhecedor, linguas, estilos, onestilos, onsalvar, onlinhas, onabrirentrada, onaviso, cercar, topo, rotulo = 'Texto do capítulo' }: {
+  let { capitulo, texto, reconhecedor, linguas, estilos, onestilos, onsalvar, onlinhas, onabrirentrada, onaviso, onbiblioteca, cercar, topo, rotulo = 'Texto do capítulo' }: {
     capitulo: string;
     /** o texto ao abrir; depois o editor é o dono dele (um editor por capítulo) */
     texto: string;
@@ -36,6 +36,8 @@
     /** as linhas, depois de uma pausa (contagem e painéis) */
     onlinhas: (linhas: string[]) => void;
     onabrirentrada: (id: string) => void;
+    /** abre a janela "Buscar da biblioteca"; o que for escolhido volta por `porDaBiblioteca` */
+    onbiblioteca?: () => void;
     /** o que vai em volta do texto (a folha de um documento) */
     cercar?: Snippet<[Snippet]>;
     /** o que fica no alto da página, antes do texto (o título do capítulo) */
@@ -735,6 +737,57 @@
     const c = await escolherImagem({ titulo: 'Imagem no texto' });
     if (c && el) inserirImagem(c, onde);
   }
+  // ---------- da biblioteca ----------
+  let guardada: Range | null = null;
+  function abrirBiblioteca() {
+    guardada = faixa()?.cloneRange() ?? null;
+    onbiblioteca?.();
+  }
+  /** Os nomes entram onde o cursor estava, ligados ao que são; o que é só do mestre ganha um parágrafo só do mestre. */
+  export function porDaBiblioteca(l: readonly { nome: string; chave: string; secreta: boolean }[], imagens: readonly string[]) {
+    const r = guardada && el.contains(guardada.startContainer) ? guardada : null;
+    guardada = null;
+    let p = r ? fim(r) : (doCursor() ?? (el.lastElementChild as HTMLElement));
+    passo();
+    if (ehImagem(p)) {
+      const novo = vestido('') as HTMLElement;
+      p.after(novo);
+      p = novo;
+    }
+    const doMestre = p.hasAttribute('data-mestre');
+    const aqui = l.filter((x) => doMestre || !x.secreta);
+    const nomes = (de: typeof aqui) => de.flatMap((x, i) => [...(i ? [document.createTextNode(', ')] : []), trecho({ v: x.nome, m: x.chave })]);
+    let fica = p, o = (p.textContent ?? '').length;
+    if (aqui.length) {
+      o = r && r.endContainer.isConnected ? letrasAte(p, r.endContainer, r.endOffset) : o;
+      const antes = (p.textContent ?? '').slice(0, o), depois = (p.textContent ?? '').slice(o);
+      const nos = [...(antes && !/\s$/.test(antes) ? [document.createTextNode(' ')] : []), ...nomes(aqui), ...(/^[\s.,;:!?)]/.test(depois) ? [] : [document.createTextNode(' ')])];
+      if (!p.textContent) p.replaceChildren(...nos);
+      else {
+        const [no, k] = ponto(p, o);
+        const lugar = document.createRange();
+        // dentro de outro nome ligado não: logo depois dele
+        const ligado = (no.nodeType === Node.TEXT_NODE ? no.parentElement : (no as Element))?.closest('[data-mencao]');
+        if (ligado) lugar.setStartAfter(ligado);
+        else lugar.setStart(no, k);
+        for (const n of [...nos].reverse()) lugar.insertNode(n);
+      }
+      o += nos.reduce((s, n) => s + (n.textContent ?? '').length, 0);
+    }
+    const secretos = l.filter((x) => !aqui.includes(x));
+    if (secretos.length) {
+      const novo = vestido('') as HTMLElement;
+      novo.setAttribute('data-mestre', '');
+      novo.replaceChildren(...nomes(secretos));
+      p.after(novo);
+      if (!aqui.length) [fica, o] = [novo, (novo.textContent ?? '').length];
+    }
+    fecharFim();
+    el.focus({ preventScroll: true });
+    porCursor(fica, Math.min(o, (fica.textContent ?? '').length));
+    alterou();
+    for (const src of imagens) inserirImagem(src, fica);
+  }
   async function trocarImagem() {
     const p = escolhida;
     if (!p) return;
@@ -886,6 +939,7 @@
     <button type="button" class="mu-b ico mini solto" aria-label="Lista" title="Lista" aria-pressed={aqui.t === 'ul'} onclick={() => tipo('ul')}><List size={14} /></button>
     <button type="button" class="mu-b ico mini solto" aria-label="Lista numerada" title="Lista numerada" aria-pressed={aqui.t === 'ol'} onclick={() => tipo('ol')}><ListOrdered size={14} /></button>
     <button type="button" class="mu-b ico mini solto" aria-label="Pôr uma imagem" title="Pôr uma imagem no texto" onclick={porDaGaleria}><ImagePlus size={14} /></button>
+    {#if onbiblioteca}<button type="button" class="mu-b ico mini solto" aria-label="Buscar da biblioteca" title="Buscar da biblioteca: cita gente, lugares, mapas, textos... e põe imagens (Ctrl+clique no nome abre)" onclick={abrirBiblioteca}><Library size={14} /></button>{/if}
     <span class="risco"></span>
     <button type="button" class="mu-b mini solto segredo" aria-pressed={aqui.mestre} title="Marcar este trecho como só do mestre: não sai na exportação nem no mundo dado a um amigo" onclick={segredo}><Lock size={13} /> Só do mestre</button>
     {#if linguas.length}

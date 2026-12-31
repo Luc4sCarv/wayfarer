@@ -611,7 +611,7 @@
 
   // ---------- criar arrastando da barra ----------
   const barraDeCriar: [Tipo, string][] = $derived([
-    ...(mundo && !fluxo ? [['biblioteca', 'Buscar da biblioteca'] as [Tipo, string]] : []),
+    ...(mundo ? [['biblioteca', 'Buscar da biblioteca'] as [Tipo, string]] : []),
     ...(fluxo ? FORMAS.map((f): [Tipo, string] => [f.id, f.nome]) : [['texto', 'Novo cartão'] as [Tipo, string]]),
     ...(mundo ? [['entrada', 'Entrada'] as [Tipo, string]] : []),
     ...(fluxo ? [] : [['nota', 'Outro mural'] as [Tipo, string], ['imagem', 'Imagem'] as [Tipo, string]]),
@@ -1259,7 +1259,7 @@
           <button type="button" onclick={() => void criar('imagem', undefined, undefined, oferta!)}><IconeImagem size={15} /> Imagem</button>
         {/if}
         {#if mundo}<button type="button" onclick={() => void criar('entrada', undefined, oferta!.onde, oferta!)}><BookUser size={15} /> Entrada</button>{/if}
-        {#if mundo && !fluxo}<button type="button" onclick={() => void criar('biblioteca', undefined, undefined, oferta!)}><Library size={15} /> Da biblioteca…</button>{/if}
+        {#if mundo}<button type="button" onclick={() => void criar('biblioteca', undefined, undefined, oferta!)}><Library size={15} /> Da biblioteca…</button>{/if}
       </div>
     {/if}
     {#if escolha}

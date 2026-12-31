@@ -221,7 +221,7 @@
   .dica { font-size: 10.5px; color: var(--muted); }
   .card.clic:hover { border-color: var(--sage); background: var(--sel); }
   .avatar { flex: none; width: 44px; height: 44px; border-radius: var(--raio); background: var(--campo); border: 1px solid var(--borda); display: grid; place-items: center; font-family: var(--serif); font-size: 20px; overflow: hidden; }
-  .avatar img { width: 100%; height: 100%; object-fit: cover; }
+  .avatar img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 10%; }
   .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .nome { font-family: var(--serif); font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sub, .meta { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -503,6 +503,8 @@ export interface Ficha {
   anotacoes: string;
   /** Imagem do personagem: caminho relativo em %APPDATA% (retratos/<id>-<n>.<ext>). Ausente = só a inicial. */
   retrato?: string;
+  /** o pedaço do retrato que aparece no token (frações); ausente = o app escolhe */
+  tokenFoco?: { x: number; y: number; l: number };
   // campos livres da ficha em jogo (texto/contadores digitados; não entram em cálculos; ausente = vazio)
   resistencias?: string;
   reducaoDano?: string;

@@ -42,7 +42,7 @@
 
 <span class="previa" style:width={`${l}px`} style:height={`${a}px`} aria-hidden="true">
   {#if entrada}
-    {#if entrada.imagem && urlBiblioteca(entrada.imagem)}<img src={urlBiblioteca(entrada.imagem)} alt="" draggable="false" loading="lazy" decoding="async" />
+    {#if entrada.imagem && urlBiblioteca(entrada.imagem)}<img class="retrato" src={urlBiblioteca(entrada.imagem)} alt="" draggable="false" loading="lazy" decoding="async" />
     {:else if entrada.texto}<span class="texto">{textoPlano(entrada.texto).slice(0, 200)}</span>
     {:else}<IconeTipo tipo={entrada.tipo} tamanho={34} />{/if}
   {:else if mapa}
@@ -74,6 +74,7 @@
 <style>
   .previa { display: flex; align-items: center; justify-content: center; overflow: hidden; color: var(--muted); background: var(--campo); pointer-events: none; }
   img { width: 100%; height: 100%; object-fit: cover; }
+  .retrato { object-position: 50% 10%; }
   svg:not(:global(.lucide)) { width: 100%; height: 100%; padding: 8px; box-sizing: border-box; }
   rect { fill: var(--superf-2); stroke: var(--borda-forte); stroke-width: 3; }
   rect.q-grupo { fill: none; stroke-dasharray: 12 8; }

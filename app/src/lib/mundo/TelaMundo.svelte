@@ -5,7 +5,7 @@
   import { confirmar } from '../ui/confirmar';
   import Arvore from './Arvore.svelte';
   import Busca from './Busca.svelte';
-  import type { Coisa } from './coisas';
+  import { daChave, nomeDaCoisa, type Coisa } from './coisas';
   import FichaEntrada from './FichaEntrada.svelte';
   import EscolherCapa from './estante/EscolherCapa.svelte';
   import { livroDe as livroDoMundo } from './estante/capas';
@@ -91,7 +91,12 @@
     const atual = oficina.meta.ultimo;
     if (atual?.tipo !== u.tipo || atual.id !== u.id) oficina.anotar({ meta: { ...oficina.meta, ultimo: u } });
   }
+  /** `id` de uma entrada, ou o que um texto e um marcador citam ("mapa:<id>") */
   function abrirEntrada(id: string | null) {
+    if (id?.includes(':')) {
+      const c = daChave(id);
+      return nomeDaCoisa(oficina, c) === null ? avisar('Isso foi para a lixeira ou não existe mais.', false) : abrirCoisa(c);
+    }
     aba = 'biblioteca';
     entrada = id;
     if (id) lembrar({ tipo: 'entrada', id });

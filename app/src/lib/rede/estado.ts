@@ -30,6 +30,8 @@ export interface EstadoRede {
   /** efeitos visuais contínuos ligados agora (menu FX) e se os jogadores podem lançar */
   fx: EventoFx[];
   fxJogadores: boolean;
+  /** a foto do token de cada jogador, em tamanho bom: id do jogador -> data URL */
+  fotos: Record<string, string>;
   /** imagens de fundo já recebidas: id -> data URL (só a do fundo atual fica guardada) */
   imagens: Record<string, string>;
   /** imagens que estão chegando em partes (Y14b): id -> quantas partes já vieram, de quantas, quando começou e quando veio a última */
@@ -67,6 +69,7 @@ export const estadoInicialRede = (papel: PapelRede = 'jogador'): EstadoRede => (
   audio: null,
   fx: [],
   fxJogadores: true,
+  fotos: {},
   imagens: {},
   progresso: {},
   envios: [],
@@ -135,6 +138,7 @@ export function reduzir(e: EstadoRede, m: DoServidor): EstadoRede {
         audio: m.estado.audio ? { estado: m.estado.audio, recebidoEm: Date.now() } : null,
         fx: m.estado.fx ?? [],
         fxJogadores: m.estado.fxJogadores !== false,
+        fotos: {}, // chegam logo depois
         imagens: manterImagem(e.imagens, m.estado.mapa),
         envios: m.estado.envios ?? [],
         arquivos: manterArquivos(e.arquivos, m.estado.envios ?? []),
@@ -143,6 +147,10 @@ export function reduzir(e: EstadoRede, m: DoServidor): EstadoRede {
         livros: m.estado.livros ?? [],
         aviso: '',
       };
+    case 'fotoToken': {
+      const { [m.id]: _antiga, ...fotos } = e.fotos;
+      return { ...e, fotos: m.dados ? { ...fotos, [m.id]: m.dados } : fotos };
+    }
     case 'livros':
       return { ...e, livros: m.lista };
     case 'mensagem': {

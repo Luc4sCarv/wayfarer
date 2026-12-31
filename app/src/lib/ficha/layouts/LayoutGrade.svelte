@@ -572,7 +572,8 @@
       <b>Editar widgets</b>
       <span class="mut peq">Arraste pela alça para mover; solte sobre a barra de outro widget para empilhar (abas). Arraste uma aba para reordenar, trocar de pilha ou, soltando fora, desfazer. Puxe as bordas para redimensionar.</span>
       <span class="sp"></span>
-      <button type="button" onclick={() => c.restaurarLayout()}>Restaurar padrão</button>
+      <button type="button" title="O mais usado no alto e o resto em abas" onclick={() => c.restaurarLayout()}>Restaurar padrão</button>
+      <button type="button" title="Cada parte da ficha na sua caixa, sem abas para trocar" onclick={() => c.restaurarLayout(true)}>Tudo à mostra</button>
       <button type="button" class="destaque" onclick={() => c.setEditandoLayout(false)}>Concluir</button>
       {#if ocultos.length}
         <div class="w-ocultos">
@@ -608,7 +609,7 @@
                   title={editando ? 'Clique para ver; arraste para reordenar ou mover' : undefined}
                   onclick={() => cliqueNaAba(it.id, m)}
                   onpointerdown={(e) => iniciarAba(e, m, it.id)}
-                >{def(m).rotulo}</button>
+                >{def(m).curto ?? def(m).rotulo}</button>
               {/each}
               {#if marcadorFim(it)}<span class="w-ins" aria-hidden="true"></span>{/if}
             </div>

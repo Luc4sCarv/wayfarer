@@ -58,7 +58,7 @@ function quebrar(g: CanvasRenderingContext2D, nome: string): string[] {
   return r;
 }
 
-/** desenha o miolo da imagem num quadrado, sem esticar */
+/** desenha a imagem num quadrado, sem esticar: no meio da largura e perto do topo (numa em pé, é onde está o rosto) */
 function quadrado(g: CanvasRenderingContext2D, img: CanvasImageSource, x: number, y: number, lado: number, raio: number) {
   const { width: w, height: h } = img as ImageBitmap;
   const s = Math.min(w, h);
@@ -66,7 +66,7 @@ function quadrado(g: CanvasRenderingContext2D, img: CanvasImageSource, x: number
   g.beginPath();
   g.roundRect(x, y, lado, lado, raio);
   g.clip();
-  g.drawImage(img, (w - s) / 2, (h - s) / 2, s, s, x, y, lado, lado);
+  g.drawImage(img, (w - s) / 2, (h - s) * 0.1, s, s, x, y, lado, lado);
   g.restore();
 }
 

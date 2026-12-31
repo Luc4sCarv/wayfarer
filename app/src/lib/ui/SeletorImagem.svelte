@@ -5,7 +5,7 @@
   import { fade, scale } from 'svelte/transition';
   import { ChevronDown, ChevronRight, Crop, Folder, FolderOpen, ImagePlus, Monitor, Search, WandSparkles, X } from 'lucide-svelte';
   import { daParaFiltrar, filtrarImagem } from '../filtro/filtro';
-  import { recortarImagem } from '../recorte/recorte';
+  import { daParaRecortar, recortarImagem } from '../recorte/recorte';
   import { dur } from '../anim';
   import { arquivosDisponivel, urlBiblioteca } from '../arquivos';
   import { acharNo, buscarItens, lerTudo, nomeDaPasta, pastaPai, raizDe, separarCaminho, trilha, type Item, type NoPasta } from '../biblioteca';
@@ -99,13 +99,24 @@
   async function trocarPor(como: (caminho: string) => Promise<string | null>) {
     const nova = await como(selecionado);
     if (!nova) return;
+    // recortou e depois filtrou: continua sendo a já recortada
+    if (como === recortarImagem || (recortada && selecionado === recortada)) recortada = nova;
     await recarregar();
     selecionado = nova;
     irPara(separarCaminho(nova).pasta);
     await tick();
     caixa?.focus();
   }
-  const salvar = () => selecionado && fechar(selecionado);
+  /** a que acabou de ser recortada aqui não pergunta de novo */
+  let recortada = '';
+  async function salvar() {
+    const p = pedido;
+    if (!p || !selecionado) return;
+    if (!p.recorte || selecionado === recortada || !daParaRecortar(selecionado)) return fechar(selecionado);
+    const c = await recortarImagem(selecionado, { forma: p.recorte, inteira: true, titulo: p.titulo });
+    if (c && pedido === p) fechar(c);
+    else caixa?.focus();
+  }
 
   onMount(() => {
     registrarSeletorImagem((p) => {

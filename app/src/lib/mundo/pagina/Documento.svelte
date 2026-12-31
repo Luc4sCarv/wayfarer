@@ -2,6 +2,8 @@
   // Um documento aberto: a folha no meio, com o editor de texto dentro dela, e o painel do papel e dos enfeites.
   import { tick, untrack } from 'svelte';
   import { ArrowLeft, Copy, Download, Minus, PanelRight, Plus, Redo2, Trash2, Undo2 } from 'lucide-svelte';
+  import BuscarDaBiblioteca from '../BuscarDaBiblioteca.svelte';
+  import { paraTexto } from '../coisas';
   import { escolherImagem } from '../../seletorImagem';
   import { gravador } from '../disco';
   import { LIMITES_LIVRO, arrumarPaginas, novoCapitulo, paginasDe, semMestreNoTexto, type Livro } from '../livro';
@@ -70,6 +72,8 @@
   const podeRefazer = $derived(daqui(oficina.futuro.at(-1), 'depois'));
   const desfazer = () => { if (podeVoltar) oficina.desfazer(); };
   const refazer = () => { if (podeRefazer) oficina.refazer(); };
+
+  let buscando = $state(false);
 
   // ---------- páginas ----------
   const textoDaPagina = (id: string) => oficina.textos.get(id)?.texto ?? '';
@@ -551,7 +555,7 @@
     {:else}
       {#key capitulo.id}
         <Editor bind:this={editor} rotulo="Texto do documento" capitulo={capitulo.id} texto={untrack(() => oficina.textos.get(capitulo.id)?.texto ?? '')} reconhecedor={semNomes} linguas={letradas} estilos={oficina.meta.estilos ?? NENHUM} onestilos={(e) => oficina.mudarMeta({ estilos: e }, 'estilos')} {onaviso}
-          onsalvar={(id, t) => oficina.guardarTexto(id, t)} onlinhas={() => {}} {onabrirentrada}>
+          onsalvar={(id, t) => oficina.guardarTexto(id, t)} onlinhas={() => {}} {onabrirentrada} onbiblioteca={() => (buscando = true)}>
           {#snippet cercar(corpo)}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div class="mesa" bind:this={mesa} style="padding:{34 + beira.c * PX * esc}px {30 + beira.l * PX * esc}px {60 + beira.b * PX * esc}px {30 + beira.l * PX * esc}px" onpointerdown={pegar} ondblclick={(ev) => { const id = (ev.target as Element).closest<HTMLElement>('[data-peca]')?.dataset.peca ?? ((ev.target as Element).closest('.moldura-peca') ? escolhida : null); if (id && folha.pecas.find((p) => p.id === id)?.txt !== undefined) { escolher(id, false); editando = id; } }}
@@ -602,6 +606,8 @@
     <PainelFolha folha={daqui0} {mexendo} onmoldura={mexerNaMoldura} onmoldurapadrao={() => porMoldura(undefined)} {peca} bind:aba linguas={letradas} onfolha={mudarFolha} onpeca={trocar} onarte={porArte} ontexto={porTexto} ongaleria={porDaGaleria} ontirar={tirar} onduplicar={duplicar} onordem={ordem} onescrever={() => (editando = escolhida)} onnotexto={noTexto} />
   {/if}
 </div>
+
+{#if buscando}<BuscarDaBiblioteca {oficina} varios confirmar="Pôr no texto" onescolher={(l) => { buscando = false; const x = paraTexto(oficina, l); editor?.porDaBiblioteca(x.nomes, x.imagens); }} onfechar={() => (buscando = false)} />{/if}
 
 <style>
   .doc { display: grid; grid-template-columns: minmax(0, 1fr) 290px; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; }

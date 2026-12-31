@@ -3,10 +3,13 @@
 import { novoIdImagem } from './paginas';
 import { ehAnimavel, erroDeLadoAnimado, erroDeTamanhoAnimado, mimeDoArquivo } from './midia';
 import { abrirMidia } from './midiaNavegador';
+import { lerDensidade } from '../densidade';
 
 /** Maior lado da imagem guardada. */
 export const LADO_MAX = 4096;
-export const QUALIDADE = 0.86;
+/** o mapa feito no Mundos vem com mais pontos do que o tamanho dele na página (ver densidade.ts) */
+export const LADO_MAX_DENSO = 5120;
+export const QUALIDADE = 0.9;
 export const MINIATURA_L = 160;
 export const MINIATURA_A = 100;
 /** Maior arquivo aceito na origem (antes de reduzir). */
@@ -39,6 +42,8 @@ export interface FundoPreparado {
   mime: string;
   largura: number;
   altura: number;
+  /** quanto a imagem encolhe na página (1 = um ponto por ponto) */
+  escala?: number;
   miniatura: string | null;
   /** cor mais prevalente (#rrggbb) ou null */
   cor: string | null;
@@ -101,7 +106,7 @@ export function miniaturaDe(fonte: Fonte, l: number, a: number): string | null {
 }
 
 /**
- * Lê a imagem enviada, reduz (maior lado <= 4096) e recomprime em WebP (mantém transparência).
+ * Lê a imagem enviada, reduz (maior lado <= 4096; mapa denso, 5120) e recomprime em WebP (mantém transparência).
  * Se o resultado ficar maior que o original e nada precisou ser reduzido, guarda o original.
  */
 export async function prepararFundo(arquivo: Blob): Promise<FundoPreparado> {
@@ -116,7 +121,9 @@ export async function prepararFundo(arquivo: Blob): Promise<FundoPreparado> {
   }
   const l0 = fonte.width;
   const a0 = fonte.height;
-  const d = dimensoesReduzidas(l0, a0);
+  const densidade = lerDensidade(new Uint8Array(await arquivo.slice(0, 4096).arrayBuffer()));
+  const d = dimensoesReduzidas(l0, a0, densidade > 1 ? LADO_MAX_DENSO : LADO_MAX);
+  const escala = densidade > 1 ? { escala: l0 / densidade / d.largura } : {};
   const c = criarCanvas(d.largura, d.altura);
   const ctx = c.getContext('2d');
   if (!ctx) throw new Error('Não foi possível processar a imagem.');
@@ -132,11 +139,11 @@ export async function prepararFundo(arquivo: Blob): Promise<FundoPreparado> {
   if (blob && !(blob.size > arquivo.size && !d.reduziu && origemOk)) {
     const miniatura = miniaturaDe(c, d.largura, d.altura);
     if ('close' in fonte) fonte.close();
-    return { id: novoIdImagem(), bytes: new Uint8Array(await blob.arrayBuffer()), mime, largura: d.largura, altura: d.altura, miniatura, cor: corDe(c) };
+    return { id: novoIdImagem(), bytes: new Uint8Array(await blob.arrayBuffer()), mime, largura: d.largura, altura: d.altura, ...escala, miniatura, cor: corDe(c) };
   }
   const miniatura = miniaturaDe(c, d.largura, d.altura);
   if ('close' in fonte) fonte.close();
-  return { id: novoIdImagem(), bytes: new Uint8Array(await arquivo.arrayBuffer()), mime: arquivo.type, largura: l0, altura: a0, miniatura, cor: corDe(c) };
+  return { id: novoIdImagem(), bytes: new Uint8Array(await arquivo.arrayBuffer()), mime: arquivo.type, largura: l0, altura: a0, ...escala, miniatura, cor: corDe(c) };
 }
 
 

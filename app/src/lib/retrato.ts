@@ -1,6 +1,6 @@
-// Prepara a imagem do personagem: reduz (lado maior <= 768 px) e recomprime, para ficar leve em PC fraco.
+// Prepara a imagem do personagem: reduz (lado maior <= 1400 px) e recomprime, para ficar leve em PC fraco.
 // A parte de disco fica em arquivos.ts (salvarRetrato / removerRetrato).
-export const LADO_MAX_RETRATO = 768;
+export const LADO_MAX_RETRATO = 1400;
 
 /** Tamanho final mantendo a proporção; nunca amplia. */
 export function dimensoesReduzidas(w: number, h: number, max: number = LADO_MAX_RETRATO): { w: number; h: number } {
@@ -26,10 +26,11 @@ export async function prepararRetrato(arq: File): Promise<{ bytes: Uint8Array; e
   cv.height = h;
   const g = cv.getContext('2d');
   if (!g) throw new ErroRetrato('Não foi possível processar a imagem.');
+  g.imageSmoothingQuality = 'high';
   g.drawImage(bmp, 0, 0, w, h);
   bmp.close();
   const gerar = (tipo: string, q: number) => new Promise<Blob | null>((r) => cv.toBlob(r, tipo, q));
-  let blob = await gerar('image/webp', 0.85);
+  let blob = await gerar('image/webp', 0.9);
   let ext = 'webp';
   if (!blob || blob.type !== 'image/webp') {
     blob = await gerar('image/jpeg', 0.88);

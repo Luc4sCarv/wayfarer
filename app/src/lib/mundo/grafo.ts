@@ -49,9 +49,11 @@ function completar(nos: No[], arestas: Aresta[]): Grafo {
  * Uma linha por par de entradas: várias relações entre as mesmas duas se somam no texto, e a citação só vira linha
  * própria quando não há relação.
  */
-export function montarGrafo(entradas: readonly Entrada[], relacoes: ReadonlyMap<string, Ponta[]>, citadas?: (e: Entrada) => Iterable<string>): Grafo {
+export function montarGrafo(entradas: readonly Entrada[], relacoes: ReadonlyMap<string, Ponta[]>, citadas?: (e: Entrada) => Iterable<string>, coisas?: { nos: readonly Omit<No, 'grau'>[]; linhas: readonly (readonly [string, string, string, string])[] }): Grafo {
   const vivas = entradas.filter((e) => !e.apagadaEm);
   const nos: No[] = vivas.map((e) => ({ id: e.id, nome: e.nome, tipo: e.tipo, ...(e.imagem ? { imagem: e.imagem } : {}), etiquetas: e.etiquetas, apelidos: e.apelidos, criadaEm: e.criadaEm, grau: 0 }));
+  // mapas, murais, textos...: pontos como os outros (ver coisasNoGrafo.ts)
+  if (coisas) for (const c of coisas.nos) nos.push({ ...c, grau: 0 });
   const indice = new Map(nos.map((n, i) => [n.id, i]));
   const pares = new Map<number, Aresta>();
   const chave = (a: number, b: number) => (a < b ? a * nos.length + b : b * nos.length + a);
@@ -73,12 +75,18 @@ export function montarGrafo(entradas: readonly Entrada[], relacoes: ReadonlyMap<
   if (citadas) {
     for (let i = 0; i < vivas.length; i++) {
       for (const id of citadas(vivas[i])) {
-        const j = indice.get(id);
+        const j = indice.get(id.slice(id.indexOf(':') + 1));
         if (j === undefined || j === i) continue;
         const k = chave(i, j);
         if (!pares.has(k)) pares.set(k, { a: i, b: j, relacao: false, deA: 'cita', deB: 'é citado por' });
       }
     }
+  }
+  for (const [de, para, deA, deB] of coisas?.linhas ?? []) {
+    const a = indice.get(de), b = indice.get(para);
+    if (a === undefined || b === undefined || a === b) continue;
+    const k = chave(a, b);
+    if (!pares.has(k)) pares.set(k, { a, b, relacao: false, deA, deB });
   }
   return completar(nos, [...pares.values()]);
 }

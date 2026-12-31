@@ -154,7 +154,7 @@ export type CapituloComTexto = ReturnType<typeof capitulosDe> extends Generator<
 
 // reconhecer um capítulo longo custa: vale enquanto o texto e os nomes não mudarem
 const nosCapitulos = new Map<string, { texto: string; chave: string; em: Set<string> }>();
-function citadosNoCapitulo(c: CapituloComTexto, r: Reconhecedor): Set<string> {
+export function citadosNoCapitulo(c: CapituloComTexto, r: Reconhecedor): Set<string> {
   const ja = nosCapitulos.get(c.id);
   if (ja && ja.texto === c.texto && ja.chave === r.chave) return ja.em;
   const em = new Set<string>();

@@ -64,7 +64,7 @@
   $effect(() => {
     const rel = relRetrato;
     foto = undefined;
-    if (rel) void miniaturaDoRetrato(rel).then((u) => rel === relRetrato && (foto = u)).catch(() => {});
+    if (rel) void miniaturaDoRetrato(rel, f?.tokenFoco).then((u) => rel === relRetrato && (foto = u)).catch(() => {});
   });
 
   type AbaResumo = 'ataques' | 'habilidades' | 'magias';
@@ -287,7 +287,7 @@
   select:focus, input:focus { outline: 1px solid var(--sage); }
   .cab { display: flex; gap: 10px; align-items: flex-start; }
   .foto { flex: none; width: 56px; height: 56px; border-radius: var(--raio); background: var(--campo); border: 1px solid var(--borda); display: grid; place-items: center; font-family: var(--serif); font-size: 24px; overflow: hidden; }
-  .foto img { width: 100%; height: 100%; object-fit: cover; }
+  .foto img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 10%; }
   .id { flex: 1; min-width: 0; }
   h2 { font-family: var(--serif); font-weight: 400; font-size: 19px; margin: 0; overflow-wrap: anywhere; }
   .sub { color: var(--muted); font-size: 12px; }

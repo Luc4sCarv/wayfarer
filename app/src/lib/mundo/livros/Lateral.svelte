@@ -2,8 +2,10 @@
   // Ao lado do capítulo: quem da Biblioteca aparece nele, e os nomes que ainda não são de ninguém.
   import { Plus } from 'lucide-svelte';
   import IconeTipo from '../IconeTipo.svelte';
+  import { PASTAS_PRONTAS, coisasDe } from '../coisas';
   import { nomesSoltos, quemAparece } from '../livro';
   import { novaEntrada } from '../modelo';
+  import { dobrar } from '../nomes';
   import type { Oficina } from '../oficina.svelte';
 
   let { oficina, linhas, onabrirentrada, onaviso }: {
@@ -23,7 +25,9 @@
       })
       .sort((a, b) => b.vezes - a.vezes || a.e.nome.localeCompare(b.e.nome, 'pt')),
   );
-  const soltos = $derived(nomesSoltos(linhas, oficina.reconhecedor));
+  // um mapa, um mural ou um livro com esse nome já existe: não é gente que falta criar
+  const deCoisas = $derived(new Set(PASTAS_PRONTAS.flatMap((p) => (p.tipo === 'visao' ? [] : coisasDe(oficina, p.tipo))).map((c) => dobrar(c.nome))));
+  const soltos = $derived(nomesSoltos(linhas, oficina.reconhecedor).filter((s) => !deCoisas.has(dobrar(s.nome))));
   function criar(nome: string) {
     oficina.fazer({ entradas: [novaEntrada(nome, tipo)] });
     onaviso(`“${nome}” entrou na Biblioteca.`);

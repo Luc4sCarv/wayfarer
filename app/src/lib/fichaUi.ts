@@ -48,8 +48,11 @@ export const ALTURA_MIN = 48;
 export const ALTURA_MAX = 2400;
 /** Passo (px) do ajuste de altura (arrasto e teclado). */
 export const ALTURA_PASSO = 4;
-/** Versão do formato de layout salvo. Layouts de versões anteriores (6.4 a 6.6.1) não têm este marcador e voltam ao padrão. */
-export const LAYOUT_VERSAO = 2;
+/**
+ * Versão do formato de layout salvo. Layouts de versões anteriores (6.4 a 6.6.1) não têm este marcador e voltam ao padrão.
+ * 2 e 3 têm o mesmo formato; o 3 diz que foi salvo depois do arranjo em abas da 0.3.1 (ver `layoutSalvo`).
+ */
+export const LAYOUT_VERSAO = 3;
 
 export interface ItemLayout {
   /** chave do item: o widget (ou, numa pilha, um dos widgets) que ele representa */
@@ -68,6 +71,8 @@ export interface ItemLayout {
 export interface DefWidget {
   id: WidgetId;
   rotulo: string;
+  /** nome na aba, quando o inteiro é comprido */
+  curto?: string;
   colunas: number;
   fixo?: boolean;
   /** altura padrão em px (ausente = automática) */
@@ -86,22 +91,37 @@ export const WIDGETS: DefWidget[] = [
   { id: 'pv', rotulo: 'Pontos de vida', colunas: 4 },
   { id: 'pm', rotulo: 'Pontos de mana', colunas: 4 },
   { id: 'ataques', rotulo: 'Ataques', colunas: 8 },
-  { id: 'habilidades', rotulo: 'Habilidades e poderes', colunas: 8 },
+  { id: 'habilidades', rotulo: 'Habilidades e poderes', curto: 'Habilidades', colunas: 8 },
   { id: 'magias', rotulo: 'Magias', colunas: 8 },
-  { id: 'sobre', rotulo: 'Sobre o personagem', colunas: 8 },
+  { id: 'sobre', rotulo: 'Sobre o personagem', curto: 'Sobre', colunas: 8 },
   { id: 'defesa', rotulo: 'Defesa e armadura', colunas: 8 },
   { id: 'pericias', rotulo: 'Perícias', colunas: 4 },
-  { id: 'deslocamento', rotulo: 'Tamanho e deslocamento', colunas: 4 },
-  { id: 'proficiencias', rotulo: 'Proficiências e idiomas', colunas: 4 },
+  { id: 'deslocamento', rotulo: 'Tamanho e deslocamento', curto: 'Deslocamento', colunas: 4 },
+  { id: 'proficiencias', rotulo: 'Proficiências e idiomas', curto: 'Proficiências', colunas: 4 },
   { id: 'equipamento', rotulo: 'Equipamento', colunas: 4 },
   { id: 'notas', rotulo: 'Anotações', colunas: 4 },
   { id: 'condicoes', rotulo: 'Condições', colunas: 4 },
   { id: 'recursos', rotulo: 'Recursos', colunas: 4 },
-  { id: 'defesas', rotulo: 'Resistências e imunidades', colunas: 4 },
+  { id: 'defesas', rotulo: 'Resistências e imunidades', curto: 'Resistências', colunas: 4 },
   { id: 'sentidos', rotulo: 'Sentidos', colunas: 4 },
-  { id: 'globais', rotulo: 'Modificadores globais', colunas: 4 },
+  { id: 'globais', rotulo: 'Modificadores globais', curto: 'Globais', colunas: 4 },
 ];
-/** Widgets que já nascem empilhados no layout padrão (o primeiro é a chave e a aba inicial). */
+/**
+ * O arranjo padrão (0.3.1): o que se usa em jogo fica no alto e o resto em abas, para a ficha caber em pouca rolagem.
+ * Cada linha é um widget ou uma pilha (o primeiro é a chave e a aba inicial), com as colunas dela.
+ */
+const ARRANJO_PADRAO: [WidgetId[], number][] = [
+  [['cabecalho'], 6], [['retrato'], 2], [['pv'], 4], [['pm'], 4],
+  [['atributos'], 8],
+  [['condicoes', 'recursos'], 4],
+  [['defesa'], 8],
+  // antes das perícias: na ficha estreita (uma coluna) a ordem é esta
+  [['ataques', 'habilidades', 'magias', 'equipamento'], 8],
+  [['pericias'], 4],
+  [['deslocamento', 'proficiencias', 'sentidos', 'defesas', 'globais'], 8],
+  [['notas', 'sobre'], 8],
+];
+/** A pilha do arranjo "Tudo à mostra" (o padrão até a 0.3.0). */
 export const PILHA_PADRAO: WidgetId[] = ['ataques', 'habilidades', 'magias', 'sobre'];
 
 /** Larguras rápidas (frações da grade): Pequeno, Médio, Grande, Inteiro. */
@@ -124,8 +144,21 @@ export function alturaDe(v: unknown): number | null {
 
 const novoItem = (w: DefWidget): ItemLayout => ({ id: w.id, colunas: w.colunas, altura: w.altura ?? null, visivel: true });
 
-/** Layout padrão: o catálogo em ordem, com a pilha Ataques/Habilidades/Magias/Sobre já formada. */
+/** Layout padrão: em abas (ver ARRANJO_PADRAO). Widget do catálogo que não esteja lá entra no fim. */
 export function layoutPadrao(cat: DefWidget[] = WIDGETS): ItemLayout[] {
+  const lista: ItemLayout[] = [];
+  for (const [ids, colunas] of ARRANJO_PADRAO) {
+    const l = ids.filter((id) => cat.some((w) => w.id === id));
+    const def = cat.find((w) => w.id === l[0]);
+    if (def) lista.push({ ...novoItem(def), colunas, ...(l.length > 1 ? { pilha: l, ativa: l[0] } : {}) });
+  }
+  const postos = new Set(lista.flatMap(membrosDe));
+  for (const w of cat) if (!postos.has(w.id)) lista.push(novoItem(w));
+  return lista;
+}
+
+/** "Tudo à mostra": o catálogo em ordem, cada widget no seu lugar, com a pilha Ataques/Habilidades/Magias/Sobre. */
+export function layoutAberto(cat: DefWidget[] = WIDGETS): ItemLayout[] {
   const pilha = PILHA_PADRAO.filter((id) => cat.some((w) => w.id === id));
   const lista: ItemLayout[] = [];
   for (const w of cat) {
@@ -332,7 +365,7 @@ export interface PrefsFicha {
   modo?: ModoFicha;
   /** tema escolhido para esta ficha (ausente = seguir o tema do app) */
   tema?: TemaEscolha;
-  /** layout dos widgets desta ficha (ausente = padrão); só vale com `layoutV` igual a LAYOUT_VERSAO */
+  /** layout dos widgets desta ficha (ausente = padrão); só vale com o `layoutV` (ver `layoutSalvo`) */
   layout?: ItemLayout[];
   layoutV?: number;
   /** remove contornos e fundo de caixa dos widgets (6.11); ausente = com contornos */
@@ -355,6 +388,17 @@ function coresSalvas(v: unknown): { cores?: Cores } {
   return semCores(c) ? {} : { cores: c };
 }
 
+const forma = (l: ItemLayout[]) => JSON.stringify(l.map((i) => [i.id, i.colunas, i.altura, i.visivel, i.pilha ?? []]));
+/**
+ * O layout guardado de uma ficha, ou nada (= o padrão). Até a 0.3.0, trocar de aba já gravava o arranjo inteiro: quem só fez
+ * isso nunca arrumou nada e passa para o padrão novo; qualquer outra mudança é da pessoa e fica.
+ */
+function layoutSalvo(layout: unknown, versao: unknown): Pick<PrefsFicha, 'layout' | 'layoutV'> {
+  if (!Array.isArray(layout) || (versao !== 2 && versao !== LAYOUT_VERSAO)) return {};
+  const l = normalizarLayout(layout);
+  return versao === 2 && forma(l) === forma(layoutAberto()) ? {} : { layout: l, layoutV: LAYOUT_VERSAO };
+}
+
 /** Prefs para gravar um layout (com o marcador de versão). */
 export const prefsLayout = (l: ItemLayout[]): Pick<PrefsFicha, 'layout' | 'layoutV'> => ({ layout: l, layoutV: LAYOUT_VERSAO });
 
@@ -375,7 +419,7 @@ export function uiDeJson(texto: string | null): UiFicha {
       fichas[id] = {
         ...(ehModo(p.modo) ? { modo: p.modo } : {}),
         ...(tema !== 'auto' ? { tema } : {}),
-        ...(Array.isArray(p.layout) && p.layoutV === LAYOUT_VERSAO ? { layout: normalizarLayout(p.layout), layoutV: LAYOUT_VERSAO } : {}),
+        ...layoutSalvo(p.layout, p.layoutV),
         ...(p.semBordas === true ? { semBordas: true } : {}),
         ...(espacamentoDe(p.espacamento) !== 'normal' ? { espacamento: espacamentoDe(p.espacamento) } : {}),
         ...coresSalvas(p.cores),

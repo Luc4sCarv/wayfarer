@@ -1,6 +1,6 @@
 <script lang="ts">
   // Uma entrada da Biblioteca: nome, imagem, campos do tipo, texto, relações, fichas e o que é só do mestre.
-  import { BookUser, Clock, Dices, ExternalLink, ImagePlus, Link2, Lock, MapPin, MessagesSquare, Plus, Spline, Trash2, WandSparkles, X } from 'lucide-svelte';
+  import { BookUser, Clock, Dices, ExternalLink, ImagePlus, Library, Link2, Lock, MapPin, MessagesSquare, Plus, Spline, Trash2, WandSparkles, X } from 'lucide-svelte';
   import { daParaFiltrar, filtrarImagem } from '../filtro/filtro';
   import { pronta } from '../lingua/modelo';
   import { urlBiblioteca } from '../arquivos';
@@ -11,7 +11,8 @@
   import GeradorDeNomes from './linguas/GeradorDeNomes.svelte';
   import { filhasDe, pastaVisivel } from './historico';
   import { CORES_ETIQUETA, agoraIso, novaEntrada, tipoPorId, tiposDoMundo, type Campo, type Entrada } from './modelo';
-  import type { Coisa } from './coisas';
+  import BuscarDaBiblioteca from './BuscarDaBiblioteca.svelte';
+  import { juntarCoisas, type Coisa } from './coisas';
   import CoisasLigadas from './CoisasLigadas.svelte';
   import { capitulosDe, quemFala } from './nomes';
   import { escreverData, escreverQuando, lerDataEscrita, problemaDoQuando, type DataMundo } from './tempo';
@@ -58,6 +59,7 @@
   let sorteando = $state('');
   const imagem = $derived(e.imagem ? urlBiblioteca(e.imagem) : '');
   const pontas = $derived(oficina.relacoes.get(id) ?? []);
+  let buscando = $state(false);
   /** os mapas com um marcador desta entrada */
   const noMapa = $derived(
     oficina.mapas.flatMap((mapa) => {
@@ -159,7 +161,7 @@
     if (c) oficina.mudarEntrada(id, { imagem: c });
   }
   async function imagemDaGaleria() {
-    const c = await escolherImagem({ titulo: 'Imagem da entrada', atual: e.imagem });
+    const c = await escolherImagem({ titulo: 'Imagem da entrada', recorte: 'livre', atual: e.imagem });
     if (c) oficina.mudarEntrada(id, { imagem: c });
   }
   const ligadas = $derived(e.fichas.flatMap((f) => personagens.filter((p) => p.id === f)));
@@ -276,17 +278,16 @@
 
   <section>
     <h3>Texto</h3>
-    <EditorTexto valor={e.texto} rotulo="Texto" dica="Clique para escrever. Nomes de outras entradas viram ligações sozinhos." entradas={oficina.vivas} reconhecedor={oficina.reconhecedor} propria={id}
+    <EditorTexto {oficina} valor={e.texto} rotulo="Texto" dica="Clique para escrever. Nomes de outras entradas viram ligações sozinhos." entradas={oficina.vivas} reconhecedor={oficina.reconhecedor} propria={id}
       onmudar={(v) => { if (v !== e.texto) oficina.mudarEntrada(id, { texto: v }, 'texto'); }} {onabrir}
       oncriar={(nome) => { const n = criada(nome, 'outro'); oficina.fazer({ entradas: [n] }); return n.id; }} />
   </section>
 
-  {#if e.coisas?.length}
-    <section>
-      <h3>Da biblioteca</h3>
-      <CoisasLigadas {oficina} {id} onabrir={onabrircoisa} />
-    </section>
-  {/if}
+  <section>
+    <h3>Da biblioteca</h3>
+    <CoisasLigadas {oficina} {id} onabrir={onabrircoisa} />
+    <button type="button" class="mu-b mini juntar" title="Mapas, murais, textos, documentos e línguas que têm a ver com esta entrada" onclick={() => (buscando = true)}><Library size={13} /> Buscar da biblioteca</button>
+  </section>
 
   <section>
     <h3><Spline size={14} /> Relações</h3>
@@ -343,7 +344,7 @@
   <section class="mestre" aria-label="Só do mestre">
     <h3><Lock size={14} /> Só do mestre</h3>
     <p class="mu-rotulo">Segredos ficam aqui. Não vão para os jogadores.</p>
-    <EditorTexto valor={e.mestre} rotulo="Só do mestre" dica="Clique para escrever um segredo." entradas={oficina.vivas} reconhecedor={oficina.reconhecedor} propria={id}
+    <EditorTexto {oficina} segredo valor={e.mestre} rotulo="Só do mestre" dica="Clique para escrever um segredo." entradas={oficina.vivas} reconhecedor={oficina.reconhecedor} propria={id}
       onmudar={(v) => { if (v !== e.mestre) oficina.mudarEntrada(id, { mestre: v }, 'mestre'); }} {onabrir}
       oncriar={(nome) => { const n = criada(nome, 'outro'); oficina.fazer({ entradas: [n] }); return n.id; }} />
   </section>
@@ -364,13 +365,16 @@
   </section>
 </article>
 
+{#if buscando}<BuscarDaBiblioteca {oficina} varios imagens={false} aceita={['mapa', 'mural', 'fluxo', 'texto', 'documento', 'lingua', 'visao']} confirmar="Juntar" fora={new Set((e.coisas ?? []).map((c) => `${c.tipo}:${c.id}`))}
+  onescolher={(l) => { buscando = false; oficina.mudarEntrada(id, { coisas: juntarCoisas(e.coisas, l) }); }} onfechar={() => (buscando = false)} />{/if}
+
 <style>
   .ent { max-width: 760px; margin: 0 auto; padding: 18px 24px 40px; display: flex; flex-direction: column; gap: 16px; }
   header { display: flex; gap: 14px; align-items: flex-start; }
   .retrato { position: relative; flex: none; }
   .img { width: 108px; height: 108px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 0; overflow: hidden; border: 1px dashed var(--borda-forte); border-radius: var(--raio); background: var(--campo); color: var(--muted); font: inherit; font-size: 11px; cursor: pointer; }
   .img:hover { background: var(--hover); }
-  .img img { width: 100%; height: 100%; object-fit: cover; }
+  .img img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 10%; }
   .retrato .tira { position: absolute; top: 4px; right: 4px; }
   .retrato .filtra { position: absolute; top: 4px; left: 4px; }
   .titulo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }

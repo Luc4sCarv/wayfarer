@@ -489,18 +489,20 @@ export interface FundoNovo {
   mime: string;
   largura: number;
   altura: number;
+  /** imagem densa: aparece menor do que os pontos que tem */
+  escala?: number;
 }
 
-/** Põe a imagem na página (no canto, escala 1) e ajusta o canvas para cobrir toda a imagem. */
+/** Põe a imagem na página (no canto) e ajusta o canvas para cobrir toda a imagem. */
 export function aplicarFundo(p: Pagina, f: FundoNovo, miniatura: string | null, corAuto: string | null = null): Pagina {
   // a página fica do tamanho da imagem (a última célula pode ser parcial): sem faixa sobrando
   const cobre = (px: number) => Math.min(500, Math.max(1, Math.round((px / p.celulaPx) * 10_000) / 10_000));
   return {
     ...p,
-    fundo: { ...f, x: 0, y: 0, escala: 1 },
+    fundo: { ...f, x: 0, y: 0, escala: f.escala ?? 1 },
     corFundoAuto: corAuto,
-    colunas: cobre(f.largura),
-    linhas: cobre(f.altura),
+    colunas: cobre(f.largura * (f.escala ?? 1)),
+    linhas: cobre(f.altura * (f.escala ?? 1)),
     miniatura: miniatura && miniatura.length <= MAX_MINIATURA ? miniatura : p.miniatura,
   };
 }

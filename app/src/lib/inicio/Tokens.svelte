@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Pencil, Plus, Trash2 } from 'lucide-svelte';
+  import { Crop, Pencil, Plus, Trash2 } from 'lucide-svelte';
   import EditorMoldura from '../tokens/EditorMoldura.svelte';
   import { excluirMoldura, relerMolduras, suasMolduras, type MolduraGuardada } from '../tokens/molduras.svelte';
   import { confirmar } from '../ui/confirmar';
@@ -9,7 +9,8 @@
   import type { FichaSalva } from '../fichas';
   import type { Ficha } from '../regras/tipos';
   import { MOLDURAS, ehMoldura, type MolduraId } from '../regras/molduras';
-  import { miniaturaDoRetrato } from '../rede/miniatura';
+  import { fotoDoToken, lerRetrato } from '../rede/miniatura';
+  import { escolherQuadro } from '../recorte/recorte';
   import { barrasDaMoldura, urlMoldura } from '../mesa/moldurasSvg';
 
   let { fichas, onmudar }: { fichas: FichaSalva[]; onmudar: (id: string, f: Ficha) => void } = $props();
@@ -35,11 +36,18 @@
 
   let foto = $state<string | undefined>();
   const retrato = $derived(atual?.ficha.retrato);
+  const foco = $derived(atual?.ficha.tokenFoco);
   $effect(() => {
-    const rel = retrato;
+    const [rel, f] = [retrato, foco];
     foto = undefined;
-    if (rel) void miniaturaDoRetrato(rel).then((u) => rel === retrato && (foto = u)).catch(() => {});
+    if (rel) void fotoDoToken(rel, f).then((u) => rel === retrato && f === foco && (foto = u));
   });
+  async function ajustarFoto() {
+    const s = atual, rel = retrato;
+    if (!s || !rel) return;
+    const novo = await escolherQuadro(() => lerRetrato(rel), s.ficha.tokenFoco, 'O que aparece no token');
+    if (novo) onmudar(s.id, { ...s.ficha, tokenFoco: novo });
+  }
 
   function escolher(m: MolduraId | undefined) {
     if (!atual) return;
@@ -77,6 +85,7 @@
           {@render token(moldura, 132)}
           <span class="nome">{nome(atual)}</span>
         </div>
+        {#if foto}<button type="button" class="criar ajustar" onclick={ajustarFoto}><Crop size={14} /> Ajustar a foto</button>{/if}
         <div class="opcoes" role="group" aria-label="Molduras">
           <button type="button" class="op" class:on={!moldura} aria-pressed={!moldura} onclick={() => escolher(undefined)}>{@render token(undefined, 56)}<span>Sem moldura</span></button>
           {#each MOLDURAS as m (m.id)}
@@ -122,6 +131,7 @@
   .barra.redonda, .barra.redonda i { border-radius: var(--raio-pilula); }
   .barra i { display: block; height: 100%; }
   .previa .tk { margin-top: 16px; }
+  .ajustar { align-self: center; }
   .nome { margin-top: 16px; max-width: 100%; padding: 2px 8px; border-radius: var(--raio-xs); background: rgba(0, 0, 0, 0.7); color: #fff; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; text-align: center; }
   .tk { position: relative; display: block; flex: none; }
   .miolo { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 50%; background: #1b1b1b; color: #fff; font-weight: 600; overflow: hidden; }

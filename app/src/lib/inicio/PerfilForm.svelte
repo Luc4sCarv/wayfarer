@@ -12,7 +12,7 @@
     foco?: boolean;
   } = $props();
   async function escolher() {
-    const c = await escolherImagem({ titulo: 'Foto do perfil', atual: avatar || undefined });
+    const c = await escolherImagem({ titulo: 'Foto do perfil', recorte: 'quadrado', atual: avatar || undefined });
     if (c) onavatar(c);
   }
   let el: HTMLInputElement | undefined = $state();

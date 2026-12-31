@@ -6,7 +6,7 @@
   import { dur } from '../anim';
   import { extensaoDe, lerArquivoBiblioteca, mimeDeArquivo } from '../arquivos';
   import { salvarItem, separarCaminho } from '../biblioteca';
-  import { FORMAS, caixaInicial, medidasGiradas, moverCaixa, puxarCaixa, registrarRecorte, type Caixa, type FormaDoRecorte, type PedidoRecorte } from './recorte';
+  import { FORMAS, caixaDoFoco, caixaInicial, focoDaCaixa, medidasGiradas, moverCaixa, puxarCaixa, registrarRecorte, type Caixa, type FormaDoRecorte, type PedidoRecorte } from './recorte';
 
   let pedido = $state.raw<PedidoRecorte | null>(null);
   let imagem = $state.raw<ImageBitmap | null>(null);
@@ -28,14 +28,14 @@
 
   async function abrir(x: PedidoRecorte) {
     erro = '';
-    forma = 'livre';
+    forma = x.quadro ? 'circulo' : (x.forma ?? 'livre');
     giro = 0;
     espelho = false;
     imagem = null;
     pedido = x;
     try {
-      imagem = await createImageBitmap(new Blob([(await lerArquivoBiblioteca(x.caminho)) as BlobPart], { type: mimeDeArquivo(x.caminho) }));
-      c = caixaInicial(imagem.width, imagem.height, 0);
+      imagem = await createImageBitmap(x.quadro ? await x.quadro.ler() : new Blob([(await lerArquivoBiblioteca(x.caminho)) as BlobPart], { type: mimeDeArquivo(x.caminho) }));
+      c = x.quadro ? caixaDoFoco(imagem.width, imagem.height, x.quadro.foco) : caixaInicial(imagem.width, imagem.height, p);
     } catch {
       erro = 'Esta imagem não abriu.';
     }
@@ -95,6 +95,10 @@
 
   async function salvar() {
     if (!pedido || !imagem || salvando) return;
+    if (pedido.quadro) {
+      pedido.quadro.resolver(focoDaCaixa(c, imagem.width, imagem.height));
+      return fechar(null);
+    }
     salvando = true;
     try {
       const reduz = Math.min(1, 4096 / Math.max(c.w, c.h));
@@ -134,7 +138,7 @@
 {#if pedido}
   <div class="fundo recorte" transition:fade|global={{ duration: dur(140) }} role="presentation">
     <div bind:this={caixa} class="janela" role="dialog" aria-modal="true" aria-label="Recortar a imagem" tabindex="-1" transition:scale|global={{ duration: dur(160), start: 0.97 }}>
-      <h2><Crop size={18} /> Recortar</h2>
+      <h2><Crop size={18} /> {pedido.titulo ?? 'Recortar'}</h2>
       <div class="palco" bind:clientWidth={largura} bind:clientHeight={altura}>
         {#if erro}<p role="alert">{erro}</p>{/if}
         {#if imagem}
@@ -148,18 +152,19 @@
           </div>
         {/if}
       </div>
-      <div class="opcoes">
+      {#if !pedido.quadro}<div class="opcoes">
         <div class="formas" role="group" aria-label="Forma do recorte">
           {#each FORMAS as f (f.id)}<button type="button" aria-pressed={forma === f.id} onclick={() => { forma = f.id; recomecar(); }}>{f.nome}</button>{/each}
         </div>
         <label>Giro <input type="range" min="-180" max="180" aria-label="Giro da imagem" value={giro} oninput={(e) => { giro = e.currentTarget.valueAsNumber; recomecar(); }} /><output>{giro}°</output></label>
         <button type="button" title="Girar 90 graus" aria-label="Girar 90 graus" onclick={() => { giro = giro + 90 > 180 ? giro - 270 : giro + 90; recomecar(); }}><RotateCw size={15} /></button>
         <button type="button" title="Espelhar" aria-label="Espelhar" aria-pressed={espelho} onclick={() => (espelho = !espelho)}><FlipHorizontal2 size={15} /></button>
-      </div>
+      </div>{/if}
       <footer>
-        <span>{Math.round(c.w)} × {Math.round(c.h)} pontos. O original não muda; o recorte vai para a pasta “Recortes”.</span>
-        <button type="button" onclick={() => fechar(null)}>Cancelar</button>
-        <button type="button" class="pri" disabled={!imagem || salvando} onclick={salvar}>{salvando ? 'Salvando…' : 'Usar o recorte'}</button>
+        <span>{pedido.quadro ? 'Arraste o círculo e puxe os cantos. A imagem da ficha não muda.' : `${Math.round(c.w)} × ${Math.round(c.h)} pontos. O original não muda; o recorte vai para a pasta “Recortes”.`}</span>
+        <button type="button" onclick={() => fechar(null)}>{pedido.inteira ? 'Voltar' : 'Cancelar'}</button>
+        {#if pedido.inteira}<button type="button" onclick={() => fechar(pedido!.caminho)}>Usar inteira</button>{/if}
+        <button type="button" class="pri" disabled={!imagem || salvando} onclick={salvar}>{salvando ? 'Salvando…' : pedido.quadro ? 'Usar este pedaço' : 'Usar o recorte'}</button>
       </footer>
     </div>
   </div>

@@ -139,7 +139,7 @@
   .card-am { display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--painel); border: 1px solid var(--borda); border-radius: var(--raio-m); box-shadow: var(--elev-1); }
   .nome { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 0; border: 0; background: none; color: var(--texto); text-align: left; cursor: pointer; }
   .ret { flex: none; display: grid; place-items: center; width: 40px; height: 40px; overflow: hidden; border: 2px solid; border-radius: 50%; font-weight: 600; }
-  .ret img { width: 100%; height: 100%; object-fit: cover; }
+  .ret img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 10%; }
   .txt { display: flex; flex-direction: column; min-width: 0; }
   .txt strong, .txt small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .txt small { color: var(--muted); }

@@ -1,12 +1,15 @@
 <script lang="ts">
   // O grafo do mundo: pontos e linhas num canvas. Passar o mouse destaca os vizinhos, um clique resume, dois abrem,
   // puxar o "+" de um ponto a outro cria a relação. A mesma informação está na vista "Lista", para o teclado.
-  import { onMount, untrack } from 'svelte';
-  import { Focus, List, Maximize, Minus, Play, Plus, Search, SlidersHorizontal, Square, Waypoints, X } from 'lucide-svelte';
+  import { onMount, tick, untrack } from 'svelte';
+  import { Focus, Library, List, Maximize, Minus, Play, Plus, Search, SlidersHorizontal, Square, Waypoints, X } from 'lucide-svelte';
   import { dur } from '../anim';
   import { urlBiblioteca } from '../arquivos';
   import { observarApp } from '../temaApp';
   import { confirmar } from '../ui/confirmar';
+  import BuscarDaBiblioteca from './BuscarDaBiblioteca.svelte';
+  import { chaveDaCoisa, juntarCoisas, type Achado, type Coisa, type TipoCoisa } from './coisas';
+  import { TIPOS_DE_COISA, coisasNoGrafo, ehDeCoisa, umaCoisa } from './coisasNoGrafo';
   import Escolher from './Escolher.svelte';
   import FormRelacao from './FormRelacao.svelte';
   import IconeTipo from './IconeTipo.svelte';
@@ -23,6 +26,7 @@
     /** abrir já mostrando só o que está perto desta entrada */
     foco?: string | null;
     onfocado?: () => void;
+    /** o id de uma entrada, ou "mapa:<id>", "texto:<id>"... */
     onabrir: (id: string) => void;
     onaviso: (texto: string, desfaz?: boolean) => void;
     oncriarentrada: () => void;
@@ -59,7 +63,7 @@
   const inteiro = $derived.by(() => {
     const r = rec;
     const quais = segredos ? 'todas' : 'publicas';
-    return montarGrafo(oficina.vivas, oficina.relacoes, mencoes ? (e) => citacoesDe(e, r)[quais] : undefined);
+    return montarGrafo(oficina.vivas, oficina.relacoes, mencoes ? (e) => citacoesDe(e, r)[quais] : undefined, coisasNoGrafo(oficina, mencoes, segredos));
   });
   const g = $derived(filtrarGrafo(inteiro, filtro));
   const achados = $derived(busca.trim() ? acharNos(g, busca) : null);
@@ -80,7 +84,7 @@
   const porTipo = $derived.by(() => {
     const c = new Map<string, number>();
     for (const n of inteiro.nos) c.set(n.tipo, (c.get(n.tipo) ?? 0) + 1);
-    return tiposDoMundo(oficina.meta).filter((t) => c.has(t.id)).map((t) => ({ ...t, quantos: c.get(t.id)! }));
+    return [...tiposDoMundo(oficina.meta), ...TIPOS_DE_COISA].filter((t) => c.has(t.id)).map((t) => ({ id: t.id, nome: t.nome, quantos: c.get(t.id)! }));
   });
   const perto = $derived(filtro.perto ? (inteiro.nos[inteiro.indice.get(filtro.perto.id) ?? -1] ?? null) : null);
   const linhas = $derived.by(() => {
@@ -395,7 +399,7 @@
     if (!pintor || !desenhado || !sim) return;
     const [sx, sy] = local(ev);
     const i = pintor.noEm(cena(), sx, sy);
-    if (i !== null) onabrir(desenhado.nos[i].id);
+    if (i !== null) abrir(desenhado.nos[i].id);
   }
   function saiu() {
     if (!gesto && sobre !== null) {
@@ -430,7 +434,7 @@
     } else if (ev.key === '+' || ev.key === '=') zoom(1.25);
     else if (ev.key === '-') zoom(0.8);
     else if (ev.key === '0') enquadrar();
-    else if (ev.key === 'Enter' && escolhido) onabrir(escolhido);
+    else if (ev.key === 'Enter' && escolhido) abrir(escolhido);
   }
 
   // ---------- escolher, buscar, ligar ----------
@@ -448,7 +452,7 @@
     if (ev.key === 'Enter' && achados?.length) {
       ev.preventDefault();
       const i = achados[vezBusca++ % achados.length];
-      if (lista) return onabrir(g.nos[i].id);
+      if (lista) return abrir(g.nos[i].id);
       mostrar(g.nos[i].id);
     } else if (ev.key === 'Escape' && busca) {
       ev.preventDefault();
@@ -457,12 +461,43 @@
     }
   }
   function pedirRelacao(de: string, para: string, x: number, y: number) {
+    // mapa, mural, texto...: não há parentesco a escolher, ele fica junto da entrada
+    const a = coisaDo(de), b = coisaDo(para);
+    if (a.tipo !== 'entrada' || b.tipo !== 'entrada') {
+      ligandoDoResumo = false;
+      const [e, c] = a.tipo === 'entrada' ? [a, b] : [b, a];
+      if (e.tipo !== 'entrada') return onaviso('Para ligar esses dois, abra um deles e use “Buscar da biblioteca”.', false);
+      const ja = oficina.entradas.get(e.id)?.coisas;
+      const coisas = juntarCoisas(ja, [c]);
+      if (coisas.length === (ja?.length ?? 0)) return onaviso('Os dois já estão juntos.', false);
+      oficina.mudarEntrada(e.id, { coisas });
+      return onaviso('Ligação criada.');
+    }
     const L = pintor?.largura ?? 800;
     const A = pintor?.altura ?? 500;
     ligando = { de, para, x: Math.max(8, Math.min(x + 8, L - 276)), y: Math.max(8, Math.min(y + 8, A - 230)) };
   }
   const xDoResumo = () => (resumoNaEsquerda ? 300 : (pintor?.largura ?? 800) - 580);
-  const tipoNome = (t: string) => tipoPorId(oficina.meta, t).nome;
+  const tipoNome = (t: string) => (ehDeCoisa(t) ? umaCoisa(t) : tipoPorId(oficina.meta, t).nome);
+  /** o que é este ponto: uma entrada, um mapa, um texto... */
+  const coisaDo = (id: string): Pick<Coisa, 'tipo' | 'id'> => {
+    const t = inteiro.nos[inteiro.indice.get(id) ?? -1]?.tipo ?? '';
+    return { tipo: ehDeCoisa(t) ? (t.slice(1) as TipoCoisa) : 'entrada', id };
+  };
+  const abrir = (id: string) => onabrir(chaveDaCoisa(coisaDo(id)));
+  /** a janela "Buscar da biblioteca": achar um ponto, ou ligar o escolhido */
+  let buscando = $state<'mostrar' | 'ligar' | null>(null);
+  function achou(l: Achado[]) {
+    const para = buscando;
+    buscando = null;
+    const a = l[0];
+    if (!a || a.tipo === 'imagem') return;
+    if (para === 'ligar') return void (no && pedirRelacao(no.id, a.id, xDoResumo(), 80));
+    // um filtro pode estar escondendo o que se escolheu
+    if (!g.indice.has(a.id)) mudarFiltro({ semTipos: new Set([...filtro.semTipos].filter((t) => t !== inteiro.nos[inteiro.indice.get(a.id) ?? -1]?.tipo)), etiquetas: new Set(), soltas: false, perto: null });
+    lista = false;
+    void tick().then(() => mostrar(a.id));
+  }
   function ligar(p: Pedido) {
     const l = ligando;
     ligando = null;
@@ -667,7 +702,7 @@
         use:montar
         use:roda
         tabindex="0"
-        aria-label={`Grafo do mundo: ${g.nos.length} entradas e ${g.arestas.length} ligações. Setas movem, mais e menos aproximam; a vista Lista mostra o mesmo em texto.`}
+        aria-label={`Grafo do mundo: ${g.nos.length} pontos e ${g.arestas.length} ligações. Setas movem, mais e menos aproximam; a vista Lista mostra o mesmo em texto.`}
         style:cursor={cursor}
         onpointerdown={apertou}
         onpointermove={moveu}
@@ -684,6 +719,7 @@
       <label class="busca"><Search size={14} /><input type="search" aria-label="Achar no grafo" placeholder="Achar no grafo…" bind:value={busca} oninput={() => (vezBusca = 0)} onkeydown={teclaBusca} />
         {#if achados}<span class="quantos" role="status">{achados.length || 'nada'}</span>{/if}
       </label>
+      <button type="button" class="mu-b" title="Achar no grafo qualquer coisa do mundo" onclick={() => (buscando = 'mostrar')}><Library size={14} /> Buscar da biblioteca</button>
       <button type="button" class="mu-b" aria-expanded={painel} onclick={() => (painel = !painel)}><SlidersHorizontal size={14} /> Filtros{nFiltros ? ` (${nFiltros})` : ''}</button>
       <span class="folga"></span>
       {#if perto}
@@ -717,7 +753,7 @@
             {/each}
           </div>
         {/if}
-        <label><input type="checkbox" checked={filtro.soltas} onchange={() => mudarFiltro({ soltas: !filtro.soltas })} /> <span>Só entradas sem ligação</span></label>
+        <label><input type="checkbox" checked={filtro.soltas} onchange={() => mudarFiltro({ soltas: !filtro.soltas })} /> <span>Só o que está sem ligação</span></label>
         <label><input type="checkbox" bind:checked={mencoes} /> <span>Linhas das citações no texto</span></label>
         <label class="recuo"><input type="checkbox" bind:checked={segredos} disabled={!mencoes} /> <span>Citações de “Só do mestre”</span></label>
         <div class="pe">
@@ -732,10 +768,10 @@
         <ul>
           {#each linhas as x (x.n.id)}
             <li>
-              <button type="button" class="abre" onclick={() => onabrir(x.n.id)}><IconeTipo tipo={x.n.tipo} /> <strong>{x.n.nome}</strong> <small>{tipoPorId(oficina.meta, x.n.tipo).nome}</small></button>
+              <button type="button" class="abre" onclick={() => abrir(x.n.id)}><IconeTipo tipo={x.n.tipo} /> <strong>{x.n.nome}</strong> <small>{tipoNome(x.n.tipo)}</small></button>
               {#if x.ligadas.length}
                 <ul class="com">
-                  {#each x.ligadas as l (l.id)}<li><span>{l.rotulo}</span> <button type="button" class="mu-link" onclick={() => onabrir(l.id)}>{l.nome}</button></li>{/each}
+                  {#each x.ligadas as l (l.id)}<li><span>{l.rotulo}</span> <button type="button" class="mu-link" onclick={() => abrir(l.id)}>{l.nome}</button></li>{/each}
                 </ul>
               {:else}<p class="mu-vazio">Sem ligação.</p>{/if}
             </li>
@@ -762,7 +798,7 @@
         {#if nascendo}
           <button type="button" class="mu-b" onclick={() => { pararNascimento(); pintar(); }}><Square size={13} /> Parar</button>
         {:else if inteiro.nos.length > 1}
-          <button type="button" class="mu-b" title="As entradas aparecem na ordem em que foram criadas" onclick={nascer}><Play size={14} /> Ver o mundo nascer</button>
+          <button type="button" class="mu-b" title="Tudo aparece na ordem em que foi criado" onclick={nascer}><Play size={14} /> Ver o mundo nascer</button>
         {/if}
       </div>
       <div class="zoom" role="group" aria-label="Aproximar">
@@ -775,7 +811,7 @@
         <aside class="painel resumo" class:esquerda={resumoNaEsquerda} aria-label={`Resumo de ${no.nome}`}>
           <header>
             <span class="retrato">{#if no.imagem && urlBiblioteca(no.imagem)}<img src={urlBiblioteca(no.imagem)} alt="" />{:else}<IconeTipo tipo={no.tipo} tamanho={24} />{/if}</span>
-            <div><strong>{no.nome}</strong><small><IconeTipo tipo={no.tipo} tamanho={12} /> {tipoPorId(oficina.meta, no.tipo).nome}</small></div>
+            <div><strong>{no.nome}</strong><small><IconeTipo tipo={no.tipo} tamanho={12} /> {tipoNome(no.tipo)}</small></div>
             <button type="button" class="mu-b ico mini solto" aria-label="Fechar o resumo" onclick={() => escolher(null)}><X size={14} /></button>
           </header>
           {#if no.etiquetas.length}<p class="chips">{#each no.etiquetas as t (t)}<span class="mu-chip">{t}</span>{/each}</p>{/if}
@@ -788,9 +824,10 @@
           {:else}<p class="mu-vazio">Ainda sem ligação.</p>{/if}
           {#if ligandoDoResumo}
             <Escolher entradas={oficina.vivas} fora={new Set([no.id])} rotulo="Com quem" dica="Com quem? Digite um nome" {tipoNome} onescolher={(id) => pedirRelacao(no!.id, id, xDoResumo(), 80)} oncriar={(nome) => pedirRelacao(no!.id, criarCom(nome), xDoResumo(), 80)} />
+            <button type="button" class="mu-b mini" onclick={() => (buscando = 'ligar')}><Library size={13} /> Buscar da biblioteca</button>
           {/if}
           <div class="acoes">
-            <button type="button" class="mu-b pri mini" onclick={() => onabrir(no!.id)}>Abrir</button>
+            <button type="button" class="mu-b pri mini" onclick={() => abrir(no!.id)}>Abrir</button>
             <button type="button" class="mu-b mini" onclick={() => (ligandoDoResumo = !ligandoDoResumo)}>Ligar a…</button>
             {#if filtro.perto?.id !== no.id}<button type="button" class="mu-b mini" onclick={() => sóPerto(no!.id)}>Só o que está perto</button>{/if}
             {#if oficina.fixos.has(no.id)}<button type="button" class="mu-b mini" title="Este ponto volta a se arrumar sozinho" onclick={() => soltarPosicao(no!.id)}>Soltar posição</button>{/if}
@@ -806,6 +843,8 @@
     {/if}
   {/if}
 </div>
+
+{#if buscando}<BuscarDaBiblioteca {oficina} imagens={false} aceita={['entrada', 'mapa', 'mural', 'fluxo', 'texto', 'documento', 'lingua']} confirmar={buscando === 'ligar' ? 'Ligar' : 'Mostrar no grafo'} fora={new Set(buscando === 'ligar' && no ? [`${coisaDo(no.id).tipo}:${no.id}`] : [])} onescolher={achou} onfechar={() => (buscando = null)} />{/if}
 
 <style>
   .grafo { position: relative; height: 100%; overflow: hidden; }
@@ -846,7 +885,7 @@
   .resumo header strong { font-family: var(--serif); font-weight: 600; font-size: 16px; overflow-wrap: anywhere; }
   .resumo small { display: flex; align-items: center; gap: 4px; color: var(--muted); }
   .retrato { width: 52px; height: 52px; flex: none; display: grid; place-items: center; overflow: hidden; border-radius: var(--raio-circ); background: var(--campo); border: 1px solid var(--borda); }
-  .retrato img { width: 100%; height: 100%; object-fit: cover; }
+  .retrato img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 10%; }
   .chips { margin: 0; display: flex; flex-wrap: wrap; gap: 4px; }
   .chips .mu-chip { padding-right: 9px; }
   .liga { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; overflow-wrap: anywhere; }

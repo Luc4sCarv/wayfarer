@@ -18,7 +18,7 @@
   const temCapa = $derived(escolha.tipo === 'biblioteca' || (escolha.tipo === 'manter' && !!arte));
 
   async function escolher() {
-    const c = await escolherImagem({ titulo: 'Imagem de capa', atual: escolha.tipo === 'biblioteca' ? escolha.caminho : arte });
+    const c = await escolherImagem({ titulo: 'Imagem de capa', recorte: 'deitado', atual: escolha.tipo === 'biblioteca' ? escolha.caminho : arte });
     if (c) escolha = { tipo: 'biblioteca', caminho: c };
   }
   function remover() {

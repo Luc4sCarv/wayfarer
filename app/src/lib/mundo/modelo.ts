@@ -200,6 +200,16 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const RESERVADOS = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
 /** Serve como nome de arquivo e não sai da pasta. */
 export const idValido = (v: unknown): v is string => typeof v === 'string' && ID.test(v) && !RESERVADOS.test(v);
+/** o que um texto pode citar: uma entrada (o id dela) ou outra coisa do mundo ("mapa:<id>") */
+export function alvoValido(v: string): boolean {
+  const i = v.indexOf(':');
+  return i < 0 ? idValido(v) : COISAS_LIGADAS.includes(v.slice(0, i)) && idValido(v.slice(i + 1));
+}
+/** uma coisa do mundo que não é entrada, lida de um arquivo */
+export const coisaLida = (v: unknown): CoisaLigada | undefined => {
+  const c = v as { tipo?: unknown; id?: unknown } | null | undefined;
+  return c && COISAS_LIGADAS.includes(c.tipo as string) && idValido(c.id) ? { tipo: c.tipo as CoisaLigada['tipo'], id: c.id } : undefined;
+};
 
 // ---------- leitura ----------
 

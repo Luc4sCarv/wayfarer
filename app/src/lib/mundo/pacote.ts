@@ -139,7 +139,7 @@ export async function exportarMundo(m: MundoCarregado, lerImagem: (caminho: stri
   let entradas = [...m.entradas.values()].filter((e) => !e.apagadaEm && !secretas.has(e.id)).map((e) => (semMestre ? { ...e, mestre: '', relacoes: e.relacoes.filter((r) => !r.mestre && !secretas.has(r.para)) } : e));
   let murais = [...m.murais.values()].filter((x) => !x.apagadoEm).map((x) => (secretas.size ? semCartoesDe(x, secretas) : x));
   // sem segredos: saem as camadas do mestre, com tudo o que está nelas (e as imagens usadas só ali não vão junto)
-  const mapas = [...m.mapas.values()].filter((x) => !x.apagadoEm).map((x) => (semMestre ? semMarcadoresDe(semSegredos(x), secretas) : x));
+  let mapas = [...m.mapas.values()].filter((x) => !x.apagadoEm).map((x) => (semMestre ? semMarcadoresDe(semSegredos(x), secretas) : x));
   const linguas = [...m.linguas.values()].filter((x) => !x.apagadaEm && !(semMestre && x.soMestre));
   const livros = [...m.livros.values()].filter((x) => !x.apagadoEm && !(semMestre && documentoSecreto(x, m.textos))).map((x) => (semMestre ? livroSemSegredos(x, m.textos) : { ...x, capitulos: capitulosVivos(x) }));
   if (semMestre) {
@@ -147,6 +147,7 @@ export async function exportarMundo(m: MundoCarregado, lerImagem: (caminho: stri
     const vao = new Set([...mapas, ...linguas, ...livros, ...murais].map((x) => x.id));
     const vai = (c: { tipo: string; id: string }) => c.tipo === 'visao' || vao.has(c.id);
     murais = murais.map((x) => semCoisasFora(x, vai));
+    mapas = mapas.map((x) => (x.itens.some((i) => i.tipo === 'marcador' && i.coisa && !vai(i.coisa)) ? { ...x, itens: x.itens.filter((i) => !(i.tipo === 'marcador' && i.coisa && !vai(i.coisa))) } : x));
     entradas = entradas.map((e) => {
       if (!e.coisas || e.coisas.every(vai)) return e;
       const { coisas, ...resto } = e;

@@ -175,7 +175,7 @@
   import { resumoDeFicha } from '../rede/resumo';
   import { chaveDecisao, decisoesAReenviar, decisoesGuardadas, fichaParaMesa, guardarDecisao, pendentesDaFicha, type Decisao, type Decisoes } from '../homebrew/aprovacao';
   import type { EntradaHb } from '../homebrew/modelo';
-  import { miniaturaDoRetrato } from '../rede/miniatura';
+  import { fotoDoToken, miniaturaDoRetrato } from '../rede/miniatura';
   import { carregarPorta } from '../rede/porta';
   import { EVENTO_MIRANDO, EVENTO_ROLAGEM, RENOVA_MS, eventoRolagemValido, limparMesaAtiva, marcarMesaAtiva } from '../rede/ponte';
   import { abrirOuFocarJanelaAmeaca, noTauri } from '../janelas';
@@ -700,7 +700,7 @@
 
   // ---------- jogador: ficha na mesa ----------
   // manda a ficha (e o resumo/retrato) ao servidor sempre que ela muda, com um pequeno atraso
-  let miniCache: { rel: string; url: string | undefined } | null = null;
+  let miniCache: { de: string; mini: string | undefined; foto: string | undefined } | null = null;
   $effect(() => {
     const r = rede;
     const f = vinculada?.ficha;
@@ -708,8 +708,9 @@
     // homebrew vai ao mestre como "pendente" até ele aprovar (Y12); sem homebrew a ficha segue igual
     const plana = fichaParaMesa(JSON.parse(JSON.stringify(f)) as Ficha, decisoesHb);
     const t = setTimeout(async () => {
-      if (plana.retrato && miniCache?.rel !== plana.retrato) miniCache = { rel: plana.retrato, url: await miniaturaDoRetrato(plana.retrato) };
-      r.definirPerfil({ ficha: plana, resumo: resumoDeFicha(plana), retrato: plana.retrato ? miniCache?.url : undefined });
+      const de = plana.retrato ? JSON.stringify([plana.retrato, plana.tokenFoco]) : '';
+      if (de && miniCache?.de !== de) miniCache = { de, mini: await miniaturaDoRetrato(plana.retrato, plana.tokenFoco), foto: await fotoDoToken(plana.retrato, plana.tokenFoco) };
+      r.definirPerfil({ ficha: plana, resumo: resumoDeFicha(plana), retrato: de ? miniCache?.mini : undefined, foto: de ? miniCache?.foto : undefined });
     }, 400);
     return () => clearTimeout(t);
   });
@@ -1420,7 +1421,7 @@
       const rel = await salvarArquivoMapa(mesaId, nomeDoFundo(prep.id, prep.mime), prep.bytes);
       const base = paginaNova === undefined ? pg : criarPagina(pg, paginaNova, undefined, carregarPadroes());
       const antigo = paginaAtual(base).fundo?.arquivo;
-      const novo = mudarPagina(base, base.atualId, (p) => aplicarFundo(p, { arquivo: rel, id: prep.id, mime: prep.mime, largura: prep.largura, altura: prep.altura }, prep.miniatura, prep.cor));
+      const novo = mudarPagina(base, base.atualId, (p) => aplicarFundo(p, { arquivo: rel, id: prep.id, mime: prep.mime, largura: prep.largura, altura: prep.altura, ...(prep.escala ? { escala: prep.escala } : {}) }, prep.miniatura, prep.cor));
       aplicar(novo);
       if (antigo && !arquivosEmUso(novo.paginas).has(antigo)) void removerArquivoMapa(antigo);
       painelMapa = null;
@@ -1972,7 +1973,7 @@
   function retratoDoToken(t: Token): string | null {
     const js = redeSt.jogadores;
     const j = (t.dono ? js.find((x) => x.id === t.dono) : null) ?? (t.meu ? js.find((x) => x.id === redeSt.meuId) : null) ?? (t.ligacao?.tipo === 'jogador' || t.meu ? null : js.find((x) => x.papel === 'jogador' && x.resumo?.personagem && x.resumo.personagem === t.nome && x.retrato));
-    return j?.retrato ?? null;
+    return (j && redeSt.fotos[j.id]) ?? j?.retrato ?? null;
   }
   /** a peça de um recorte (Separar camada): arquivo do mestre ou imagem recebida pela rede */
   function urlDoRecorte(r: Recorte): string | null {
@@ -3453,7 +3454,7 @@
   async function pedirImagemToken(d: DestinoImagem) {
     destinoImagem = d;
     try {
-      const caminho = await escolherImagem({ titulo: d.tipo === "novo" ? "Imagem do novo token" : "Imagem do token", comVideo: d.tipo !== 'ameaca' });
+      const caminho = await escolherImagem({ titulo: d.tipo === "novo" ? "Imagem do novo token" : "Imagem do token", comVideo: d.tipo !== 'ameaca', recorte: 'quadrado' });
       if (!caminho) return;
       const arq = await arquivoDaBiblioteca(caminho);
       await receberImagemToken(arq, arq.name, d);

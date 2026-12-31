@@ -231,6 +231,7 @@ export type ParaServidor =
   | { tipo: 'livros'; livros: LivroRede[] }
   | { tipo: 'mensagem'; mensagem: Mensagem; destino: DestinoMsg; para?: string }
   | { tipo: 'ficha'; ficha: unknown; resumo: ResumoFicha; retrato?: string }
+  | { tipo: 'fotoToken'; dados: string | null }
   | ({ tipo: 'alterarPontos'; jogadorId: string } & PatchPontos)
   | { tipo: 'homebrewDecisao'; jogadorId: string; decisoes: Decisoes }
   | { tipo: 'iniciativa'; acao: AcaoIniciativa; valor?: number; nome?: string; id?: string; token?: string; bonus?: number; estado?: EstadoIniciativa }
@@ -291,7 +292,8 @@ export interface EnvelopeMensagem {
   para?: string;
 }
 export type DoServidor =
-  | { tipo: 'bemvindo'; v: number; id: string; papel: PapelRede; campanha?: CampanhaRede | null; estado: EstadoInicial }
+  | { tipo: 'fotoToken'; id: string; dados: string | null }
+  | { tipo: 'bemvindo'; v: number; recursos?: string[]; id: string; papel: PapelRede; campanha?: CampanhaRede | null; estado: EstadoInicial }
   | { tipo: 'recusado'; motivo: string; sistema?: string }
   | { tipo: 'livros'; lista: LivroRede[] }
   | ({ tipo: 'mensagem' } & EnvelopeMensagem)
@@ -471,6 +473,8 @@ export function lerDoServidor(txt: unknown): DoServidor | null {
       return {
         tipo: 'bemvindo',
         v: ehNum(v.v) ? v.v : 0,
+        // o que este servidor aceita além da versão (0.3.1); um servidor antigo não diz nada
+        ...(Array.isArray(v.recursos) ? { recursos: v.recursos.filter((x): x is string => typeof x === 'string') } : {}),
         id: v.id,
         papel: v.papel === 'mestre' ? 'mestre' : 'jogador',
         campanha: campanhaValida(v.campanha),
@@ -483,6 +487,9 @@ export function lerDoServidor(txt: unknown): DoServidor | null {
       return mensagemValida(v.mensagem) ? { tipo: 'mensagem', mensagem: v.mensagem, destino: destinoValido(v.destino), deId: typeof v.deId === 'string' ? v.deId : '', ...(typeof v.para === 'string' && v.para ? { para: v.para } : {}) } : null;
     case 'presenca':
       return { tipo: 'presenca', lista: jogadoresValidos(v.lista) };
+    case 'fotoToken':
+      if (typeof v.id !== 'string') return null;
+      return { tipo: 'fotoToken', id: v.id, dados: typeof v.dados === 'string' && v.dados.startsWith('data:image/') ? v.dados : null };
     case 'livros':
       return { tipo: 'livros', lista: livrosDaRede(v.lista) };
     case 'fichaJogador':

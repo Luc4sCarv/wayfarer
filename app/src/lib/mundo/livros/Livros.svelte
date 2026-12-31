@@ -12,6 +12,8 @@
   import { caminhos } from '../mundos';
   import type { Oficina } from '../oficina.svelte';
   import Editor from './Editor.svelte';
+  import BuscarDaBiblioteca from '../BuscarDaBiblioteca.svelte';
+  import { paraTexto } from '../coisas';
   import Lateral from './Lateral.svelte';
   import Titulo from './Titulo.svelte';
   import type { FormaTitulo } from './titulo';
@@ -31,6 +33,7 @@
   const quebrado = $derived(!!capitulo && oficina.naoAbriu(caminhos.texto(oficina.id, capitulo.id)));
 
   const NENHUM: never[] = [];
+  let buscando = $state(false);
   let editor = $state<ReturnType<typeof Editor>>();
   let linhas = $state.raw<string[]>([]);
   let foco = $state(false);
@@ -270,7 +273,7 @@
         {:else}
           {#key capitulo.id}
             <Editor bind:this={editor} topo={titulo} capitulo={capitulo.id} texto={untrack(() => oficina.textos.get(capitulo.id)?.texto ?? '')} reconhecedor={oficina.reconhecedor} linguas={letradas} estilos={oficina.meta.estilos ?? NENHUM} onestilos={(e) => oficina.mudarMeta({ estilos: e }, 'estilos')} {onaviso}
-              onsalvar={(id, t) => oficina.guardarTexto(id, t)} onlinhas={(l) => (linhas = l)} {onabrirentrada} />
+              onsalvar={(id, t) => oficina.guardarTexto(id, t)} onlinhas={(l) => (linhas = l)} {onabrirentrada} onbiblioteca={() => (buscando = true)} />
           {/key}
         {/if}
       {:else}
@@ -283,6 +286,8 @@
 {/if}
 
 {#if modelos}<Modelos onescolher={(m) => criarDocumento(m.nome, [{ folha: m.folha, texto: m.texto }])} onfechar={() => (modelos = false)} />{/if}
+
+{#if buscando}<BuscarDaBiblioteca {oficina} varios confirmar="Pôr no texto" onescolher={(l) => { buscando = false; const x = paraTexto(oficina, l); editor?.porDaBiblioteca(x.nomes, x.imagens); }} onfechar={() => (buscando = false)} />{/if}
 
 <style>
   .lista-livros { height: 100%; overflow-y: auto; box-sizing: border-box; width: 100%; max-width: 760px; margin: 0 auto; padding: 22px 32px; display: flex; flex-direction: column; gap: 14px; }

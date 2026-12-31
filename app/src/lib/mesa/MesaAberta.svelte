@@ -74,7 +74,7 @@
   .mestre { display: flex; align-items: center; gap: 10px; margin: 8px 12px 0; padding: 4px 6px; border: 1px solid var(--borda); border-radius: var(--raio); background: var(--painel); }
   .mestre.ausente { opacity: 0.7; }
   .avatar { flex: none; display: grid; place-items: center; width: 32px; height: 32px; overflow: hidden; border: 1px solid var(--borda); border-radius: var(--raio); background: var(--campo); font-family: var(--serif); font-size: 15px; }
-  .avatar img { width: 100%; height: 100%; object-fit: cover; }
+  .avatar img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 10%; }
   .quem { display: flex; flex-direction: column; min-width: 0; }
   .quem strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--serif); font-weight: 400; font-size: 15px; }
   .quem span { font-size: 11.5px; color: var(--muted); }

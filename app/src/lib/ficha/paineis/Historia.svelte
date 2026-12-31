@@ -52,7 +52,7 @@
   .quem { display: flex; align-items: center; gap: 12px; }
   .quem strong { min-width: 0; overflow-wrap: anywhere; font-family: var(--serif); font-weight: 400; font-size: 20px; }
   .foto { flex: none; width: 72px; height: 72px; border-radius: var(--raio); background: var(--campo); border: 1px solid var(--borda); display: grid; place-items: center; font-family: var(--serif); font-size: 30px; overflow: hidden; }
-  .foto img { width: 100%; height: 100%; object-fit: cover; }
+  .foto img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 10%; }
   .abas { display: flex; border-bottom: 1px solid var(--borda); }
   .abas button { flex: 1; padding: 8px 4px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: inherit; font-size: 13.5px; cursor: pointer; }
   .abas button.ativa { color: var(--texto); border-bottom-color: var(--sage); font-weight: 600; }

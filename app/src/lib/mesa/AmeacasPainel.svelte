@@ -357,7 +357,7 @@
   .cartao .nome { cursor: grab; }
   .alca { display: grid; place-items: center; width: 16px; height: 34px; color: var(--muted); cursor: grab; touch-action: none; }
   .ret { flex: none; display: grid; place-items: center; width: 34px; height: 34px; overflow: hidden; border: 2px solid; border-radius: 50%; background: var(--superf-2); font-weight: 600; }
-  .ret img { width: 100%; height: 100%; object-fit: cover; }
+  .ret img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 10%; }
   .nome { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
   .nome strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .nome span { max-width: 100%; overflow-wrap: anywhere; color: var(--muted); font-size: 11.5px; }

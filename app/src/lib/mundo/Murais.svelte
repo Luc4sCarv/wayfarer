@@ -8,6 +8,8 @@
   import { buscarDiarios, novoDiario, type Diario, type Vinculo } from '../diario/modelo';
   import type { AchadoNoQuadro, MundoDoQuadro } from '../diario/mundoDoQuadro';
   import BuscarDaBiblioteca from './BuscarDaBiblioteca.svelte';
+  import TrazerDoObsidian from './TrazerDoObsidian.svelte';
+  import { contar, pendentesDoCanvas } from './canvasObsidian';
   import { acharCoisa, type Coisa } from './coisas';
   import Previa from './Previa.svelte';
   import { gravador } from './disco';
@@ -140,6 +142,7 @@
     pilha = [];
     recemCriado = novo.nos.length ? novo.id : null;
     onabrir(novo.id);
+    return novo.id;
   }
   function criar(ev: Event) {
     ev.preventDefault();
@@ -153,12 +156,18 @@
     erroImportar = '';
     try {
       if (f.size > LIMITES_CANVAS.arquivo) throw new Error('arquivo grande demais');
-      por(doCanvas(await f.text()), f.name.replace(/\.canvas$/i, ''));
+      const quadro = doCanvas(await f.text());
+      const id = por(quadro, f.name.replace(/\.canvas$/i, ''));
+      // o arquivo só traz os nomes das imagens e notas
+      if (pendentesDoCanvas(quadro.nos).length) trazer = id;
     } catch (e) {
       erroImportar = `Não foi possível importar: ${e instanceof Error ? e.message : 'arquivo inválido'}.`;
     }
   }
   let erroImportar = $state('');
+  /** o mural que está buscando os arquivos do Obsidian */
+  let trazer = $state<string | null>(null);
+  const oDoCanvas = $derived(trazer ? (murais.find((x) => x.id === trazer) ?? null) : null);
   function excluir(id: string, titulo: string) {
     const m = oficina.estado.murais.get(id);
     if (!m) return;
@@ -171,6 +180,7 @@
   };
 </script>
 
+{#if oDoCanvas}<TrazerDoObsidian titulo={oDoCanvas.titulo} nos={oDoCanvas.nos} ontrocar={(nos) => { gravar(oDoCanvas.id, { nos }); salvar(); }} onfechar={() => (trazer = null)} />{/if}
 {#if !d}
   <div class="mur">
     <header>
@@ -201,6 +211,7 @@
       <label class="busca"><Search size={14} /><input type="search" aria-label={fluxo ? 'Buscar nos fluxogramas' : 'Buscar nos murais'} placeholder="Buscar no título ou nos cartões…" bind:value={busca} /></label>
       <ul>
         {#each achados as { diario: x, trecho } (x.id)}
+          {@const faltam = pendentesDoCanvas(x.nos)}
           <li>
             <button type="button" class="abrir" onclick={() => { pilha = []; onabrir(x.id); }}>
               <strong>{x.titulo}</strong>
@@ -208,6 +219,7 @@
               {#if trecho}<span class="trecho">{trecho}</span>{/if}
               <small>{x.nos.length} {x.nos.length === 1 ? 'cartão' : 'cartões'}{quando(x.editadoEm) ? ` · ${quando(x.editadoEm)}` : ''}</small>
             </button>
+            {#if faltam.length}<button type="button" class="mu-b" title="Os cartões que só têm o nome do arquivo" onclick={() => (trazer = x.id)}>Trazer {contar(faltam)}</button>{/if}
             <button type="button" class="mu-b ico" aria-label={`Excluir ${x.titulo}`} title="Mandar para a lixeira" onclick={() => excluir(x.id, x.titulo)}><Trash2 size={15} /></button>
           </li>
         {:else}
@@ -226,7 +238,7 @@
     </Quadro>
   {/key}
   {#if responder}
-    <BuscarDaBiblioteca {oficina} varios confirmar="Pôr no mural" fora={new Set([`mural:${d.id}`])} onescolher={achou} onfechar={() => achou([])} />
+    <BuscarDaBiblioteca {oficina} varios confirmar={fluxo ? 'Pôr no fluxograma' : 'Pôr no mural'} fora={new Set([`mural:${d.id}`])} onescolher={achou} onfechar={() => achou([])} />
   {/if}
 {/if}
 

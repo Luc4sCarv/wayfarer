@@ -434,7 +434,7 @@
   .sel .corpo { border-color: var(--sage); box-shadow: 0 0 0 2px var(--sage), var(--elev-2); }
   .secreto .corpo { border: 1px dashed var(--aviso); }
   .corpo img, .icone { flex: none; width: 42px; height: 42px; border-radius: 50%; }
-  .corpo img { object-fit: cover; }
+  .corpo img { object-fit: cover; object-position: 50% 10%; }
   .icone { display: grid; place-items: center; background: var(--painel); }
   .icone :global(svg) { position: static; width: 20px; height: 20px; }
   .nome { min-width: 0; display: flex; flex-direction: column; }

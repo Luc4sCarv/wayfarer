@@ -53,6 +53,8 @@ export interface Perfil {
   resumo?: ResumoFicha;
   ficha?: unknown;
   retrato?: string;
+  /** a foto do token em tamanho bom; vai à parte, e só a um servidor que a aceite */
+  foto?: string;
   /** miniatura do avatar do perfil (data URL pequena) */
   avatar?: string;
 }
@@ -281,6 +283,8 @@ export class ClienteRede {
         this.jaEntrou = true;
         this.tentativa = 0;
         this.iniciarPing();
+        this.aceitaFoto = m.recursos?.includes('fotoToken') === true && this.op.papel === 'jogador';
+        if (this.aceitaFoto && this.perfil.foto) this.enviar({ tipo: 'fotoToken', dados: this.perfil.foto });
         concluir(null);
       }
       if (m.tipo === 'pontosAlterados') {
@@ -492,12 +496,15 @@ export class ClienteRede {
     return this.enviar({ tipo: 'mensagem', mensagem: m, destino, ...(destino === 'jogador' && para ? { para } : {}) });
   }
 
+  private aceitaFoto = false;
   /** Atualiza a ficha/resumo/retrato do jogador (também usados nas reconexões). Só envia se mudou. */
   definirPerfil(p: Perfil): void {
     if (p.ficha !== undefined) p = { ...p, ficha: fichaParaEnvio(p.ficha) };
     const novaFicha = p.ficha === undefined ? this.ultimaFicha : JSON.stringify(p.ficha);
     const mudou = novaFicha !== this.ultimaFicha || (p.retrato !== undefined && p.retrato !== this.perfil.retrato);
+    const outraFoto = 'foto' in p && p.foto !== this.perfil.foto;
     this.perfil = { ...this.perfil, ...p };
+    if (outraFoto && this.aceitaFoto) this.enviar({ tipo: 'fotoToken', dados: p.foto ?? null });
     this.ultimaFicha = novaFicha;
     if (mudou && this.perfil.ficha !== undefined && this.perfil.resumo) {
       this.enviar({ tipo: 'ficha', ficha: this.perfil.ficha, resumo: this.perfil.resumo, ...(this.perfil.retrato ? { retrato: this.perfil.retrato } : {}) });

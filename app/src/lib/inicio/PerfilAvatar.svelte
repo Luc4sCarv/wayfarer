@@ -10,5 +10,5 @@
 
 <style>
   .av { flex: none; display: inline-grid; place-items: center; border-radius: 50%; overflow: hidden; background: var(--sel); color: var(--sage); border: 1px solid var(--borda); font-weight: 600; font-family: var(--serif); }
-  img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 10%; display: block; }
 </style>

@@ -3,6 +3,7 @@
 // O resultado é sempre um caminho da biblioteca ("biblioteca/Pasta/arquivo.png"); quem precisa dos bytes usa `arquivoDaBiblioteca`.
 import { doSistema } from './sistemaAtivo';
 import { extensaoDe, extensaoDeMidia, extensaoValida, lerArquivoBiblioteca, mimeDeArquivo } from './arquivos';
+import type { FormaDoRecorte } from './recorte/recorte';
 import { salvarItem, salvarItemDeCaminho, separarCaminho, type Item } from './biblioteca';
 
 // ---------- preferências (tamanho do popup, miniaturas, última pasta) ----------
@@ -128,6 +129,8 @@ export interface OpcoesSeletor {
   atual?: string;
   /** Y7: também lista e aceita WebM/MP4 (token, fundo de mapa) */
   comVideo?: boolean;
+  /** ao salvar, abre o recorte com esta forma (dá para usar a imagem inteira) */
+  recorte?: FormaDoRecorte;
 }
 export interface PedidoSeletor extends OpcoesSeletor {
   resolver: (caminho: string | null) => void;

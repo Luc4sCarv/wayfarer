@@ -43,7 +43,7 @@
   .voltar:hover { background: var(--hover); }
   header { display: flex; align-items: center; gap: 10px; }
   .foto { flex: none; width: 56px; height: 56px; border-radius: var(--raio); background: var(--campo); border: 1px solid var(--borda); display: grid; place-items: center; font-family: var(--serif); font-size: 24px; overflow: hidden; }
-  .foto img { width: 100%; height: 100%; object-fit: cover; }
+  .foto img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 10%; }
   h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 19px; }
   .sub { margin: 0; color: var(--muted); font-size: 12px; }
   h3 { margin: 0 0 4px; font-size: 12.5px; font-weight: 600; }

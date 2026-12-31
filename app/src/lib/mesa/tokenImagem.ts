@@ -1,20 +1,16 @@
-// Imagem de token: recorte quadrado (centro) e redução para no máximo 256 px (PC fraco: a imagem vai a todos os jogadores).
+// Imagem de token: recorte quadrado e redução para no máximo 512 px (a imagem vai a todos os jogadores).
 // O cálculo é TS puro (testado); decodificar e codificar usa canvas e só roda no navegador/WebView.
 import { novoIdImagem } from './paginas';
 import { extensaoDoMime } from './mapaImagem';
 import { ehAnimavel, erroDeLadoAnimado, erroDeTamanhoAnimado, mimeDoArquivo } from './midia';
 import { abrirMidia } from './midiaNavegador';
+import { recorteQuadrado } from '../regras/focoDoToken';
 
-export const LADO_TOKEN = 256;
-export const QUALIDADE_TOKEN = 0.85;
+export const LADO_TOKEN = 512;
+export const QUALIDADE_TOKEN = 0.9;
 /** Maior arquivo aceito na origem (antes de reduzir). */
 export const TOKEN_MAX_ORIGEM = 25 * 1024 * 1024;
 
-/** Quadrado central da imagem: origem (sx, sy) e lado. */
-export function recorteQuadrado(l: number, a: number): { sx: number; sy: number; lado: number } {
-  const lado = Math.min(l, a);
-  return { sx: Math.floor((l - lado) / 2), sy: Math.floor((a - lado) / 2), lado };
-}
 /** Lado final: não amplia imagens pequenas. */
 export const ladoFinal = (lado: number, max = LADO_TOKEN) => Math.max(1, Math.min(lado, max));
 export const nomeDoToken = (id: string, mime: string) => `tk-${id}.${extensaoDoMime(mime)}`;
@@ -49,7 +45,7 @@ async function prepararTokenAnimado(arquivo: Blob, mime: string): Promise<TokenP
   }
 }
 
-/** Recorta o centro em quadrado, reduz a 256 px e comprime em WebP (mantém transparência; JPEG de reserva). */
+/** Recorta o centro em quadrado, reduz a 512 px e comprime em WebP (mantém transparência; JPEG de reserva). */
 export async function prepararImagemToken(arquivo: Blob): Promise<TokenPreparado> {
   const mimeAnim = mimeDoArquivo(arquivo.type, (arquivo as File).name ?? '');
   if (ehAnimavel(mimeAnim)) return prepararTokenAnimado(arquivo, mimeAnim);

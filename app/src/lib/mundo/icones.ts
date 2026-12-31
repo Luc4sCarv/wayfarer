@@ -24,6 +24,14 @@ const PADRAO: Record<string, Visual> = {
   organizacao: { d: grupo, cor: '#7f62b3' },
   evento: { d: calendario, cor: '#b3588a' },
   outro: { d: folha, cor: '#6f7b88' },
+  // o que não é entrada (no grafo e nos marcadores do mapa)
+  '@mapa': { d: 'M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0zM15 5.764v15M9 3.236v15', cor: '#2f8f83' },
+  '@mural': { d: 'M3 3h7v9h-7zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5h-7z', cor: '#a7673a' },
+  '@fluxo': { d: 'M3 3h8v8h-8zM7 11v4a2 2 0 0 0 2 2h4M13 13h8v8h-8z', cor: '#5b78a8' },
+  '@texto': { d: 'M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z', cor: '#8f7a2c' },
+  '@documento': { d: folha, cor: '#8c6f5a' },
+  '@lingua': { d: 'm5 8 6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6', cor: '#96589c' },
+  '@visao': { d: 'M3 3v18h18M7 15l4-5 4 3 5-7', cor: '#5f7f8c' },
 };
 /** tipos criados pela pessoa: o mesmo desenho, com uma cor tirada do id */
 const CORES_PROPRIAS = ['#2b8a96', '#9a6b42', '#647f2c', '#8a5a9e', '#a8604a', '#4d6fa0'];

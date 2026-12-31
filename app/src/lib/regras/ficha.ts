@@ -1,5 +1,6 @@
 import { companheirosDeJson } from './companheiro';
 import { ehMoldura, MAX_HISTORIA_RESUMO } from './molduras';
+import { focoValido } from './focoDoToken';
 import { defesasDeJson } from './defesas';
 import { registrosDeJson } from './danoFicha';
 import { usosDeJson } from './usosAtaque';
@@ -92,6 +93,8 @@ export function fichaDeJson(texto: string): Ficha {
     // benefícios de origem: o formato de chave não mudou ("p:" / "w:")
   }
   if (!retratoValido(f.retrato)) delete f.retrato;
+  if (!f.retrato || !focoValido(src.tokenFoco)) delete f.tokenFoco;
+  else f.tokenFoco = { x: src.tokenFoco.x, y: src.tokenFoco.y, l: src.tokenFoco.l };
   limparOpcionais(f, src);
   const hist = historicoValido(src.historico);
   if (hist) f.historico = hist;
@@ -344,6 +347,7 @@ export function historicoValido(h: unknown): RegistroOrigem[] | null {
 export function semRetrato(f: Ficha): Ficha {
   const c = structuredClone(f);
   delete c.retrato;
+  delete c.tokenFoco;
   return c;
 }
 

@@ -3,7 +3,7 @@
 // Antes do marcador, nos capítulos dos livros: `%% ` = trecho só do mestre; `^id^ ` = mostrado nas letras de uma língua;
 // `{:...:} ` = aparência do parágrafo, ou uma imagem no lugar dele (pagina/formato.ts).
 // Nada de HTML: a tela monta os elementos a partir daqui, sempre com o texto como texto.
-import { idValido } from './modelo';
+import { alvoValido } from './modelo';
 import { ehDaCasa } from './pagina/folha';
 import { escreverMarca, lerMarca, type Formato, type ImagemTexto } from './pagina/formato';
 
@@ -11,7 +11,7 @@ export interface Trecho {
   v: string;
   b?: true;
   i?: true;
-  /** menção a uma entrada (o id); `v` é o nome como foi escrito */
+  /** menção a uma entrada (o id) ou a outra coisa do mundo ("mapa:<id>"); `v` é o nome como foi escrito */
   m?: string;
 }
 export type TipoBloco = 'p' | 'h1' | 'h2' | 'h3' | 'ul' | 'ol' | 'img';
@@ -56,7 +56,7 @@ function pecas(linha: string): Peca[] {
     }
     if (c === '@' && linha[i + 1] === '[') {
       const m = MENCAO.exec(linha.slice(i));
-      if (m && idValido(m[2])) {
+      if (m && alvoValido(m[2])) {
         fecha();
         r.push({ v: soltar(m[1]), m: m[2] });
         i += m[0].length;

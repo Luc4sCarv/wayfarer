@@ -85,12 +85,17 @@ export class Oficina {
     if (this.grafo) gravador.gravar(caminhos.grafo(this.id), paraJson({ ...this.grafo, lugares: Object.fromEntries(this.fixos), soltos: Object.fromEntries(this.soltos) }));
   }
   /** `null` esquece todos (o "Reorganizar"). Só grava quando algum lugar mudou de verdade. */
+  /** há alguma coisa com este id (entrada, mapa, mural, texto, língua), mesmo na lixeira */
+  private existe(id: string) {
+    const e = this.estado;
+    return e.entradas.has(id) || e.mapas.has(id) || e.murais.has(id) || e.livros.has(id) || e.linguas.has(id);
+  }
   guardarSoltos(lugares: Iterable<readonly [string, readonly [number, number]]> | null) {
     if (!lugares) {
       this.soltos = new Map();
       return;
     }
-    const s = new Map([...this.soltos].filter(([id]) => this.estado.entradas.has(id) && !this.fixos.has(id)));
+    const s = new Map([...this.soltos].filter(([id]) => this.existe(id) && !this.fixos.has(id)));
     let mudou = s.size !== this.soltos.size;
     for (const [id, [x, y]] of lugares) {
       if (this.fixos.has(id)) continue;

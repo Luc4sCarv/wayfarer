@@ -177,7 +177,7 @@ export class Pintor {
       x.arc(L / 2, L / 2, L / 2, 0, Math.PI * 2);
       x.clip();
       const k = L / Math.min(img.naturalWidth, img.naturalHeight);
-      x.drawImage(img, (L - img.naturalWidth * k) / 2, (L - img.naturalHeight * k) / 2, img.naturalWidth * k, img.naturalHeight * k);
+      x.drawImage(img, (L - img.naturalWidth * k) / 2, (L - img.naturalHeight * k) * 0.1, img.naturalWidth * k, img.naturalHeight * k);
       this.imagens.set(caminho, c);
       this.redesenhar();
     };
