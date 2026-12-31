@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { classeBaseId, escolheEscolas, proibidaDevocao, temCaminhoArcanista } from './lib/regras/classes';
+  import { classeBaseId, escolheEscolas, magiaDaClasse, proibidaDevocao, temCaminhoArcanista } from './lib/regras/classes';
   import { confirmar, avisar } from './lib/ui/confirmar';
-  import { onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import Cartao from './lib/ficha/Cartao.svelte';
   import ItensEditor from './lib/ficha/blocos/ItensEditor.svelte';
   import LayoutGrade from './lib/ficha/layouts/LayoutGrade.svelte';
@@ -29,7 +29,7 @@
   import { custoCompraPontos, fichaDeJson, fichaNova, semRetrato } from './lib/regras/ficha';
   import { podeTrocarClasse, trocarClasse as trocarClasseF, trocarDeus as trocarDeusF, trocarOrigem as trocarOrigemF, trocarRaca as trocarRacaF } from './lib/regras/trocas';
   import { beneficiosDaOrigem, beneficiosOrigem, naCategoria, periciasRepetidas, poderDeOrigem } from './lib/regras/origem';
-  import { poderesNaConta } from './lib/regras/poderesConta';
+  import { circulosAbencoados, poderesNaConta } from './lib/regras/poderesConta';
   import { custoDosEncantos, encantosPara, especificoDe, especificos, magicosNaConta, recusaEncanto, type TipoEquip } from './lib/regras/magicos';
   import SubirNivel from './lib/nivel/SubirNivel.svelte';
   import { apagarRascunhoNivel, existeRascunhoNivel } from './lib/nivel/rascunho';
@@ -55,7 +55,7 @@
   import { arquivosDisponivel, iniciarUrls, removerRetrato as apagarRetrato, salvarRetrato, urlArquivo } from './lib/arquivos';
   import { ErroRetrato, prepararRetrato } from './lib/retrato';
   import { num, casa } from './lib/ficha/util';
-  import { aplicarHomebrewFicha } from './lib/homebrew/catalogo';
+  import { aplicarHomebrewFicha, limparHomebrewDoCatalogo } from './lib/homebrew/catalogo';
   import { adicionarHomebrewNaFicha, criarLinhaNaFicha, marcarEditado, paraBiblioteca, removerHomebrewDaFicha } from './lib/homebrew/ficha';
   import { listarHomebrew, salvarHomebrew } from './lib/homebrew/biblioteca';
   import { carregarPerfil } from './lib/perfil';
@@ -96,6 +96,7 @@
   let hbV = $state(0);
   // svelte-ignore state_referenced_locally
   aplicarHomebrewFicha(ficha, catalogo);
+  onDestroy(() => limparHomebrewDoCatalogo(catalogo));
   const d = $derived.by(() => {
     void carregados;
     void hbV; // recalcula quando magias/itens mágicos terminam de carregar
@@ -179,7 +180,7 @@
     naLista(catalogo.magias)
       .filter((m) => {
         if (!passaNoFiltro(m, filtroLivroMagia)) return false;
-        if (!d.conjuradores.some((c) => c.circuloMax >= m.circulo && (m.tradicao === c.tradicao || m.tradicao === 'universal'))) return false;
+        if (!d.conjuradores.some((c) => c.circuloMax >= m.circulo && !!catalogo.classes[c.classe]?.magias && magiaDaClasse(catalogo.classes[c.classe].magias!, m, circulosAbencoados(ficha, catalogo.classes[c.classe])))) return false;
         if (circuloFiltro && m.circulo !== circuloFiltro) return false;
         if (!casa(m.nome, buscaMagia)) return false;
         return true;
@@ -322,6 +323,7 @@
   }
   function removerHomebrew(id: string) {
     removerHomebrewDaFicha(ficha, id);
+    aplicarHomebrewFicha(ficha, catalogo);
     hbV++;
   }
   function salvarHomebrewNaBiblioteca(id: string) {
@@ -695,7 +697,7 @@
           </div>
         {/if}
         {#each escolhasDaRaca as { k, e }}
-          <p>Escolha de {k === '_raca' ? raca.nome : k} {@render conta('raca-escolha', (ficha.racaEscolhas[k] ?? []).length, e.quantidade as number)}:</p>
+          <p>Escolha de {k === '_raca' ? raca.nome : (raca.habilidades.find((h) => h.id === k)?.nome ?? k)}{e.opcional ? ' (opcional)' : ''} {@render conta('raca-escolha', (ficha.racaEscolhas[k] ?? []).length, e.quantidade as number)}:</p>
           <div class="checks" data-limite="raca-escolha">
             {#each opcoesDe(e) as o, i}
               <label><input type="checkbox" checked={(ficha.racaEscolhas[k] ?? []).includes(i)} disabled={travado((ficha.racaEscolhas[k] ?? []).includes(i), (ficha.racaEscolhas[k] ?? []).length, e.quantidade as number)} onchange={() => marcarEscolha(k, i)} /> {o.rotulo}</label>

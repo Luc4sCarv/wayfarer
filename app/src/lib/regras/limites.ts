@@ -25,7 +25,12 @@ export function idsDePoderes(f: Ficha, cat?: Catalogo): string[] {
   const extra = cat && poderDaComplicacao(f, cat);
   return [...f.poderesClasse.map((p) => p.id), ...f.poderesGerais, ...f.poderesConcedidos, ...f.racaPoderes, ...Object.values(f.origemEscolhas), ...(extra ? [extra] : [])].filter(Boolean);
 }
-const somar = (f: Ficha, tabela: Record<string, number>, cat?: Catalogo) => idsDePoderes(f, cat).reduce((s, id) => s + (tabela[id] ?? 0), 0);
+/** O que o poder já deu pelo campo de escolha dele não abre vaga de novo. */
+const somar = (f: Ficha, tabela: Record<string, number>, cat?: Catalogo) => {
+  const ids = idsDePoderes(f, cat);
+  const pelosCampos = [...new Set(ids)].reduce((s, id) => s + (tabela[id] ? Math.min(tabela[id] * ids.filter((x) => x === id).length, (f.escolhasPoder?.[id] ?? []).filter(Boolean).length) : 0), 0);
+  return ids.reduce((s, id) => s + (tabela[id] ?? 0), 0) - pelosCampos;
+};
 
 /** Magias que a ficha pode marcar. null = sem limite (Escriba Arcano copia magias de pergaminhos) ou a classe não conjura. */
 export function limiteMagias(f: Ficha, d: Derivados, cat?: Catalogo): number | null {

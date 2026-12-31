@@ -1,3 +1,4 @@
+import { circulosAbencoados } from './poderesConta';
 import { classeBaseId, devotoDeQualquerDeus, escolheEscolas, magiaDaClasse, proibidaDevocao, recebeConcedidosDobro, temCaminhoArcanista } from './classes';
 // Assistente de criação de personagem (nível 1): modelo do rascunho, montagem da ficha, validação por passo,
 // limpeza de escolhas dependentes e histórico de origem. TypeScript puro, sem UI. Só Livro Básico.
@@ -7,6 +8,7 @@ import { classeBaseId, devotoDeQualquerDeus, escolheEscolas, magiaDaClasse, proi
 import { calcular, DEUSES_CLASSE, escolhasRaca, NOME_PROF, semOrigem } from './calculos';
 import { custoCompraPontos, fichaNova } from './ficha';
 import { semAcento } from './formato';
+import { escolhasDoPasso, escolhasEmFalta, textoDaFalta } from './escolhasDePoder';
 import { beneficiosDaOrigem, beneficiosOrigem, marcadosDaOrigem, naCategoria, periciasRepetidas, poderDeOrigem } from './origem';
 import { racasDe } from './efeitos';
 import {
@@ -22,6 +24,7 @@ import {
   type Origem,
   type Raca,
   type RegistroOrigem,
+  type OpcaoDeRaca,
 } from './tipos';
 import type { TemaEscolha } from '../fichaUi';
 
@@ -383,7 +386,7 @@ export function devotosDoDeus(deus: Deus, cat: Catalogo): DevotosDoDeus {
 }
 
 /** null = pode ser devoto; senão, o motivo. Regra: raça OU classe constam em "Devotos"; humanos e clérigos podem qualquer deus. */
-export function motivoDeusProibido(deus: Deus, f: Pick<Ficha, 'racaId' | 'classeId'>, cat: Catalogo): string | null {
+export function motivoDeusProibido(deus: Deus, f: Pick<Ficha, 'racaId' | 'classeId'> & Partial<Pick<Ficha, 'racaEscolhas' | 'escolhasPoder' | 'caminhoArcanista'>>, cat: Catalogo): string | null {
   const classe = cat.classes[f.classeId];
   const base = classeBaseId(f.classeId, cat);
   if (proibidaDevocao(classe, deus.id)) return (classe?.nome ?? 'A classe') + ' não permite esta devoção.';
@@ -397,6 +400,9 @@ export function motivoDeusProibido(deus: Deus, f: Pick<Ficha, 'racaId' | 'classe
   // a raça e o que ela conta como (Meio-Elfo também é elfo)
   const racas = racasDe(f.racaId, cat);
   if (devotoDeQualquerDeus(base) || racas.includes('humano')) return null;
+  // "suraggel sempre podem ser devotos da divindade da herança planar"; "feiticeiros abençoados, do deus da linhagem"
+  for (const { k, e } of escolhasDaRaca(cat.racas[f.racaId])) if ((f.racaEscolhas?.[k] ?? []).some((i) => (e.opcoes as OpcaoDeRaca[])[i]?.deus === deus.id)) return null;
+  if (temCaminhoArcanista(classe) && f.caminhoArcanista === 'feiticeiro' && f.escolhasPoder?.['caminho-do-arcanista:linhagem']?.[0] === 'abencoada' && f.escolhasPoder['linhagem-abencoada:deus']?.[0] === deus.id) return null;
   // o que o livro da raça diz e o que outro livro soma ao deus
   const propria = cat.racas[f.racaId]?.devocao;
   if (propria === 'qualquer' || propria?.includes(deus.id)) return null;
@@ -513,12 +519,13 @@ export const capitalizar = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** Magias que a classe pode aprender no nível 1 (tradição, círculo e, para bardo/druida, as 3 escolas). */
 /** `escolas` null = sem o filtro das 3 escolas (livro à risca desligado). */
-export function magiasPermitidas(classeId: string, escolas: string[] | null, cat: Catalogo, circuloMax = 1): Magia[] {
+export function magiasPermitidas(classeId: string, escolas: string[] | null, cat: Catalogo, circuloMax = 1, f?: Ficha): Magia[] {
   const c = cat.classes[classeId]?.magias;
   if (!c) return [];
   const filtrarEscola = escolas !== null && escolheEscolas(cat.classes[classeId]);
+  const divinas = f && circulosAbencoados(f, cat.classes[classeId]);
   return Object.values(cat.magias)
-    .filter((m) => magiaDaClasse(c, m) && m.circulo <= circuloMax && (!filtrarEscola || escolas!.includes(capitalizar(m.escola))))
+    .filter((m) => !m.faltando && magiaDaClasse(c, m, divinas) && m.circulo <= circuloMax && (!filtrarEscola || escolas!.includes(capitalizar(m.escola))))
     .sort((a, b) => a.circulo - b.circulo || a.nome.localeCompare(b.nome));
 }
 export const escolasDeMagia = (cat: Catalogo): string[] => [...new Set(Object.values(cat.magias).map((m) => capitalizar(m.escola)))].sort((a, b) => a.localeCompare(b));
@@ -704,6 +711,7 @@ export function validarPasso(passo: PassoId, r: Rascunho, cat: Catalogo, an: Ana
     }
     case 'detalhes': {
       if (!r.nome.trim()) motivos.push('Dê um nome ao personagem.');
+      motivos.push(...escolhasEmFalta(escolhasDoPasso(an.d, 'detalhes'), f, an.d, cat).map(textoDaFalta));
       const escolha = r.complicacao;
       if (!escolha?.ativa) break;
       const c = escolha.id ? cat.complicacoes?.[escolha.id] : undefined;
@@ -743,7 +751,7 @@ export function validarPasso(passo: PassoId, r: Rascunho, cat: Catalogo, an: Ana
       const conhecidas = an.d.magiasInfo.conhecidas ?? 0;
       if (r.magiasIds.length !== conhecidas) motivos.push(`Escolha ${conhecidas} magia(s) de 1º círculo (marcadas: ${r.magiasIds.length}).`);
       motivos.push(...pend(an, 'magias').filter((t) => !/^Magias conhecidas/.test(t) && !/: escolha 3 escolas de magia/.test(t)));
-      const permitidas = new Set(magiasPermitidas(r.classeId, r.escolasMagia, cat).map((m) => m.id));
+      const permitidas = new Set(magiasPermitidas(r.classeId, r.escolasMagia, cat, 1, an.ficha).map((m) => m.id));
       for (const id of r.magiasIds) if (!permitidas.has(id)) motivos.push(`${cat.magias[id]?.nome ?? id}: fora das escolas ou do 1º círculo.`);
       break;
     }
@@ -781,6 +789,28 @@ export function validarTudo(r: Rascunho, cat: Catalogo, an: Analise = analisar(r
 
 // ---------- mudanças em cascata ----------
 
+type Escolhas = Rascunho['escolhasPoder'];
+const soEstas = (e: Escolhas, fica: (chave: string) => boolean): Escolhas => {
+  const pares = Object.entries(e ?? {}).filter(([k]) => fica(k));
+  return pares.length ? Object.fromEntries(pares) : undefined;
+};
+/** Raças diferentes têm habilidades de mesmo nome: a resposta da raça anterior não passa para a nova. */
+const semAsDaRaca = (e: Escolhas, antiga: Catalogo['racas'][string] | undefined): Escolhas => {
+  const dela = new Set(antiga?.habilidades.map((h) => h.id));
+  return soEstas(e, (k) => !dela.has(k.split(':')[0]));
+};
+/** Tira o que ninguém pede mais (mudou o caminho, a classe, a origem...); o que um poder tirado pedia sai na volta seguinte. */
+function limparEscolhasSoltas(r: Rascunho, cat: Catalogo): void {
+  for (let volta = 0; volta < 4 && r.escolhasPoder; volta++) {
+    const pedidas = new Set(analisar(r, cat).d.poderes.escolhas.map((e) => e.chave));
+    const n = Object.keys(r.escolhasPoder).length;
+    const fica = soEstas(r.escolhasPoder, (k) => pedidas.has(k));
+    if (fica) r.escolhasPoder = fica;
+    else delete r.escolhasPoder;
+    if (Object.keys(fica ?? {}).length === n) return;
+  }
+}
+
 const dentro = <T>(lista: T[], validos: Iterable<T>) => {
   const s = new Set(validos);
   return lista.filter((x) => s.has(x));
@@ -798,7 +828,8 @@ export function reconciliar(r: Rascunho, ant: Rascunho | null, cat: Catalogo): s
   // 1) pais que mudaram
   if (ant && ant.racaId !== r.racaId) {
     reiniciarRaca(r);
-    delete r.escolhasPoder;
+    r.escolhasPoder = semAsDaRaca(r.escolhasPoder, cat.racas[ant.racaId]);
+    if (!r.escolhasPoder) delete r.escolhasPoder;
   }
   if (ant && ant.classeId !== r.classeId) {
     const tinha = r.classePericiaOu.length + r.classePericias.length + r.escolasMagia.length + r.magiasIds.length > 0;
@@ -822,6 +853,8 @@ export function reconciliar(r: Rascunho, ant: Rascunho | null, cat: Catalogo): s
     r.poderesConcedidos = [];
     av.push('Divindade mudou: os poderes concedidos foram limpos.');
   }
+
+  limparEscolhasSoltas(r, cat);
 
   // 2) revalida o que restou
   // sem o livro à risca nada é cortado por passar do limite: a validação só avisa
@@ -908,7 +941,7 @@ export function reconciliar(r: Rascunho, ant: Rascunho | null, cat: Catalogo): s
     if (!escolheEscolas(classe)) r.escolasMagia = [];
     else r.escolasMagia = dentro(r.escolasMagia, escolasDeMagia(cat).length ? escolasDeMagia(cat) : r.escolasMagia).slice(0, livre ? undefined : 3);
     if (Object.keys(cat.magias).length) {
-      const permitidas = magiasPermitidas(r.classeId, livre ? null : r.escolasMagia, cat).map((m) => m.id);
+      const permitidas = magiasPermitidas(r.classeId, livre ? null : r.escolasMagia, cat, 1, an.ficha).map((m) => m.id);
       const antes = r.magiasIds.length;
       r.magiasIds = dentro(r.magiasIds, permitidas).slice(0, livre ? undefined : (an.d.magiasInfo.conhecidas ?? 0));
       if (r.magiasIds.length < antes) av.push('Algumas magias saíram da lista (escolas ou limite de magias conhecidas).');

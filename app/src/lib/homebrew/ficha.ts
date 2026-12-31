@@ -1,14 +1,17 @@
 // Homebrew na ficha (Y12): copia a entrada da biblioteca para `ficha.homebrew` e a coloca no lugar certo da ficha
 // (armas, poderes gerais, magias conhecidas ou itens). TS puro.
 import type { Ficha } from '../regras/tipos';
+import { idsUsadosNaFicha } from './catalogo';
 import { dadosVazios, ehIdHomebrew, estruturaHbValida, limparEntrada, novoIdHb, validarHomebrew, type EntradaHb } from './modelo';
 
 export const MAX_HOMEBREW_FICHA = 100;
 const STATUS = ['pendente', 'aprovado', 'recusado'];
 
-/** Ids do homebrew que a ficha realmente usa (armas, poderes, magias, itens). */
-export function idsUsadosNaFicha(f: Ficha): Set<string> {
-  return new Set([...f.armas.map((a) => a.id), ...f.poderesGerais, ...f.magiasIds, ...f.itens.map((i) => i.id)].filter(ehIdHomebrew));
+/** Troca, em qualquer lugar da ficha fora da cópia do homebrew, o id por `''` (vaga de escolha) ou o tira (listas do personagem). */
+function limparId(v: unknown, id: string): unknown {
+  if (Array.isArray(v)) return v.map((x) => (x === id ? '' : limparId(x, id)));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x === id ? '' : limparId(x, id)]));
+  return v;
 }
 
 /** Põe a entrada na ficha (copiando-a, sem status) e a usa. Devolve um texto curto do que foi feito. */
@@ -80,6 +83,11 @@ export function removerHomebrewDaFicha(f: Ficha, id: string): void {
   f.poderesGerais = f.poderesGerais.filter((p) => p !== id);
   f.magiasIds = f.magiasIds.filter((m) => m !== id);
   f.itens = f.itens.filter((i) => i.id !== id || i.magico);
+  // escolhido num poder, na raça, na origem...: a escolha volta a ficar em aberto
+  if (f.racaPoderes?.includes(id)) f.racaPoderes = f.racaPoderes.filter((p) => p !== id);
+  for (const k of ['escolhasPoder', 'origemEscolhas', 'complicacao', 'poderesClasse'] as const) {
+    if (f[k] && idsUsadosNaFicha({ [k]: f[k] } as unknown as Ficha).has(id)) (f as unknown as Record<string, unknown>)[k] = limparId(f[k], id);
+  }
   const usados = idsUsadosNaFicha(f);
   f.homebrew = (f.homebrew ?? []).filter((x) => usados.has(x.id));
   if (!f.homebrew.length) delete f.homebrew;

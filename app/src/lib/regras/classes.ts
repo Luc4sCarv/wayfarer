@@ -18,9 +18,17 @@ export const temCaminhoArcanista = (classe: (Pick<Classe, 'id' | 'variante_de'> 
 export const escolheEscolas = (classe: Classe | undefined) =>
   !!classe?.magias && ['bardo', 'druida'].includes(classeBaseId(classe));
 
-export function magiaDaClasse(c: NonNullable<Classe['magias']>, m: Pick<Magia, 'tradicao' | 'escola'>): boolean {
+/** Círculo máximo de magia da classe neste nível dela (0 = não conjura). */
+export function circuloDaClasse(classe: Classe, nivelClasse: number): number {
+  if (!classe.magias) return 0;
+  const circulos = Object.entries(classe.magias.circulos_por_nivel).filter(([n]) => Number(n) <= nivelClasse).map(([, c]) => c);
+  return circulos.length ? Math.max(...circulos) : 0;
+}
+
+/** `divinas`: círculos de magia divina que esta ficha aprende como se fossem da classe (Linhagem Abençoada). */
+export function magiaDaClasse(c: NonNullable<Classe['magias']>, m: Pick<Magia, 'tradicao' | 'escola'> & Partial<Pick<Magia, 'circulo'>>, divinas?: readonly number[]): boolean {
   const escola = m.escola?.toLowerCase() ?? '';
-  return (m.tradicao === c.tradicao || m.tradicao === 'universal' || (m.tradicao === 'divina' && !!c.escolas_divinas?.includes(escola)))
+  return (m.tradicao === c.tradicao || m.tradicao === 'universal' || (m.tradicao === 'divina' && (!!c.escolas_divinas?.includes(escola) || !!divinas?.includes(m.circulo ?? 0))))
     && (!c.escolas_permitidas || c.escolas_permitidas.includes(escola))
     && !c.escolas_proibidas?.includes(escola);
 }

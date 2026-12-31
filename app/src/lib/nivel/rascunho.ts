@@ -32,6 +32,7 @@ export function rascunhoNivelDeJson(bruto: unknown, nivelAtual: number): Rascunh
     divindadeId: typeof o.divindadeId === 'string' ? o.divindadeId : '',
     concedidos: strs(o.concedidos),
     notas,
+    ...(Object.keys(obj(o.escolhasPoder)).length ? { escolhasPoder: Object.fromEntries(Object.entries(obj(o.escolhasPoder)).map(([k, v]) => [k, (Array.isArray(v) ? v : []).map((x) => (typeof x === 'string' ? x : ''))])) } : {}),
   };
 }
 

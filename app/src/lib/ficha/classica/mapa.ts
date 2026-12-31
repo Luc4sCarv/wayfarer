@@ -4,6 +4,7 @@
 // Convenção dos valores: texto para inputs e textareas; para <select>, o RÓTULO da opção ("DES", "Sim", "Médio");
 // booleano para checkboxes. Campos que não estão em `campos` ficam desabilitados na tela; campos em `leitura` aparecem mas não editam.
 import { magiaDaClasse } from '../../regras/classes';
+import { circulosAbencoados } from '../../regras/poderesConta';
 import { limitarPm, limitarPv } from '../../regras/pontos';
 import { podeTrocarClasse, trocarClasse, trocarDeus, trocarOrigem, trocarRaca } from '../../regras/trocas';
 import { ATRIBUTOS, NOME_ATRIBUTO, type AtaqueCalculado, type AtributoId, type Catalogo, type Derivados, type Ficha, type PericiaCalculada } from '../../regras/tipos';
@@ -457,7 +458,7 @@ export function opcoesAdicionar(f: Ficha, d: Derivados, cat: Catalogo, secao: Se
   if (secao.startsWith('spells')) {
     const n = nomeCirculo(secao);
     return Object.values(cat.magias)
-      .filter((m) => !m.faltando && m.circulo === n && !f.magiasIds.includes(m.id) && d.conjuradores.some((c) => c.circuloMax >= m.circulo && !!cat.classes[c.classe]?.magias && magiaDaClasse(cat.classes[c.classe].magias!, m)))
+      .filter((m) => !m.faltando && m.circulo === n && !f.magiasIds.includes(m.id) && d.conjuradores.some((c) => c.circuloMax >= m.circulo && !!cat.classes[c.classe]?.magias && magiaDaClasse(cat.classes[c.classe].magias!, m, circulosAbencoados(f, cat.classes[c.classe]))))
       .map((m) => ({ id: m.id, rotulo: m.nome, detalhe: `${m.escola}, ${m.pm} PM${sufixoLivro(m)}` }))
       .sort(ord);
   }

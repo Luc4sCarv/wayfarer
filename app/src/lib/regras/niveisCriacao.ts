@@ -9,6 +9,7 @@ import {
 } from './subirNivel';
 import { ATRIBUTOS, NOME_ATRIBUTO, type AtributoId, type Catalogo, type Ficha } from './tipos';
 import { semAcento } from './formato';
+import { sortearUmaEscolha } from './escolhasDePoder';
 
 const sorteio = (rng: Rng) => {
   const pick = <T>(l: readonly T[]): T => l[Math.floor(rng() * l.length)];
@@ -49,7 +50,9 @@ export function escolherPorMim(f: Ficha, r: RascunhoNivel, cat: Catalogo, rng: R
     const livres = ATRIBUTOS.filter((a) => !bloqueados.includes(a));
     if (!r.poder?.id || !vale(r.poder.id)) {
       // nada de poderes da Tormenta (custam Carisma) nem dos que pedem uma escolha que o app não registra
-      const boas = opcoes.filter((o) => !o.possui && o.falta.length === 0 && o.grupo !== 'tormenta' && (o.poder.id !== 'aumento-de-atributo' || livres.length));
+      // (nem o mesmo de novo, que só interessa a quem escolhe com calma)
+      const ja = new Set(f.poderesClasse.map((p) => p.id));
+      const boas = opcoes.filter((o) => !o.possui && (o.poder.id === 'aumento-de-atributo' || !ja.has(o.poder.id)) && o.falta.length === 0 && o.grupo !== 'tormenta' && (o.poder.id !== 'aumento-de-atributo' || livres.length));
       const daClasse = boas.filter((o) => o.grupo === 'classe');
       const escolhido = pick(daClasse.length && rng() < 0.9 ? daClasse : boas);
       r.poder = escolhido ? { id: escolhido.poder.id } : null;
@@ -81,6 +84,12 @@ export function escolherPorMim(f: Ficha, r: RascunhoNivel, cat: Catalogo, rng: R
   if (an.deus.precisa) {
     if (!an.deus.compativeis.some((d) => d.id === r.divindadeId)) r.divindadeId = pick(an.deus.compativeis)?.id ?? '';
     r.concedidos = completar(r.concedidos, cat.deuses[r.divindadeId]?.poderes_concedidos ?? [], an.deus.qtd);
+  }
+  for (let i = 0; i < 40; i++) {
+    an = analisarNivel(f, r, cat);
+    const alvo = { escolhasPoder: { ...f.escolhasPoder, ...r.escolhasPoder } };
+    if (!sortearUmaEscolha(alvo, an.escolhas, an.final, an.dDepois, cat, rng)) break;
+    r.escolhasPoder = Object.fromEntries(Object.entries(alvo.escolhasPoder).filter(([k]) => an.escolhas.some((e) => e.chave === k)));
   }
 }
 

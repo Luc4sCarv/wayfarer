@@ -9,7 +9,9 @@ import type { Ficha } from '../regras/tipos';
 /** O que vai para o catálogo: igual a `dados`, exceto magia, cujo alvo/área/resistência extras entram na descrição (a ficha só mostra a descrição). */
 export function dadosParaCatalogo(e: EntradaHb): EntradaHb['dados'] {
   if (e.tipo !== 'magia') return e.dados;
-  const m = e.dados as MagiaHb;
+  const cru = e.dados as MagiaHb;
+  // no meio da edição na ficha o campo de número pode estar vazio
+  const m: MagiaHb = { ...cru, pm: cru.pm || 0, circulo: cru.circulo || 1, aprimoramentos: (cru.aprimoramentos ?? []).map((x) => ({ ...x, custo_pm: x.custo_pm || 0 })) };
   const extra = [m.area && `Área: ${m.area}`, m.resistencia && `Resistência: ${m.resistencia}`, m.efeito_alvo && `Efeito: ${m.efeito_alvo}`].filter(Boolean).join('. ');
   return extra ? { ...m, descricao: `${extra}. ${m.descricao}` } : m;
 }
@@ -51,8 +53,17 @@ export function modDeHomebrew(poder: unknown): Mod | undefined {
   return Object.keys(m).length ? m : undefined;
 }
 
-/** Mescla no catálogo o que é desta ficha: o homebrew dela e o "faltando" de livro desligado (idempotente; barato quando não há). */
+/** Tira do catálogo todo homebrew, menos os `manter`. */
+export function limparHomebrewDoCatalogo(cat: Catalogo, manter: ReadonlySet<string> = new Set()): void {
+  for (const r of [cat.armas, cat.poderes, cat.magias, cat.itens]) for (const id of Object.keys(r)) if (ehIdHomebrew(id) && !manter.has(id)) delete r[id];
+}
+
+/**
+ * Deixa no catálogo só o que é desta ficha: o homebrew dela e o "faltando" de livro desligado (idempotente; barato quando não há).
+ * O de outra ficha aberta antes sai: nas listas, daria para escolher algo cuja cópia esta ficha não tem.
+ */
 export function aplicarHomebrewFicha(f: { homebrew?: EntradaHb[]; deLivros?: Ficha['deLivros'] }, cat: Catalogo): void {
+  limparHomebrewDoCatalogo(cat);
   if (f.homebrew?.length) mesclarNoCatalogo(cat, f.homebrew);
   if (f.deLivros) aplicarFantasmas(f as Ficha, cat);
 }
@@ -68,9 +79,23 @@ export function catalogoComHomebrew(f: { homebrew?: EntradaHb[]; deLivros?: Fich
   return c;
 }
 
+/** Ids do homebrew que a ficha usa em qualquer lugar: armas, poderes, magias, itens e as escolhas (de poder, raça, origem, complicação). */
+export function idsUsadosNaFicha(f: object): Set<string> {
+  const usados = new Set<string>();
+  const ver = (v: unknown): void => {
+    if (typeof v === 'string') {
+      if (ehIdHomebrew(v)) usados.add(v);
+    } else if (Array.isArray(v)) v.forEach(ver);
+    else if (v && typeof v === 'object') Object.values(v).forEach(ver);
+  };
+  for (const [k, v] of Object.entries(f)) if (k !== 'homebrew' && k !== 'registroNiveis') ver(v); // o registro dos níveis é só histórico
+  return usados;
+}
+
 /** Avisos da ficha sobre homebrew que não vale (aguardando o mestre ou recusado) e que ela ainda usa. */
-export function avisosHomebrew(f: { homebrew?: EntradaHb[]; armas: { id: string }[]; poderesGerais: string[]; magiasIds: string[]; itens: { id: string }[] }): string[] {
-  const usados = new Set([...f.armas.map((a) => a.id), ...f.poderesGerais, ...f.magiasIds, ...f.itens.map((i) => i.id)]);
+export function avisosHomebrew(f: { homebrew?: EntradaHb[] }): string[] {
+  if (!f.homebrew?.length) return [];
+  const usados = idsUsadosNaFicha(f);
   const avisos: string[] = [];
   for (const e of f.homebrew ?? []) {
     if (!usados.has(e.id)) continue;

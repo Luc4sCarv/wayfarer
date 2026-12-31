@@ -13,7 +13,7 @@ import { magiaDoCatalogo, prepararLancamento } from './magias/lancamento';
 import { beneficiosOrigem } from './origem';
 import { prepararUsoDeItem, usosDeItem } from './usoItem';
 import { lerManual, encantosParaItem, vaiNaMochila } from './magicos';
-import type { Efeito, Ficha } from './tipos';
+import type { Efeito, Ficha, Prereq } from './tipos';
 
 type Catalogo = typeof catalogo;
 type Lista = Efeito[];
@@ -74,7 +74,7 @@ export function conferenciaViva(cat: Catalogo, quer: (tabela: string, id: string
     { armas: [], armadura: null, escudo: null, itens: MOCHILA },
   ];
   /** quem troca um atributo por outro só muda algo quando o novo é maior */
-  const ATRIBUTOS_DE: Ficha['atributosBase'][] = [{ for: 3, des: 2, con: 2, int: 2, sab: 2, car: 3 }, { for: 0, des: 4, con: 0, int: 4, sab: 4, car: 1 }, { for: 0, des: 4, con: 0, int: 1, sab: 5, car: 1 }, { for: 0, des: 1, con: 0, int: 5, sab: 1, car: 0 }];
+  const ATRIBUTOS_DE: Ficha['atributosBase'][] = [{ for: 3, des: 2, con: 2, int: 2, sab: 2, car: 3 }, { for: 0, des: 4, con: 0, int: 4, sab: 4, car: 1 }, { for: 0, des: 4, con: 0, int: 1, sab: 5, car: 1 }, { for: 0, des: 1, con: 0, int: 5, sab: 1, car: 0 }, { for: 0, des: 0, con: 0, int: 0, sab: 0, car: 5 }, { for: 0, des: 0, con: 0, int: 0, sab: 5, car: 0 }];
 
   const BASE = (): Ficha => ({
     ...fichaNova(), nome: 'Zed', racaId: 'humano', racaAtributos: ['for', 'des', 'con'], classeId: 'guerreiro', nivelManual: 20,
@@ -84,6 +84,7 @@ export function conferenciaViva(cat: Catalogo, quer: (tabela: string, id: string
   const magias = Object.keys(cat.magias).map((id) => magiaDoCatalogo(cat, id)!).filter(Boolean);
   const DE_MAGIA = new Set(['custo_pm_magia', 'cd_magia', 'dano_por_dado', 'sem_magia', 'concede_magia', 'limite_pm', 'custo_pm', 'teurgista']);
 
+  const MAGIA_DO_CIRCULO = (n: number) => Object.values(cat.magias).find((m) => m.circulo === n && m.tradicao === 'divina')?.id ?? '';
   /** liga tudo o que existe e responde as escolhas pendentes com o que o efeito pede (ou a primeira opção) */
   function preparar(f: Ficha, fixas: Record<string, string[]>, so?: string): Ficha {
     let g: Ficha = { ...f, escolhasPoder: { ...f.escolhasPoder, ...fixas } };
@@ -94,7 +95,7 @@ export function conferenciaViva(cat: Catalogo, quer: (tabela: string, id: string
         if (fixas[e.chave]) continue;
         const lista = [...(escolhas[e.chave] ?? [])];
         if (lista[e.indice]) continue;
-        const opcoes = e.opcoes?.map((o) => o.valor) ?? e.entre ?? (e.de === 'arma' ? ['espada-longa'] : e.de === 'escola' ? e.escolas ?? ['Encantamento'] : e.de === 'poder_tormenta' ? ['carapaca'] : e.de.startsWith('magia') ? ['curar-ferimentos', 'amedrontar'] : ['percepcao', 'luta', 'vontade']);
+        const opcoes = e.opcoes?.map((o) => o.valor) ?? e.entre ?? (e.de === 'arma' ? ['espada-longa'] : e.de === 'escola' ? e.escolas ?? ['Encantamento'] : e.de === 'poder_tormenta' ? ['carapaca'] : e.de === 'deus' ? ['lena'] : e.de === 'magia_circulo' ? [MAGIA_DO_CIRCULO(e.circulo ?? 1)] : e.de.startsWith('magia') ? ['curar-ferimentos', 'amedrontar'] : ['percepcao', 'luta', 'vontade']);
         lista[e.indice] = opcoes.find((v) => !lista.includes(v) && !e.exceto?.includes(v)) ?? opcoes[0];
         escolhas[e.chave] = lista;
       }
@@ -129,6 +130,27 @@ export function conferenciaViva(cat: Catalogo, quer: (tabela: string, id: string
     return s;
   }
 
+  /** a ficha com o que o efeito pede para valer: a faixa de nível, o poder junto, a habilidade de classe, a arma natural */
+  function comOQuePede(alvo: Efeito, donos: Partial<Ficha>[]): Partial<Ficha>[] {
+    const mais: Partial<Ficha> = {};
+    const gerais: string[] = [];
+    if (Array.isArray(alvo.niveis)) mais.nivelManual = (alvo.niveis as number[])[0];
+    if (typeof alvo.se_poder === 'string' && cat.poderes[alvo.se_poder]) gerais.push(alvo.se_poder);
+    if ((alvo.armas as { natural?: boolean } | undefined)?.natural) gerais.push('dentes-afiados');
+    const hab = [alvo.requer].flat().find((q) => typeof q === 'string' && q.startsWith('classe_habilidade:')) as string | undefined;
+    const classe = hab && Object.values(cat.classes).find((c) => c.habilidades.some((h) => h.id === hab.slice(18)));
+    if (classe) mais.classeId = classe.id;
+    // já ter a proficiência ou a visão; a arma na mão com o escudo pesado
+    if (typeof alvo.ja_proficiente === 'string') {
+      gerais.push('proficiencia');
+      mais.escolhasPoder = { proficiencia: ['armas_exoticas'] };
+    }
+    if (alvo.ja_sentido) Object.assign(mais, { racaId: 'anao', racaAtributos: [] });
+    if (alvo.requer === 'escudo_pesado') Object.assign(mais, { armas: ((alvo.armas as { ids?: string[] } | undefined)?.ids ?? []).map((id) => ({ id, mods: [], empunhada: 1 })), escudo: { id: 'escudo-pesado', mods: [] } });
+    if (!gerais.length && !Object.keys(mais).length) return donos;
+    return [...donos.map((d) => ({ ...d, ...mais, ...(gerais.length ? { poderesGerais: [...(d.poderesGerais ?? []), ...gerais] } : {}) })), ...donos];
+  }
+
   /** o efeito `alvo` (em `lista`) muda algo em alguma das fichas donas? */
   function vive(lista: Lista, alvo: Efeito, donos: Partial<Ficha>[], dona: string): boolean {
     const fixas: Record<string, string[]>[] = [{}];
@@ -138,7 +160,7 @@ export function conferenciaViva(cat: Catalogo, quer: (tabela: string, id: string
     const lancando = NO_LANCAMENTO.has(alvo.tipo);
     const so = alvo.quando ? [undefined, alvo.condicao as string] : [undefined];
     const escolhaRaca = alvo.se_escolha as [string, number] | undefined;
-    for (const dono of donos) {
+    for (const dono of comOQuePede(alvo, donos)) {
       // os donos dos itens mágicos já trazem o equipamento
       for (const equipamento of dona in cat.itensMagicos ? [{}] : EQUIPAMENTOS) {
         for (const atributosBase of ATRIBUTOS_DE) {
@@ -170,8 +192,10 @@ export function conferenciaViva(cat: Catalogo, quer: (tabela: string, id: string
   const comDono = (p: Partial<Ficha>): Dono => () => deClasseQueConjura().map((c) => ({ ...c, ...p }));
 
   /** escolhas da raça viram uma lista por opção, com a ficha que a marca */
-  function daRaca(racaId: string, habilidade: { id: string; efeitos?: Efeito[] }): Entrada['listas'] {
-    const saida: Entrada['listas'] = [{ lista: habilidade.efeitos ?? [], donos: comDono({ racaId }) }];
+  function daRaca(racaId: string, habilidade: { id: string; efeitos?: Efeito[]; se_escolha?: [string, number] }): Entrada['listas'] {
+    // habilidade que só existe com uma herança marcada (moreau)
+    const da = habilidade.se_escolha ? { racaEscolhas: { [habilidade.se_escolha[0]]: [habilidade.se_escolha[1]] } } : {};
+    const saida: Entrada['listas'] = [{ lista: habilidade.efeitos ?? [], donos: comDono({ racaId, ...da }) }];
     for (const e of habilidade.efeitos ?? []) {
       if (e.tipo !== 'escolha') continue;
       (e.opcoes as { efeitos?: Efeito[] }[]).forEach((o, i) => saida.push({ lista: o.efeitos ?? [], donos: comDono({ racaId, racaEscolhas: { [habilidade.id]: [i, i === 0 ? 1 : 0] } }) }));
@@ -184,6 +208,7 @@ export function conferenciaViva(cat: Catalogo, quer: (tabela: string, id: string
   const comArmaNatural = (lista: Lista, donos: Partial<Ficha>[]) => (lista.some((e) => (e.armas as { natural?: boolean } | undefined)?.natural) ? [...donos, ...donos.flatMap((d) => COM_NATURAL.map((r) => ({ ...d, ...r })))] : donos);
 
   const ENTRADAS: Entrada[] = [];
+  const racasDoPoder = (pre?: Prereq[]) => (pre ?? []).flatMap((q) => (q.tipo === 'raca' ? (q.racas ?? []).map((racaId) => ({ racaId })) : []));
   const dePoder = (titulo: string, categoria: string) => {
     for (const p of Object.values(cat.poderes).filter((x) => x.categoria === categoria && quer(titulo, x.id))) {
       const deuses = Object.values(cat.deuses).filter((d) => d.poderes_concedidos.includes(p.id));
@@ -191,7 +216,7 @@ export function conferenciaViva(cat: Catalogo, quer: (tabela: string, id: string
         ? () => deuses.slice(0, 2).flatMap((d) => ['clerigo', 'paladino', 'guerreiro'].map((classeId) => ({ classeId, divindadeId: d.id, poderesConcedidos: [p.id], magiasIds: ARCANAS })))
         : categoria === 'raca'
           // o poder de raça que mexe na arma natural precisa de uma raça que a tenha
-          ? () => [{}, ...Object.values(cat.racas).filter((r) => r.habilidades.some((h) => h.efeitos?.some((e) => e.tipo === 'arma_natural' || (e.tipo === 'dano' && typeof e.valor === 'string')))).map((r) => ({ racaId: r.id }))].flatMap((x) => comDono({ poderesGerais: [p.id], ...x })())
+          ? () => [...racasDoPoder(p.prerequisitos), {}, ...Object.values(cat.racas).filter((r) => r.habilidades.some((h) => h.efeitos?.some((e) => e.tipo === 'arma_natural' || (e.tipo === 'dano' && typeof e.valor === 'string')))).map((r) => ({ racaId: r.id }))].flatMap((x) => comDono({ poderesGerais: [p.id], ...x })())
           : comDono({ poderesGerais: [p.id, 'carapaca', 'ataque-poderoso'] });
       ENTRADAS.push({ tabela: titulo, id: p.id, listas: [{ lista: (p.efeitos ??= []) as Lista, donos }] });
     }
@@ -259,9 +284,15 @@ export function conferenciaViva(cat: Catalogo, quer: (tabela: string, id: string
         ...(outra ? { niveisClasse: [{ classe, nivel: 14 }, { classe: outra, nivel: 6 }] } : {}),
       };
     }));
-    const todos = (l: Lista) => [...new Set(l.flatMap((e) => [e.com, e.se_poder, ...(e.tipo === 'dobra' ? (e.de as string[]) : [])]).filter((x): x is string => typeof x === 'string'))];
+    const todos = (l: Lista) => [...new Set(l.flatMap((e) => [e.com, e.se_poder, ...(e.tipo === 'dobra' ? (e.de as string[]) : e.tipo === 'custo_habilidade' ? (e.de as string[]).filter((id) => c.poderes.some((p) => p.id === id)) : [])]).filter((x): x is string => typeof x === 'string'))];
     for (const h of c.habilidades.filter((x) => quer(tabela, x.id))) {
       const lista = (h.efeitos ?? []) as Lista;
+      if (h.se) {
+        // só existe com uma escolha feita (Linhagem Abençoada)
+        const com = { escolhasPoder: { [h.se[0]]: [h.se[1]] }, magiasIds: ['curar-ferimentos', 'bencao'].filter((id) => cat.magias[id]) };
+        ENTRADAS.push({ tabela, id: h.id, listas: [{ lista, donos: () => [...dono(todos(lista))(), ...dono([])()].reverse().map((p) => ({ ...p, ...com })) }] });
+        continue;
+      }
       // e antes do 20º: o que a habilidade do último nível substitui (Dono da Rua, Realeza)
       ENTRADAS.push({ tabela, id: h.id, listas: [{ lista, donos: () => comArmaNatural(lista, [...dono([])(), ...dono(todos(lista).filter((x) => x !== h.id))(), ...dono([])().map((p) => ({ ...p, nivelManual: 10 }))]) }] });
     }
@@ -356,6 +387,7 @@ export function conferenciaViva(cat: Catalogo, quer: (tabela: string, id: string
   /** efeitos que valem fora do cálculo da ficha: onde estão e que teste os cobre */
   const FORA_DA_CONTA: Record<string, string> = {
     'costas-largas:vestidos': 'emUso.regrasDeVestir lê o id do poder (limite de vestidos, coberto em itensConta.test.ts)',
+    'organizadinhos:vestidos': 'emUso.regrasDeVestir (racas.test.ts)',
     'kallyadranoch:oferenda': 'restricoesDeus.oferendaKally, lembrada ao subir de nível (teste-f2b-e2e.mjs)',
     // condições: condicoesConta.ts aplica estas pelo id, não por estes efeitos
     'caido:defesa': 'condicoesConta (Defesa de Caído no combate)',

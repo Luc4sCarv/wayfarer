@@ -3,12 +3,14 @@
   import { escolhasRaca } from '../regras/calculos';
   import { atributoNaOpcao, efeitoAtributoEscolha, escolhasDaRaca, resumoAtributosRaca } from '../regras/criacao';
   import { habilidadeDeSorteio, sortearRaca } from '../regras/criacaoAleatoria';
-  import { escolhasDePoderDaRaca } from '../regras/poderesConta';
-  import { ATRIBUTOS, NOME_ATRIBUTO, type AtributoId } from '../regras/tipos';
+  import { escolhasDePoderDaRaca, habilidadesVisiveis } from '../regras/poderesConta';
+  import { ATRIBUTOS, NOME_ATRIBUTO, type AtributoId, type OpcaoDeRaca } from '../regras/tipos';
   import { sa } from '../ficha/util';
   import { capitalizar } from '../regras/criacao';
   import Cartoes from '../ui/Cartoes.svelte';
   import { alternar, definirPosicao, marcarEscolha, usarAssist } from './contexto';
+  import EscolhasDoPasso from './EscolhasDoPasso.svelte';
+  import { opcoesDaEscolha } from '../regras/escolhasDePoder';
 
   import { sufixoLivro } from '../livros/mostrar';
   const c = usarAssist();
@@ -24,8 +26,13 @@
   const deformidade = $derived(raca?.habilidades.find((h) => h.id === 'deformidade'));
   const esc = $derived(escolhasRaca(c.an.ficha, cat));
   const poderesGerais = Object.values(cat.poderes).filter((p) => p.categoria !== 'concedido');
-  const opcoesDe = (e: unknown) => ((e as { opcoes?: { rotulo: string }[] }).opcoes) ?? [];
-  const cartoes = racas.map((x) => ({ id: x.id, nome: x.nome, livro: x.fonte?.livro, resumo: resumoAtributosRaca(x) || 'sem modificadores fixos', detalhes: `Habilidades: ${x.habilidades.map((h) => h.nome).join(', ')}.` }));
+  const opcoesDe = (e: unknown) => ((e as { opcoes?: OpcaoDeRaca[] }).opcoes) ?? [];
+  /** o que uma opção traz: o texto dela e as habilidades que só existem com ela (heranças do moreau) */
+  const textoDaOpcao = (k: string, o: OpcaoDeRaca, i: number) =>
+    [o.descricao, ...(raca?.habilidades ?? []).filter((h) => h.se_escolha?.[0] === k && h.se_escolha[1] === i).map((h) => `${h.nome}. ${h.descricao}`)].filter(Boolean).join(' • ');
+  /** opção que outra já marcada não aceita (golem de gelo e a fonte de fogo) */
+  const impedida = (k: string, i: number) => escolhas.some((x) => (r.racaEscolhas[x.k] ?? []).some((j) => opcoesDe(x.e)[j]?.impede?.[k]?.includes(i)));
+  const cartoes = racas.map((x) => ({ id: x.id, nome: x.nome, livro: x.fonte?.livro, resumo: resumoAtributosRaca(x) || 'sem modificadores fixos', detalhes: `Habilidades: ${habilidadesVisiveis(x, {}).map((h) => h.nome).join(', ')}.` }));
   const falta = (id: string) => c.an.d.faltaPrereq(id);
   const livro = $derived(r.livroARisca !== false);
   // a Deformidade só troca o bônus por um poder da Tormenta
@@ -85,7 +92,7 @@
         {#if c.an.d.sentidos.length}<div><dt>Sentidos</dt><dd>{c.an.d.sentidos.map(capitalizar).join(', ')}</dd></div>{/if}
       </dl>
       <h4>Habilidades da raça</h4>
-      <ul class="habs">{#each raca.habilidades as h (h.id)}<li><b>{h.nome}.</b> {h.descricao}</li>{/each}</ul>
+      <ul class="habs">{#each habilidadesVisiveis(raca, r.racaEscolhas) as h (h.id)}<li><b>{h.nome}.</b> {h.descricao}</li>{/each}</ul>
     </div>
 
     {#if marca}
@@ -97,13 +104,19 @@
 
     {#each escolhas as { k, e } (k)}
       {@const qtd = e.quantidade as number}
-      <h3>Escolha de {k === '_raca' ? raca.nome : (raca.habilidades.find((h) => h.id === k)?.nome ?? k)}: marque {qtd}</h3>
+      <h3>Escolha de {k === '_raca' ? raca.nome : (raca.habilidades.find((h) => h.id === k)?.nome ?? k)}: marque {qtd}{e.opcional ? ' (opcional)' : ''}</h3>
       <div class="checks">
         {#each opcoesDe(e) as o, i (i)}
           {@const marcado = (r.racaEscolhas[k] ?? []).includes(i)}
-          <label><input type="checkbox" checked={marcado} disabled={livro && !marcado && (r.racaEscolhas[k] ?? []).length >= qtd} onchange={() => c.alterar((q) => { marcarEscolha(q.racaEscolhas, k, i, livro ? qtd : 99); if (marca && !e.sem_sorteio) delete q.racaEscolhas[marca]; })} /> {o.rotulo}</label>
+          <label><input type="checkbox" checked={marcado} disabled={livro && !marcado && ((r.racaEscolhas[k] ?? []).length >= qtd || impedida(k, i))} onchange={() => c.alterar((q) => { marcarEscolha(q.racaEscolhas, k, i, livro ? qtd : 99); if (marca && !e.sem_sorteio) delete q.racaEscolhas[marca]; })} /> {o.rotulo}</label>
         {/each}
       </div>
+      {#if opcoesDe(e).some((o, i) => textoDaOpcao(k, o, i))}
+        <details>
+          <summary>O que cada opção dá</summary>
+          <ul class="habs">{#each opcoesDe(e) as o, i (i)}{@const t = textoDaOpcao(k, o, i)}{#if t}<li><b>{o.rotulo}.</b> {t}</li>{/if}{/each}</ul>
+        </details>
+      {/if}
     {/each}
 
     {#if dePoder.length}
@@ -113,7 +126,7 @@
           <label>{x.rotulo}
             <select aria-label="{x.fonte}: {x.rotulo}" value={x.valor} onchange={(ev) => escolherDePoder(x.chave, x.indice, x.de, ev.currentTarget.value)}>
               <option value="">(escolher)</option>
-              {#each x.opcoes ?? [] as o (o.valor)}<option value={o.valor}>{o.rotulo}</option>{/each}
+              {#each (void c.magiasCarregadas, opcoesDaEscolha(x, c.an.ficha, c.an.d, cat)) as o (o.id)}<option value={o.id} disabled={o.travada}>{o.nome}</option>{/each}
             </select>
           </label>
         </p>
@@ -124,6 +137,8 @@
         <ul class="habs">{#each listaDePoderes as x (x.id)}<li><b>{x.nome}.</b> {x.descricao}</li>{/each}</ul>
       </details>
     {/if}
+
+    <EscolhasDoPasso passo="raca" titulo="Escolhas das habilidades da raça" exceto={dePoder.map((e) => e.chave)} />
 
     {#if versatil}
       <p><label><input type="checkbox" checked={r.versatilTroca} onchange={(ev) => c.alterar((q) => (q.versatilTroca = ev.currentTarget.checked))} /> {versatil.nome}: trocar uma das perícias por um poder geral</label></p>

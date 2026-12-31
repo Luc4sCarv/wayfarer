@@ -16,6 +16,7 @@ import itensMagicosJson from '../../../data/livro-basico/itens-magicos.json';
 import { carregarPacote, instaladosNaOrdem } from './livros/instalados';
 import { juntar, NOMES_CATEGORIA, registrosVazios, type Categoria, type Conflito, type Pacote, type Registros } from './livros/juntar';
 import { limparFantasmas } from './livros/origem';
+import { limparHomebrewDoCatalogo } from './homebrew/catalogo';
 import { subirVersaoCatalogo, versaoCatalogo } from './livros/versao.svelte';
 import type { Catalogo, Classe } from './regras/tipos';
 
@@ -65,6 +66,8 @@ let atual: Registros = basico;
 function remontar() {
   // os "faltando" postos no Básico saem antes: o livro que voltou não pode bater com eles
   limparFantasmas(basico);
+  // o homebrew é da ficha aberta: ela o põe de volta (aplicarHomebrewFicha)
+  limparHomebrewDoCatalogo(basico as unknown as Catalogo);
   if (!pacotes.length) {
     atual = basico;
     conflitos = [];

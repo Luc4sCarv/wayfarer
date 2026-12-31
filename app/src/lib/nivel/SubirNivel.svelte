@@ -23,6 +23,7 @@
   import Sigla from '../ui/Sigla.svelte';
   import { escolherPorMim } from '../regras/niveisCriacao';
   import { irParaFalta } from '../criacao/falta';
+  import EscolhasPoder from '../ficha/blocos/EscolhasPoder.svelte';
 
   let { ficha, uiId, onconfirmar, onsair, criacao }: {
     ficha: Ficha;
@@ -59,7 +60,7 @@
     void carregarMagias().then(() => (magiasOk = true));
   });
 
-  const an = $derived(analisarNivel(f, r, cat));
+  const an = $derived((void magiasOk, analisarNivel(f, r, cat)));
   // Kallyadranoch cobra uma oferenda em tesouro por nível: o app lembra, não desconta
   const oferenda = $derived(f.poderesNaConta === true && (f.divindadeId || r.divindadeId) === 'kallyadranoch' ? oferendaKally(an.nivelDepois) : null);
   const val = $derived(validarNivel(r.passo, an, r, f, cat));
@@ -103,6 +104,14 @@
       erro = (e as Error).message;
     }
   }
+  /** o rascunho guarda só as listas mexidas aqui; a base é a da ficha */
+  function responder(fn: (alvo: { escolhasPoder?: Record<string, string[]> }) => void) {
+    const antes = $state.snapshot(an.final.escolhasPoder) ?? {};
+    const alvo: { escolhasPoder?: Record<string, string[]> } = { escolhasPoder: { ...antes } };
+    fn(alvo);
+    const chaves = new Set(an.escolhas.map((e) => e.chave));
+    r.escolhasPoder = Object.fromEntries([...chaves].map((k) => [k, alvo.escolhasPoder?.[k] ?? []]));
+  }
   /** preenche o que falta neste nível e mostra o resumo */
   function porMim() {
     const s = $state.snapshot(r) as RascunhoNivel;
@@ -133,7 +142,7 @@
   const treinadas = $derived(new Set(an.dAntes.pericias.filter((p) => p.treinada).map((p) => p.id)));
   const nomePericia = (id: string) => cat.pericias.find((p) => p.id === id)?.nome ?? id;
   const nomePoder = (id: string) => cat.poderes[id]?.nome ?? an.classe?.poderes.find((p) => p.id === id)?.nome ?? id;
-  const semEscolhas = $derived(!an.ganhaPoder && an.magiasNovas === 0 && !an.precisaEscolas && !an.precisaCaminho && an.periciasNovas === 0 && !an.deus.precisa && !an.habilidades.some((h) => h.pedeEscolha));
+  const semEscolhas = $derived(!an.ganhaPoder && an.magiasNovas === 0 && !an.precisaEscolas && !an.precisaCaminho && an.periciasNovas === 0 && !an.deus.precisa && !an.escolhas.length && !an.habilidades.some((h) => h.pedeEscolha));
   const concedidosDoDeus = $derived((cat.deuses[r.divindadeId]?.poderes_concedidos ?? []).map((id) => cat.poderes[id]).filter(Boolean));
   const historico = $derived(historicoDoNivel(an, r, cat));
   // de raça e de grupo vêm de outros livros: a aba só aparece se houver
@@ -285,6 +294,11 @@
           {/if}
         {/if}
 
+        {#if an.escolhas.length}
+          <h3>Escolhas dos poderes e habilidades</h3>
+          <EscolhasPoder ficha={an.final} d={an.dDepois} {cat} lista={an.escolhas} legenda="Escolha" comTexto mudar={responder} />
+        {/if}
+
         {#if an.periciasNovas > 0}
           <h3>Perícias treinadas novas: escolha {an.periciasNovas} ({r.pericias.length}/{an.periciasNovas})</h3>
           <div class="checks">
@@ -358,7 +372,7 @@
 
         {#if an.habilidades.some((h) => h.pedeEscolha)}
           <h3>Habilidades que pedem uma escolha</h3>
-          <p class="mut">Os dados do livro não estruturam estas escolhas: anote o que escolheu (vai para o histórico).</p>
+          <p class="mut">Estas não mudam números na ficha: anote o que escolheu (vai para o histórico).</p>
           {#each an.habilidades.filter((h) => h.pedeEscolha) as h (h.id)}
             <label class="campo"><span>{h.nome}</span><input type="text" placeholder="Sua escolha (opcional)" value={r.notas[h.id] ?? ''} oninput={(e) => (r.notas[h.id] = e.currentTarget.value)} /></label>
             <details class="mini-det"><summary>descrição</summary><p>{h.descricao}</p></details>

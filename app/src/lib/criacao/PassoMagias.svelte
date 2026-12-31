@@ -19,7 +19,7 @@
   let busca = $state('');
   let filtroLivro = $state('');
   const livro = $derived(r.livroARisca !== false);
-  const lista = $derived(c.magiasCarregadas ? magiasPermitidas(r.classeId, livro ? r.escolasMagia : null, cat).filter((m) => casa(m.nome, busca)) : []);
+  const lista = $derived(c.magiasCarregadas ? magiasPermitidas(r.classeId, livro ? r.escolasMagia : null, cat, 1, c.an.ficha).filter((m) => casa(m.nome, busca)) : []);
   const cheio = $derived(livro && r.magiasIds.length >= conhecidas);
   const semEscolas = $derived(livro && comEscolas && r.escolasMagia.length !== 3);
 </script>

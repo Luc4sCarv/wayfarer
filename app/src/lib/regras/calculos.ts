@@ -1,6 +1,6 @@
-import { atributoDeConjuracao, classeBaseId, devotoDeQualquerDeus, escolheEscolas, magiaDaClasse, proibidaDevocao, recebeConcedidosDobro, temCaminhoArcanista } from './classes';
+import { atributoDeConjuracao, circuloDaClasse, classeBaseId, devotoDeQualquerDeus, escolheEscolas, magiaDaClasse, proibidaDevocao, recebeConcedidosDobro, temCaminhoArcanista } from './classes';
 import { complicacaoAtiva, distincoesAtivas, limiteDivino, poderDaComplicacao, poderDistincaoAtivo } from './regrasDosLivros';
-import type { Prereq } from './tipos';
+import type { OpcaoDeRaca, Prereq } from './tipos';
 // Regras de Tormenta20 (Livro Básico). TypeScript puro, sem UI.
 // Números de linha referem-se a Referencia_Tormenta20.md (seção do Livro Básico).
 import { semRepetirAtributo } from './atributoUmaVez';
@@ -22,7 +22,8 @@ const inteiroTxt = (v: string | undefined): number => {
 };
 import { beneficiosDaOrigem, marcadosDaOrigem, periciasRepetidas } from './origem';
 import { lerPoderEscolhido, poderesEscolhidos, type DefDePoder } from './poderEscolhido';
-import { ARMAS_AGEIS, armaNaturalDeRaca, atributosDosPoderes, classesNaConta, contaPoderes, contaTormenta, escolhasDePoderDaRaca, fontesDaFicha, habilidadesDaRaca, poderDaLinhagem, poderesNaConta, type Possuido } from './poderesConta';
+import { ARMAS_AGEIS, armaNaturalDeRaca, atributosDosPoderes, classesNaConta, contaPoderes, contaTormenta, type Escolha, fontesDaFicha, atributoDeMagiaDaRaca, circulosAbencoados, habilidadesDaRaca, habilidadesVisiveis, habilidadeVale, poderDaLinhagem, poderesNaConta, type Possuido } from './poderesConta';
+import { escolhasEmFalta, textoDaFalta } from './escolhasDePoder';
 import { calcularCompanheiro, companheiroNovo } from './companheiro';
 import { restricoesDoDeus } from './restricoesDeus';
 import { pecasDaFicha } from './emUso';
@@ -182,7 +183,8 @@ export function possuidosDaFicha(f: Ficha, cat: Catalogo, slots: { id: string; c
     }
   }
   // o poder que uma habilidade deixa escolher (`poder_escolhido`)
-  for (const e of poderesEscolhidos(f, cat, fontesDaFicha(f, cat, saida))) saida.push({ id: e.id, def: e.def, nivelClasse: e.nivelClasse, ...(e.classe ? { classe: e.classe } : {}) });
+  // duas voltas: o poder escolhido pode pedir outro por sua vez (Diferentão do kobold)
+  for (let volta = 0; volta < 2; volta++) for (const e of poderesEscolhidos(f, cat, fontesDaFicha(f, cat, saida))) if (!saida.some((x) => x.id === e.id)) saida.push({ id: e.id, def: e.def, nivelClasse: e.nivelClasse, ...(e.classe ? { classe: e.classe } : {}) });
   return saida;
 }
 
@@ -271,9 +273,7 @@ export function atributoMagiaDe(classe: Classe, caminho: Ficha['caminhoArcanista
 
 /** Maior círculo que a classe lança no nível de classe (circulos_por_nivel do JSON). */
 export function circuloMaximo(classe: Classe, nivelClasse: number): number {
-  if (!classe.magias) return 0;
-  const circulos = Object.entries(classe.magias.circulos_por_nivel).filter(([n]) => Number(n) <= nivelClasse).map(([, c]) => c);
-  return circulos.length ? Math.max(...circulos) : 0;
+  return circuloDaClasse(classe, nivelClasse);
 }
 
 /** Quantas magias a classe conhece no nível de classe (regra de cada classe; null = não conjura). */
@@ -444,9 +444,19 @@ export function calcular(f: Ficha, catBase: Catalogo): Derivados {
     }
   }
   if (raca) {
-    const itens = [...raca.efeitos.map((e) => ({ e, k: '_raca' })), ...raca.habilidades.flatMap((h) => (h.efeitos ?? []).map((e) => ({ e, k: h.id })))];
+    const itens = [...raca.efeitos.map((e) => ({ e, k: '_raca' })), ...habilidadesVisiveis(raca, f.racaEscolhas).flatMap((h) => (h.efeitos ?? []).map((e) => ({ e, k: h.id })))];
     for (const { e, k } of itens) {
-      if (e.tipo === 'escolha' && (f.racaEscolhas[k] ?? []).length !== (e.quantidade as number)) avisar('raca', `Raça: faça a escolha de "${raca.habilidades.find((h) => h.id === k)?.nome ?? raca.nome}" (${e.quantidade}).`);
+      if (e.tipo !== 'escolha') continue;
+      const marcadas = f.racaEscolhas[k] ?? [];
+      for (const i of marcadas) {
+        const o = (e.opcoes as OpcaoDeRaca[])[i];
+        for (const [outra, indices] of Object.entries(o?.impede ?? {})) {
+          const batem = (f.racaEscolhas[outra] ?? []).filter((j) => indices.includes(j));
+          const opcoes = itens.find((x) => x.k === outra && x.e.tipo === 'escolha')?.e.opcoes as OpcaoDeRaca[] | undefined;
+          if (batem.length) avisar('raca', `Raça: ${o.rotulo} não combina com ${batem.map((j) => opcoes?.[j]?.rotulo ?? j).join(', ')}.`);
+        }
+      }
+      if (marcadas.length !== (e.quantidade as number) && !(e.opcional && !marcadas.length)) avisar('raca', `Raça: faça a escolha de "${raca.habilidades.find((h) => h.id === k)?.nome ?? raca.nome}" (${e.quantidade}).`);
     }
   }
 
@@ -466,7 +476,8 @@ export function calcular(f: Ficha, catBase: Catalogo): Derivados {
   }
 
   // o poder que uma habilidade deixa escolher entra como os outros
-  for (const e of poderesEscolhidos(f, cat, fontesDaFicha(f, cat, poderesPossuidos))) {
+  // (duas voltas: o escolhido pode dar outro por sua vez, como o Ex-Familiar do kobold)
+  for (let volta = 0; volta < 2; volta++) for (const e of poderesEscolhidos(f, cat, fontesDaFicha(f, cat, poderesPossuidos))) {
     if (poderesPossuidos.some((p) => p.id === e.id)) continue;
     poderesPossuidos.push({ id: e.id, origem: e.de, passo: 'poderes', def: e.def, nivelClasse: e.nivelClasse, ...(e.classe ? { classe: e.classe } : {}), ...(e.emprestado ? { emprestado: e.emprestado } : {}), ...(e.dado ? { dado: e.dado } : {}) });
   }
@@ -499,9 +510,22 @@ export function calcular(f: Ficha, catBase: Catalogo): Derivados {
     f, cat, ctx: ctxEf, fontes: fontesDaFicha(f, cat, poderesPossuidos), possuidos: idsPoderes, atributoDe: atributoDaPericia, habilidadesDeClasse, atributoDefesa,
     treinoSeFaltar: (id) => (treino.has(id) ? 0 : bonusTreino(nivel)),
     treinoDe: (id) => (treino.has(id) ? bonusTreino(nivel) : 0),
+    profsDaClasse: (classe?.proficiencias ?? []).map((x) => (x === 'armas_martiais' ? 'armas_marciais' : x)),
   });
   for (const a of conta.avisos) avisar('poderes', a);
-  for (const e of escolhasDePoderDaRaca(f, cat, conta.escolhas)) if (!e.valor) avisar('raca', `Raça: falta escolher ${e.rotulo} (${e.fonte}).`);
+  // de onde veio cada escolha: a criação a mostra nesse passo; o que um poder escolhido pede segue o passo de quem o deu
+  {
+    const daRaca = new Set(habilidadesDaRaca(f, cat).map((h) => h.id));
+    const passoDe = (e: Escolha, fundo = 0): Passo => {
+      const id = e.chave.split(':')[0];
+      if (habilidadesDeClasse.has(id)) return 'classe';
+      if (daRaca.has(id)) return 'raca';
+      if (id === 'deus') return 'divindade';
+      const quemDeu = fundo < 4 ? conta.escolhas.find((x) => x !== e && x.de === 'poder' && x.valor.split(':').pop() === id) : undefined;
+      return quemDeu ? passoDe(quemDeu, fundo + 1) : (poderesPossuidos.find((p) => p.id === id)?.passo ?? 'poderes');
+    };
+    for (const e of conta.escolhas) e.passo = passoDe(e);
+  }
   for (const t of conta.treina) addTreino(t.pericia, t.fonte);
   // ----- Itens em uso (F2a): só quando a ficha os aceitou na conta -----
   const itens = f.itensNaConta === true ? contaItens(f, cat, ctxEf, conta) : null;
@@ -567,7 +591,7 @@ export function calcular(f: Ficha, catBase: Catalogo): Derivados {
   const proficienteEscudo = !escudo || profs.includes('escudos');
 
   // ----- Carga (p. 35, ~linha 35215) -----
-  const forca = attr('for');
+  const forca = conta.cargaPorDes ? Math.max(attr('for'), attr('des')) : attr('for');
   const cargaDosItens = dosItens('carga').reduce((s, p) => s + p.valor, 0);
   const limiteCarga = 10 + (forca >= 0 ? 2 * forca : forca) + cargaDosItens + conta.alvo('carga').reduce((s, p) => s + p.valor, 0);
   /** espaços de uma linha, com o desconto das melhorias (discreto, mitral): nunca abaixo de 1 */
@@ -604,7 +628,7 @@ export function calcular(f: Ficha, catBase: Catalogo): Derivados {
   const penCondicao = sobrecarregado ? null : cond.penArmadura;
   const penDosItens = dosItens('pen');
   const somaPenItens = penDosItens.reduce((s, p) => s + p.valor, 0);
-  const penArmaduraBase = penArmaduraPeca + penEscudoPeca + (racaExtra.penArmadura ?? 0) + (sobrecarregado ? -5 : 0) + somaPenItens;
+  const penArmaduraBase = penArmaduraPeca + penEscudoPeca + (racaExtra.penArmadura ?? 0) + efRaca.reduce((s, e) => s + (e.tipo === 'penalidade_armadura' ? Number(e.valor) || 0 : 0), 0) + (sobrecarregado ? -5 : 0) + somaPenItens;
   const penArmadura = penArmaduraBase + (penCondicao?.valor ?? 0);
   // Peça sem proficiência: sua penalidade vale para todas as perícias de For e Des (p. 144)
   const penNaoProf = (!proficienteArmadura ? penArmaduraPeca : 0) + (!proficienteEscudo ? penEscudoPeca : 0);
@@ -693,7 +717,7 @@ export function calcular(f: Ficha, catBase: Catalogo): Derivados {
       treinada,
       fontesTreino: [...new Set(fontes)],
       somenteTreinada: p.somente_treinada,
-      utilizavel: !p.somente_treinada || treinada || !!conta.semTreino,
+      utilizavel: !p.somente_treinada || treinada || !!conta.semTreino || conta.semTreinoEm.has(p.id),
       penalidadeArmadura: pen + (penCond?.valor ?? 0),
       calculo: comNotas(calculoSemRepetir(nomeExib, parcelas, true), itens?.alvo(`pericia:${p.id}`).notas),
     };
@@ -719,12 +743,16 @@ export function calcular(f: Ficha, catBase: Catalogo): Derivados {
   // ----- Magias: conjurador -----
   // Cada classe que conjura tem o seu atributo-chave, círculo máximo e magias conhecidas (pelo nível NA CLASSE).
   /** o que aumenta a CD de todas as magias da classe (Arte Mágica, Liturgia) */
-  const cdDaClasse = (classe: string) => conta.cdMagia.filter((x) => !x.escolas && !x.teste && (!x.classe || classeBaseId(x.classe, cat) === classeBaseId(classe, cat)));
+  const cdDaClasse = (classe: string) => conta.cdMagia.filter((x) => !x.escolas && !x.magias && !x.teste && (!x.tradicao || x.tradicao === cat.classes[classe]?.magias?.tradicao) && (!x.classe || classeBaseId(x.classe, cat) === classeBaseId(classe, cat)));
+  // Tradição Perdida (Heróis de Arton): o PM de uma classe conjuradora vem do atributo escolhido (até 6, +2 por
+  // patamar acima de iniciante, sem aumento temporário); a Aprimorada troca também o atributo-chave
+  const comMagias = niveisCl.filter((n) => cat.classes[n.classe].magias && !cat.classes[n.classe].magias?.simuladas).map((n) => n.classe);
+  const tradicaoPerdida = conta.tradicaoPerdida && comMagias.length ? { atributo: conta.tradicaoPerdida.atributo, classe: comMagias.includes(conta.tradicaoPerdida.classe) ? conta.tradicaoPerdida.classe : comMagias[0], teto: 6 + 2 * (nivel >= 17 ? 3 : nivel >= 11 ? 2 : nivel >= 5 ? 1 : 0) } : null;
   const conjuradores: Conjurador[] = niveisCl
     .filter((n) => cat.classes[n.classe].magias)
     .map((n) => {
       const cl = cat.classes[n.classe];
-      const atr = atributoMagiaDe(cl, f.caminhoArcanista);
+      const atr = tradicaoPerdida?.classe === cl.id && idsPoderes.has('tradicao-perdida-aprimorada') ? tradicaoPerdida.atributo : atributoDeMagiaDaRaca(f, cat, cl.magias!.tradicao, atributoMagiaDe(cl, f.caminhoArcanista), attr);
       return {
         classe: cl.id,
         nivelClasse: n.nivel,
@@ -772,7 +800,8 @@ export function calcular(f: Ficha, catBase: Catalogo): Derivados {
     const pm: Parcela[] = unica
       ? [{ rotulo: `de classe (${nivel} ${nivel === 1 ? 'nível' : 'níveis'} × ${classe.pm_por_nivel})`, valor: nivel * classe.pm_por_nivel }]
       : niveisCl.map((n) => ({ rotulo: `de ${cat.classes[n.classe].nome} (${n.nivel} ${n.nivel === 1 ? 'nível' : 'níveis'} × ${cat.classes[n.classe].pm_por_nivel})`, valor: n.nivel * cat.classes[n.classe].pm_por_nivel }));
-    for (const c of conjuradores) if (c.atributo && !cat.classes[c.classe].magias?.simuladas) pm.push({ rotulo: `${SIGLA[c.atributo]} (atributo-chave)`, valor: attr(c.atributo), ...de(c.atributo) });
+    for (const c of conjuradores) if (tradicaoPerdida?.classe === c.classe) pm.push({ rotulo: `${SIGLA[tradicaoPerdida.atributo]} (Tradição Perdida)`, valor: Math.min(tradicaoPerdida.teto, attrFixo(tradicaoPerdida.atributo)), ...de(tradicaoPerdida.atributo) });
+    else if (c.atributo && !cat.classes[c.classe].magias?.simuladas) pm.push({ rotulo: `${SIGLA[c.atributo]} (atributo-chave)`, valor: attr(c.atributo), ...de(c.atributo) });
     if (deus?.status_divino && niveisCl.some((n) => recebeConcedidosDobro(cat.classes[n.classe]))) {
       pm.push({ rotulo: 'Devoção a ' + deus.nome, valor: Math.min(nivel, 1 + deus.status_divino) });
     }
@@ -1124,7 +1153,7 @@ export function calcular(f: Ficha, catBase: Catalogo): Derivados {
     habilidades.push({ ...d.marca, id: 'marca:' + d.id, origem: 'Distinção (' + d.nome + ')', fonte: d.marca.fonte ?? d.fonte });
   }
   if (complicacao) habilidades.push({ ...complicacao, id: 'complicacao:' + complicacao.id, origem: 'Complicação' });
-  if (raca) for (const h of raca.habilidades) habilidades.push({ id: h.id, nome: h.nome, origem: `Raça (${raca.nome})`, descricao: h.descricao, fonte: h.fonte ?? raca.fonte });
+  if (raca) for (const h of habilidadesVisiveis(raca, f.racaEscolhas)) habilidades.push({ id: h.id, nome: h.nome, origem: `Raça (${raca.nome})`, descricao: h.descricao, fonte: h.fonte ?? raca.fonte });
   for (const h of habilidadesDaRaca(f, cat)) if (h.deOutra) habilidades.push({ id: h.id, nome: h.nome, origem: `Raça (${raca.nome}, de ${h.deOutra.raca})`, descricao: h.deOutra.descricao, fonte: raca.fonte });
   for (const n of niveisCl) {
     const cl = cat.classes[n.classe];
@@ -1135,7 +1164,7 @@ export function calcular(f: Ficha, catBase: Catalogo): Derivados {
         if (vistosH.has(hid)) continue;
         vistosH.add(hid);
         const h = cl.habilidades.find((x) => x.id === hid);
-        if (h) habilidades.push({ id: h.id, nome: h.nome, origem: `Classe (${cl.nome}) nv ${l.nivel}`, descricao: h.descricao, fonte: h.fonte ?? cl.fonte });
+        if (h && habilidadeVale(h, f)) habilidades.push({ id: h.id, nome: h.nome, origem: `Classe (${cl.nome}) nv ${l.nivel}`, descricao: h.descricao, fonte: h.fonte ?? cl.fonte });
       }
     }
   }
@@ -1204,6 +1233,7 @@ export function calcular(f: Ficha, catBase: Catalogo): Derivados {
   // as opções de `poder_escolhido` já vêm com o que falta em cada uma
   for (const x of conta.escolhas) {
     if (x.de !== 'poder') continue;
+    if (x.livre) continue; // recebido sem cobrar pré-requisito (Linhagem Abençoada)
     for (const o of x.opcoes ?? []) {
       const def = lerPoderEscolhido(o.valor, cat)?.def;
       const nivelDoPreReq = o.classe ? (nivelNaClasse(o.classe) || Math.max(1, x.nivelEmprestado ?? nivel)) : 0;
@@ -1252,7 +1282,7 @@ export function calcular(f: Ficha, catBase: Catalogo): Derivados {
     const m = cat.magias[id];
     if (!m) return null;
     return {
-      id: m.id, nome: m.nome, tradicao: m.tradicao, escola: m.escola, descricao: m.descricao, circulo: m.circulo,
+      id: m.id, nome: m.nome, tradicao: m.tradicao, escola: conta.escolaDe[m.id] ?? m.escola, descricao: m.descricao, circulo: m.circulo,
       pm: m.pm + cond.custoPm, execucao: m.execucao, alcance: m.alcance, duracao: m.duracao,
       aprimoramentos: (m.aprimoramentos ?? []).map((a) => `${a.truque ? 'Truque' : '+' + a.custo_pm + ' PM'}: ${a.descricao}`),
     };
@@ -1266,6 +1296,8 @@ export function calcular(f: Ficha, catBase: Catalogo): Derivados {
     const concedida = { fonte: c.fonte, atributo: c.atributo, ...(c.truque ? { truque: true } : {}), ...(c.racial ? { racial: true } : {}) };
     const sabida = magias.find((m) => m.id === c.id);
     if (sabida) {
+      // O Próprio Sangue: aprendida de novo como feiticeiro, CD +2
+      if (idsPoderes.has('o-proprio-sangue') && f.caminhoArcanista === 'feiticeiro') conta.cdMagia.push({ rotulo: 'O Próprio Sangue', valor: 2, magias: [c.id] });
       custoMagia.push({ magia: c.id, valor: -1, fonte: `${c.fonte} (aprendida de novo)`, cumulativo: false });
       continue;
     }
@@ -1293,7 +1325,7 @@ export function calcular(f: Ficha, catBase: Catalogo): Derivados {
     // Teurgista Místico: uma magia de cada círculo pode ser da outra tradição
     const teurgia = new Set<number>();
     for (const m of magias) {
-      const serve = conjuradores.some((c) => c.circuloMax >= m.circulo && magiaDaClasse(cat.classes[c.classe].magias!, m));
+      const serve = conjuradores.some((c) => c.circuloMax >= m.circulo && magiaDaClasse(cat.classes[c.classe].magias!, m, circulosAbencoados(f, cat.classes[c.classe])));
       if (serve) continue;
       if (conta.teurgista && !teurgia.has(m.circulo) && conjuradores.some((c) => c.circuloMax >= m.circulo)) {
         teurgia.add(m.circulo);
@@ -1302,7 +1334,7 @@ export function calcular(f: Ficha, catBase: Catalogo): Derivados {
       if (unico) {
         if (m.circulo > conjurador.circuloMax) avisar('magias', `${m.nome}: ${m.circulo}º círculo, acima do máximo (${conjurador.circuloMax}º) do nível ${conjurador.nivelClasse}.`);
         const c = cat.classes[conjurador.classe];
-        if (!magiaDaClasse(c.magias!, m)) avisar('magias', m.tradicao === conjurador.tradicao || m.tradicao === 'universal'
+        if (!magiaDaClasse(c.magias!, m, circulosAbencoados(f, c))) avisar('magias', m.tradicao === conjurador.tradicao || m.tradicao === 'universal'
           ? `${m.nome}: ${c.nome} não lança magias de ${m.escola.toLowerCase()}.`
           : `${m.nome}: magia ${m.tradicao}; ${c.nome} lança magias ${conjurador.tradicao}.`);
       } else avisar('magias', `${m.nome}: nenhuma das suas classes lança magia ${m.tradicao} de ${m.circulo}º círculo.`);
@@ -1350,7 +1382,7 @@ export function calcular(f: Ficha, catBase: Catalogo): Derivados {
 
   for (const t of avisosHomebrew(f)) avisos.push(t);
   for (const t of avisosDeLivros(f, cat)) avisos.push(t);
-  return {
+  const saida: Derivados = {
     ...(companheiros ? { companheiros } : {}),
     nivel,
     nivelPorXp: nivelXp,
@@ -1388,6 +1420,7 @@ export function calcular(f: Ficha, catBase: Catalogo): Derivados {
       custoMagia,
       curaMagica: conta.curaMagica,
       danoMagia: conta.danoMagia,
+      escolaDe: conta.escolaDe,
       cdFortitude: conta.cdFortitude,
       limiteDobro: conta.limiteDobro,
       aprimoramentos: conta.aprimoramentos,
@@ -1421,6 +1454,8 @@ export function calcular(f: Ficha, catBase: Catalogo): Derivados {
       return def ? faltaDoPoder(id, def.prerequisitos, ctxPre) : [];
     },
   };
+  for (const e of escolhasEmFalta(conta.escolhas, f, saida, cat)) avisar(e.passo ?? 'poderes', textoDaFalta(e));
+  return saida;
 }
 
 export { normalizar };

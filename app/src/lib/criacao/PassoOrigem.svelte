@@ -4,6 +4,7 @@
   import { beneficiosDaOrigem, beneficiosOrigem, naCategoria, periciasRepetidas, poderDeOrigem } from '../regras/origem';
   import Cartoes from '../ui/Cartoes.svelte';
   import { alternar, usarAssist } from './contexto';
+  import EscolhasDoPasso from './EscolhasDoPasso.svelte';
 
   import { sufixoLivro } from '../livros/mostrar';
   const c = usarAssist();
@@ -86,6 +87,8 @@
         </label></p>
       {/if}
     {/each}
+
+    <EscolhasDoPasso passo="origem" titulo="Escolhas do poder da origem" />
 
     <h3>Itens da origem (sem custo)</h3>
     {#if itens.length === 0}<p class="mut">Nenhum.</p>{/if}

@@ -67,12 +67,21 @@ export const FORMAS: Record<FormaId, { nome: string; degraus: [DegrauDaForma, De
  * Há uma forma ligada agora. Enquanto dura não se empunha nada; o que é vestido continua valendo (22426-22429).
  * Só em ficha que aceitou as classes na conta.
  */
-export function naForma(f: { classesNaConta?: boolean; poderesClasse?: unknown; efeitosLigados?: unknown }): boolean {
+export function naForma(f: { classesNaConta?: boolean; poderesClasse?: unknown; efeitosLigados?: unknown; racaId?: unknown; racaEscolhas?: unknown; escolhasPoder?: unknown }): boolean {
   if (f.classesNaConta !== true || !Array.isArray(f.poderesClasse) || !Array.isArray(f.efeitosLigados)) return false;
   return (
-    f.poderesClasse.some((p) => (p as { id?: unknown } | null)?.id === 'forma-selvagem') &&
+    (f.poderesClasse.some((p) => (p as { id?: unknown } | null)?.id === 'forma-selvagem') || !!formaDaHeranca(f)) &&
     (Object.keys(FORMAS) as FormaId[]).some((id) => (f.efeitosLigados as unknown[]).includes(chaveDaForma(id)))
   );
+}
+
+/** Heranças de Arbória e de Chacina (Deuses de Arton, p. 38): posição na lista de heranças e as formas de cada uma. */
+const FORMAS_DA_HERANCA: Record<number, FormaId[]> = { 1: ['agil', 'sorrateira', 'veloz'], 2: ['feroz', 'resistente'] };
+export function formaDaHeranca(f: { racaId?: unknown; racaEscolhas?: unknown; escolhasPoder?: unknown }): FormaId | null {
+  if (f.racaId !== 'suraggel') return null;
+  const i = (f.racaEscolhas as Record<string, unknown[]> | undefined)?.['heranca-planar']?.[0];
+  const v = (f.escolhasPoder as Record<string, unknown[]> | undefined)?.['heranca-planar:forma']?.[0];
+  return FORMAS_DA_HERANCA[Number(i)]?.find((x) => x === v) ?? null;
 }
 
 /** "Em forma selvagem, você pode lançar magias e empunhar catalisadores e esotéricos." (Magia Natural, p. 62) */

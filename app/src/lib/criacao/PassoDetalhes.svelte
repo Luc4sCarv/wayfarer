@@ -2,6 +2,7 @@
   import Complicacoes from '../ui/Complicacoes.svelte';
   import { TEMAS, temaDe, inicialDe } from '../fichaUi';
   import { usarAssist } from './contexto';
+  import EscolhasDoPasso from './EscolhasDoPasso.svelte';
   import { MAX_HISTORIA_RESUMO } from '../regras/molduras';
   import { arquivoDaBiblioteca, escolherImagem } from '../seletorImagem';
 
@@ -50,4 +51,5 @@
   </label>
   <Complicacoes cat={c.cat} escolha={c.r.complicacao} classe={c.r.classeId} d={c.an.d} livro={c.r.livroARisca !== false}
     mudar={(valor) => c.alterar((r) => { r.complicacao = valor; })} />
+  <EscolhasDoPasso passo="detalhes" titulo="Escolhas dos poderes" />
 </section>

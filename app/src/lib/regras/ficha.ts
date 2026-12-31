@@ -103,6 +103,27 @@ export function fichaDeJson(texto: string): Ficha {
   return f;
 }
 
+const BENCAOS_DO_KALLYANACH = ['armamento-kallyanach', 'asas-draconicas', 'escamas-elementais', 'pratica-arcana', 'sentidos-draconicos', 'sopro-de-dragao'];
+/**
+ * Até a 0.3.1 as bênçãos do kallyanach eram marcadas na raça e a Ambição Herdada do meio-elfo ficava entre os poderes da
+ * raça. Agora são poderes escolhidos (`escolhasPoder`): a resposta antiga vem junto.
+ */
+export function migrarEscolhasDaRaca(f: Pick<Ficha, 'racaId' | 'racaEscolhas' | 'racaPoderes' | 'escolhasPoder'>): void {
+  const por = (chave: string, id: string | undefined) => {
+    if (id && !f.escolhasPoder?.[chave]) f.escolhasPoder = { ...f.escolhasPoder, [chave]: [id] };
+  };
+  const antigas = f.racaId === 'kallyanach' ? f.racaEscolhas?.['bencao-de-kallyadranoch'] : undefined;
+  if (Array.isArray(antigas)) {
+    antigas.slice(0, 2).forEach((i, n) => por(`bencao-de-kallyadranoch:p${n + 1}`, BENCAOS_DO_KALLYANACH[i]));
+    f.racaEscolhas = { ...f.racaEscolhas };
+    delete f.racaEscolhas['bencao-de-kallyadranoch'];
+  }
+  if (f.racaId === 'meio-elfo' && Array.isArray(f.racaPoderes) && f.racaPoderes.length) {
+    por('ambicao-herdada', f.racaPoderes.find((x) => typeof x === 'string' && !!x));
+    f.racaPoderes = [];
+  }
+}
+
 /** Campos da subida de nível: validados; vazio = ausente (ficha antiga = uma classe só, nível por XP ou manual). */
 export function limparNiveis(f: Ficha, src: Record<string, any>): void {
   const n = niveisClasseValido(src.niveisClasse);
@@ -136,6 +157,10 @@ export function registroNiveisValido(v: unknown): RegistroNivel[] | null {
     }
     if (x.caminhoAnterior === 'bruxo' || x.caminhoAnterior === 'mago' || x.caminhoAnterior === 'feiticeiro') e.caminhoAnterior = x.caminhoAnterior;
     if (x.divindadeAnterior && typeof x.divindadeAnterior.id === 'string') e.divindadeAnterior = { id: x.divindadeAnterior.id, concedidos: strs(x.divindadeAnterior.concedidos) ?? [] };
+    if (x.escolhasPoder && typeof x.escolhasPoder === 'object' && !Array.isArray(x.escolhasPoder)) {
+      const vagas = Object.entries(x.escolhasPoder as Record<string, unknown>).filter((p): p is [string, number] => p[0].length <= 60 && Number.isInteger(p[1]) && (p[1] as number) >= 0 && (p[1] as number) <= 20).slice(0, 40);
+      if (vagas.length) e.escolhasPoder = Object.fromEntries(vagas);
+    }
     r.push(e);
   }
   return r.length ? r : null;
@@ -292,6 +317,7 @@ export function limparOpcionais(f: Ficha, src: Record<string, any>): void {
   if (Object.keys(g).length) f.globais = g;
   else delete f.globais;
   limparItensEmUso(f, src);
+  migrarEscolhasDaRaca(f);
   const am: NonNullable<Ficha['ameaca']> = {};
   if (src.ameaca && typeof src.ameaca === 'object' && !Array.isArray(src.ameaca)) {
     for (const k of ['nd', 'tipo', 'tesouro'] as const) if (typeof src.ameaca[k] === 'string' && src.ameaca[k].trim()) am[k] = src.ameaca[k].slice(0, 4000);

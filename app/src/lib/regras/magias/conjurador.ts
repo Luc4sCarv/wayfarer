@@ -2,6 +2,7 @@
 // Linhas do Referencia_Tormenta20.md: CD ~52756; limite de PM ~52308 ("nível na classe que fornece a habilidade";
 // raça/poderes gerais: nível do personagem); reduções de custo não acumulam e não passam de 1 PM (~52593).
 import { classeBaseId, magiaDaClasse } from '../classes';
+import { circulosAbencoados } from '../poderesConta';
 import { contaCondicoes } from '../condicoesConta';
 import { daMagia } from '../itensConta';
 import type { AtributoId, Catalogo, Derivados, Ficha } from '../tipos';
@@ -49,7 +50,7 @@ export function conjuracao(f: Ficha, d: Derivados, cat: Catalogo, m: MagiaComCom
   // a classe que lança: tradição e círculo servem; entre várias, a de maior CD
   const servem = d.conjuradores.filter((c) => {
     const magias = cat.classes[c.classe]?.magias;
-    return c.circuloMax >= m.circulo && (magias ? magiaDaClasse(magias, m) : m.tradicao === c.tradicao || m.tradicao === 'universal');
+    return c.circuloMax >= m.circulo && (magias ? magiaDaClasse(magias, m, circulosAbencoados(f, cat.classes[c.classe])) : m.tradicao === c.tradicao || m.tradicao === 'universal');
   });
   // dada por poder, origem ou raça (F2b): a classe só vale se servir; senão o atributo do texto e o nível do personagem
   const dada = d.magias.find((x) => x.id === m.id && x.concedida)?.concedida;
@@ -66,9 +67,10 @@ export function conjuracao(f: Ficha, d: Derivados, cat: Catalogo, m: MagiaComCom
   let limitePm = cj ? cj.nivelClasse : d.nivel;
   let bonusDano = 0;
   /** vale para esta magia: a escola, o tipo de dano, a classe que lança */
-  const serve = (x: { escolas?: string[]; classe?: string; teste?: string; tipoDano?: string; tradicao?: string }) =>
-    (!x.escolas || x.escolas.includes(m.escola)) && (!x.classe || classeBaseId(x.classe, cat) === classeBaseId(cj?.classe, cat)) && (!x.teste || x.teste === m.combate?.resistencia?.pericia) &&
-    (!x.tipoDano || !!m.combate?.dano?.some((y) => y.tipo === x.tipoDano)) && (!x.tradicao || x.tradicao === (m.tradicao === 'universal' ? cj?.tradicao : m.tradicao));
+  const escola = d.poderes?.escolaDe?.[m.id] ?? m.escola;
+  const serve = (x: { magias?: string[]; escolas?: string[]; classe?: string; teste?: string; tipoDano?: string; tradicao?: string; circuloAte?: number }) =>
+    (!x.magias || x.magias.includes(m.id)) && (!x.escolas || x.escolas.includes(escola)) && (!x.classe || classeBaseId(x.classe, cat) === classeBaseId(cj?.classe, cat)) && (!x.teste || x.teste === m.combate?.resistencia?.pericia) &&
+    (x.circuloAte === undefined || m.circulo <= x.circuloAte) && (!x.tipoDano || !!m.combate?.dano?.some((y) => y.tipo === x.tipoDano)) && (!x.tradicao || x.tradicao === (m.tradicao === 'universal' ? cj?.tradicao : m.tradicao));
   for (const x of (simulada ? [] : d.poderes?.cdMagia ?? [])) {
     if (!serve(x)) continue;
     cd += x.valor;
@@ -115,6 +117,7 @@ export function conjuracao(f: Ficha, d: Derivados, cat: Catalogo, m: MagiaComCom
     }
   }
   for (const x of simulada ? [] : d.poderes?.danoMagia ?? []) {
+    if (!serve(x)) continue;
     bonusDano += x.valor;
     notas.push(`${x.rotulo}: dano +${x.valor}`);
   }

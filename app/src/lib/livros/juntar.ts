@@ -150,6 +150,17 @@ function acrescentar(alvo: Entrada, mais: Entrada, info: InfoLivro, avisar: Avis
     const a = (alvo.beneficios ?? {}) as { pericias?: unknown[]; poderes?: unknown[] };
     s.beneficios = { ...a, pericias: [...(a.pericias ?? []), ...(b.pericias ?? [])], poderes: [...(a.poderes ?? []), ...(b.poderes ?? [])] };
   }
+  // uma opção nova numa escolha que já existe: linhagem do feiticeiro (`caminho-do-arcanista:linhagem`), chassi do golem
+  for (const { chave, ...opcao } of lista(mais.opcoes_a_mais) as { chave: string }[]) {
+    s.habilidades = (lista(s.habilidades) as Entrada[]).map((h) => ({
+      ...h,
+      efeitos: (lista(h.efeitos) as { tipo?: string; opcoes?: unknown[]; escolher?: { chave?: string; opcoes?: unknown[] } }[]).map((e) => {
+        if (e.tipo === 'escolha' && h.id === chave) return { ...e, opcoes: [...lista(e.opcoes), opcao] };
+        const q = e.escolher;
+        return q?.opcoes && (q.chave ? `${h.id}:${q.chave}` : h.id) === chave ? { ...e, escolher: { ...q, opcoes: [...q.opcoes, opcao] } } : e;
+      }),
+    }));
+  }
   s.acrescidoPor = [...lista(alvo.acrescidoPor), info.id];
   return s;
 }
@@ -168,7 +179,9 @@ export function juntar(base: Registros, pacotes: readonly Pacote[]): { registros
       const reg = registros[categoria];
       const avisar: Avisar = (tipo, id, texto) => conflitos.push({ categoria, id, livro: info.id, tipo, texto });
       for (const bruta of entradas[categoria] ?? []) {
-        const { substitui, acrescenta, ...limpa } = bruta;
+        const { substitui, acrescenta, se_livro, ...limpa } = bruta;
+        // só vale com o outro livro ligado (inevitável de Deuses como chassi do golem desperto de Ameaças)
+        if (typeof se_livro === 'string' && !nomeDoLivro.has(se_livro)) continue;
         if (acrescenta) {
           if (reg[acrescenta]) reg[acrescenta] = acrescentar(reg[acrescenta], limpa as Entrada, info, avisar);
           else avisar('alvo-ausente', acrescenta, `${info.nome} acrescenta em "${acrescenta}", que não existe.`);

@@ -30,10 +30,11 @@ import {
 } from './criacao';
 import { escolhasRaca } from './calculos';
 import { escolhasDePoderDaRaca } from './poderesConta';
+import { sortearUmaEscolha } from './escolhasDePoder';
 import { custoCompraPontos } from './ficha';
 import { semOrigem } from './calculos';
 import { beneficiosDaOrigem, beneficiosOrigem, naCategoria, periciasRepetidas } from './origem';
-import { ATRIBUTOS, NOME_ATRIBUTO, type AtributoId, type Catalogo, type Ficha } from './tipos';
+import { ATRIBUTOS, NOME_ATRIBUTO, type AtributoId, type Catalogo, type Ficha, type OpcaoDeRaca } from './tipos';
 
 const PRIMEIROS = ['Aldric', 'Brenna', 'Cael', 'Dara', 'Eron', 'Fyra', 'Garrick', 'Helka', 'Ivo', 'Jessa', 'Kordan', 'Lyra', 'Marek', 'Nilda', 'Orik', 'Perla', 'Quirino', 'Rhea', 'Soren', 'Tilda', 'Ulric', 'Vesna', 'Wulf', 'Yara', 'Zeno'];
 const SEGUNDOS = ['do Vale', 'da Ponte', 'Ventoleste', 'Pedralta', 'das Brumas', 'Ferrolongo', 'da Aurora', 'Sombralenta', 'dos Ermos', 'Lâminaclara', 'do Porto', 'Alvorada'];
@@ -131,7 +132,10 @@ function tentar(cat: Catalogo, fichaId: string, rng: Rng, pref: Preferencias): R
   const esc = efeitoAtributoEscolha(raca);
   if (esc) r.racaAtributos = sample(ATRIBUTOS.filter((a) => !((esc.excluir as string[] | undefined) ?? []).includes(a)), esc.quantidade as number);
   for (const { k, e } of escolhasDaRaca(raca)) {
-    r.racaEscolhas[k] = sample((e.opcoes as unknown[]).map((_, i) => i), e.quantidade as number);
+    if (e.opcional) continue;
+    const opcoes = e.opcoes as OpcaoDeRaca[];
+    const impedidas = new Set(escolhasDaRaca(raca).flatMap((x) => (r.racaEscolhas[x.k] ?? []).flatMap((i) => (x.e.opcoes as OpcaoDeRaca[])[i]?.impede?.[k] ?? [])));
+    r.racaEscolhas[k] = sample(opcoes.map((_, i) => i).filter((i) => !impedidas.has(i)), e.quantidade as number);
   }
   // Kallyanach, Moreau: os atributos à escolha só aparecem com a opção já sorteada
   const daOpcao = esc ? undefined : efeitoAtributoEscolha(raca, r.racaEscolhas);
@@ -280,7 +284,7 @@ function tentar(cat: Catalogo, fichaId: string, rng: Rng, pref: Preferencias): R
   if (classe.magias) {
     if (escolheEscolas(classe)) r.escolasMagia = sample(escolasDeMagia(cat), 3);
     const conhecidas = analisar(r, cat).d.magiasInfo.conhecidas ?? 0;
-    const todas = magiasPermitidas(classe.id, r.escolasMagia, cat);
+    const todas = magiasPermitidas(classe.id, r.escolasMagia, cat, 1, analisar(r, cat).ficha);
     // Necromante: pelo menos metade da escola dele
     const escola = classe.magias.metade_da_escola;
     const dela = escola ? sample(todas.filter((m) => m.escola.toLowerCase() === escola).map((m) => m.id), Math.ceil(conhecidas / 2)) : [];
@@ -299,6 +303,12 @@ function tentar(cat: Catalogo, fichaId: string, rng: Rng, pref: Preferencias): R
 
   // 11. detalhes
   r.nome = `${pick(PRIMEIROS)} ${pick(SEGUNDOS)}`;
+
+  // 12. o que os poderes e habilidades pedem para escolher (linhagem, magia da origem, perícias do especialista)
+  for (let i = 0; i < 40; i++) {
+    const a = analisar(r, cat);
+    if (!sortearUmaEscolha(r, a.d.poderes.escolhas, a.ficha, a.d, cat, rng)) break;
+  }
   r.passo = 'resumo';
   r.alcancado = PASSOS_TODOS.length - 1;
   return r;

@@ -87,8 +87,8 @@ const MAIS_VALORES: Record<string, string[]> = {
   // o Básico escreve "armas_martiais"; o app lê as duas grafias
   'classes.proficiencias': ['armas_marciais'],
 };
-const MAIS_CAMPOS: Partial<Record<Arquivo, string[]>> = { distincoes: ['id', 'nome', 'descricao', 'admissao', 'marca', 'poderes', 'prerequisitos', 'fonte', 'automacao'], complicacoes: ['id', 'nome', 'descricao', 'classe', 'comportamental', 'efeitos', 'fonte', 'automacao'], deuses: ['status_divino', 'devotos_racas', 'devotos_classes'], origens: ['beneficio_fixo'], racas: ['conta_como', 'devocao'], classes: ['companheiro'], poderes: ['um_por_patamar'], 'itens-magicos': ['aplica_a', 'base', 'uso', 'espacos', 'esoterico'] };
-const FONTES_DE_PODER = ['geral', 'classe', 'origem'];
+const MAIS_CAMPOS: Partial<Record<Arquivo, string[]>> = { distincoes: ['id', 'nome', 'descricao', 'admissao', 'marca', 'poderes', 'prerequisitos', 'fonte', 'automacao'], complicacoes: ['id', 'nome', 'descricao', 'classe', 'comportamental', 'efeitos', 'fonte', 'automacao'], deuses: ['status_divino', 'devotos_racas', 'devotos_classes'], origens: ['beneficio_fixo'], racas: ['conta_como', 'devocao', 'opcoes_a_mais', 'se_livro'], classes: ['companheiro', 'opcoes_a_mais'], poderes: ['um_por_patamar', 'repetivel'], 'itens-magicos': ['aplica_a', 'base', 'uso', 'espacos', 'esoterico'] };
+const FONTES_DE_PODER = ['geral', 'classe', 'origem', 'habilidade'];
 const CATEGORIAS_DE_PODER = ['combate', 'destino', 'magia', 'tormenta', 'raca', 'grupo'];
 const CAMPOS_VARIANTE = ['id', 'nome', 'fonte', 'descricao', 'atributo_chave', 'variante_de', 'pv', 'pm_por_nivel', 'pericias', 'oficio_inicial', 'proficiencias', 'habilidades', 'remove_habilidades', 'poderes', 'remove_poderes', 'progressao', 'magias', 'devocao_proibida', 'atributos_poderes', 'revisar'];
 
@@ -158,6 +158,12 @@ function vocabulario(basico: Lido): Vocabulario {
   for (const [a, mais] of Object.entries(MAIS_CAMPOS)) for (const k of mais) (v.chaves.get(a) ?? v.chaves.set(a, new Set()).get(a)!).add(k);
   // poder de classe que se pega várias vezes (Mascote, Ensinar Truque)
   v.chaves.get('sublista')?.add('repetivel');
+  // habilidade que só existe com uma opção marcada (moreau) ou uma escolha feita (Linhagem Abençoada)
+  for (const k of ['se_escolha', 'se']) v.chaves.get('sublista')?.add(k);
+  for (const t of ['carga_atributo', 'conta_tormenta', 'penalidade_armadura', 'atributo_magia', 'custo_habilidade', 'dano_habilidade', 'cd_habilidade', 'escola_magia', 'tradicao_perdida']) v.tipos.add(t);
+  for (const k of ['no_lugar_de', 'opcional', 'niveis', 'ou_atributo', 'por_circulo', 'teto_atributo', 'circulo_ate', 'sem_perda_car', 'ja_proficiente', 'ja_sentido', 'rolar_mais']) v.campos.add(k);
+  for (const k of ['escudo_pesado', 'sem_devocao', 'energia_qualquer', 'energia']) v.requer.add(k);
+  for (const k of ['no_lugar_de', 'opcional']) v.semRegra.get('racas')?.add(k);
   v.tipos.add('poder_escolhido');
   v.tipos.add('poder_dado');
   v.campos.add('escolher');
@@ -554,7 +560,7 @@ export function conferirLivro(alvo: PastaLivro, todos: readonly PastaLivro[]): C
   function poderEscolhido(aqui: string, e: Obj): void {
     const q = e.escolher;
     if (!obj(q) || q.de !== 'poder' || !texto(q.rotulo)) return void achar('erro', aqui, 'poder_escolhido: falta "escolher": { "de": "poder", "rotulo": "...", "fontes": [...] }');
-    for (const k of Object.keys(q)) if (!['chave', 'de', 'rotulo', 'fontes', 'categorias', 'classes', 'entre', 'nivel_mais'].includes(k)) achar('erro', aqui, `poder_escolhido: campo "${k}" que o app não lê`);
+    for (const k of Object.keys(q)) if (!['chave', 'de', 'rotulo', 'fontes', 'categorias', 'classes', 'entre', 'nivel_mais', 'concedido_de', 'livre', 'opcional', 'minhas', 'sem_categorias'].includes(k)) achar('erro', aqui, `poder_escolhido: campo "${k}" que o app não lê`);
     if (!lista(q.fontes).length || lista(q.fontes).some((x) => !FONTES_DE_PODER.includes(String(x)))) achar('erro', aqui, `poder_escolhido: "fontes" é uma lista de ${FONTES_DE_PODER.join(', ')}`);
     for (const x of lista(q.categorias)) if (!CATEGORIAS_DE_PODER.includes(String(x))) achar('erro', aqui, `poder_escolhido: categoria "${String(x)}"`);
     for (const id of lista(q.classes)) citar(aqui, ['classes'], id, 'poder_escolhido: classe');
@@ -593,15 +599,15 @@ export function conferirLivro(alvo: PastaLivro, todos: readonly PastaLivro[]): C
         if (!voc.quando.has(e.quando as string)) achar('erro', aqui, `${de}: quando "${String(e.quando)}"`);
         if (!texto(e.condicao)) achar('erro', aqui, `${de}: com "quando" precisa de "condicao"`);
       }
-      if (texto(e.requer)) {
-        const [que, ...partes] = e.requer.split(':');
+      for (const requer of [e.requer].flat().filter(texto)) {
+        const [que, ...partes] = requer.split(':');
         const id = partes.length ? partes.join(':') : undefined;
-        if (!voc.requer.has(que)) achar('erro', aqui, `${de}: requer "${e.requer}" não é conferido pelo app`);
-        else if (id !== undefined) citar(aqui, que === 'devoto' ? ['deuses'] : que === 'treinado' ? ['pericias'] : que === 'sem_condicao' ? ['condicoes'] : ['habilidades', ...PODERES], id, `${de}: requer`);
+        if (!voc.requer.has(que)) achar('erro', aqui, `${de}: requer "${requer}" não é conferido pelo app`);
+        else if (id !== undefined && que !== 'energia') citar(aqui, que === 'devoto' ? ['deuses'] : que === 'treinado' ? ['pericias'] : que === 'sem_condicao' ? ['condicoes'] : ['habilidades', ...PODERES], id, `${de}: requer`);
       }
       if (texto(e.atributo) && !ATRIBUTOS.includes(e.atributo)) achar('erro', aqui, `${de}: atributo "${e.atributo}"`);
       if (texto(e.magia) && e.magia !== 'escolha') citar(aqui, ['magias'], e.magia, `${de}: magia`);
-      for (const k of ['pericia', 'pericias'] as const) for (const id of [e[k]].flat()) if (texto(id) && !['escolha', 'qualquer', 'todas'].includes(id)) citar(aqui, ['pericias'], id, `${de}: perícia`);
+      for (const k of ['pericia', 'pericias'] as const) for (const id of [e[k]].flat()) if (texto(id) && !['escolha', 'qualquer', 'todas', 'nao_treinadas'].includes(id)) citar(aqui, ['pericias'], id, `${de}: perícia`);
       for (const id of lista(e.itens)) citar(aqui, ['itens'], id, `${de}: item`);
       if (texto(e.com)) citar(aqui, ['habilidades', ...PODERES], e.com, `${de}: com`);
       for (const k of ['se_poder', 'sem_poder'] as const) if (texto(e[k])) citar(aqui, PODERES, e[k], `${de}: ${k}`);

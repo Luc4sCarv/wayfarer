@@ -3,6 +3,7 @@
   import { capitalizar, nomeProf, profsDaClasse } from '../regras/criacao';
   import Cartoes from '../ui/Cartoes.svelte';
   import { usarAssist } from './contexto';
+  import EscolhasDoPasso from './EscolhasDoPasso.svelte';
 
   const c = usarAssist();
   const cat = c.cat;
@@ -49,6 +50,7 @@
         {/each}
       </div>
     {/if}
+    <EscolhasDoPasso passo="classe" titulo="Escolhas das habilidades de classe" />
     <h3>Habilidades do 1º nível</h3>
     <ul class="habs">{#each hab1 as h (h.id)}<li><b>{h.nome}.</b> {h.descricao}</li>{/each}</ul>
   {/if}

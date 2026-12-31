@@ -33,6 +33,7 @@
   import { desfazerUltimoNivel } from '../regras/subirNivel';
   import { nivelTotal } from '../regras/niveis';
   import { irParaFalta } from './falta';
+  import { pedeMagias } from '../regras/escolhasDePoder';
   import type { Ficha } from '../regras/tipos';
 
   let temaApp = $state(temaDoApp());
@@ -99,7 +100,8 @@
   });
 
   const passos = $derived(passosDe(r, cat));
-  const an = $derived(analisar(r, cat));
+  // as listas de magias só existem depois de carregadas: a análise é refeita
+  const an = $derived((void magiasCarregadas, analisar(r, cat)));
   const total = $derived(validarTudo(r, cat, an));
   const val = $derived(validarPasso(r.passo, r, cat, an));
   const indice = $derived(Math.max(0, passos.findIndex((p) => p.id === r.passo)));
@@ -115,7 +117,7 @@
     if (pronto && !passos.some((p) => p.id === r.passo)) r.passo = 'classe';
   });
   $effect(() => {
-    if (r.passo === 'magias') void garantirMagias();
+    if (r.passo === 'magias' || an.d.poderes.escolhas.some(pedeMagias)) void garantirMagias();
   });
 
   function alterar(fn: (q: Rascunho) => void) {

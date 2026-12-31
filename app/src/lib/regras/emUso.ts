@@ -1,6 +1,7 @@
 // O que está em uso na ficha: mãos, armadura, escudo e itens vestidos. TypeScript puro.
 // Livro Básico: uma coisa em cada mão (linhas 35119-35126); no máximo quatro itens vestidos (35127-35141).
 // A ficha pode chegar pela rede: tudo que se lê dela aqui é conferido.
+import { habilidadesDaRaca } from './poderesConta';
 import { rolar, type Rng, type Rolagem } from '../dados';
 import { semAcento } from './formato';
 import { naForma, temMagiaNatural } from './formaSelvagem';
@@ -76,8 +77,10 @@ const MAOS_DO_MODO: Record<Modo, 0 | 1 | 2> = { mao: 1, duas: 2, vestido: 0 };
 export function regrasDeVestir(f: Ficha, cat: Catalogo): { limite: number; armaduraConta: boolean } {
   if (f.poderesNaConta !== true) return { limite: LIMITE_VESTIDOS, armaduraConta: true };
   const meus = [...lista<string>(f.poderesGerais), ...lista<string>(f.racaPoderes), ...lista<{ id: string }>(f.poderesClasse).map((p) => p?.id), ...Object.values(f.origemEscolhas ?? {})];
-  const extra = meus.includes('costas-largas') ? 1 : 0;
-  const golem = cat.racas[f.racaId]?.habilidades.some((h) => h.efeitos?.some((e) => e.tipo === 'armadura_nao_veste'));
+  // poderes que outra habilidade deu a escolher (Ambição Herdada, Talentos do Bando)
+  const escolhidos = Object.values(f.escolhasPoder ?? {}).flat();
+  const extra = (meus.includes('costas-largas') || escolhidos.includes('costas-largas') ? 1 : 0) + (f.racaId === 'kobold' && escolhidos.includes('organizadinhos') ? 1 : 0);
+  const golem = habilidadesDaRaca(f, cat).some((h) => h.efeitos.some((e) => e.tipo === 'armadura_nao_veste'));
   return { limite: LIMITE_VESTIDOS + extra, armaduraConta: !golem };
 }
 

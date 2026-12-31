@@ -1,6 +1,7 @@
 <script lang="ts">
   import { devotoObrigatorio, motivoDeusProibido, qtdConcedidos } from '../regras/criacao';
   import { alternar, usarAssist } from './contexto';
+  import EscolhasDoPasso from './EscolhasDoPasso.svelte';
 
   import { passaNoFiltro } from '../livros/mostrar';
   import Sigla from '../ui/Sigla.svelte';
@@ -65,6 +66,7 @@
         </li>
       {/each}
     </ul>
+    <EscolhasDoPasso passo="divindade" titulo="Escolhas do poder concedido" />
   {/if}
 </section>
 

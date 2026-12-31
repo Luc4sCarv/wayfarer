@@ -10,15 +10,23 @@ export interface PedidoDePoder {
   de: string;
   rotulo: string;
   /** de onde o poder pode vir */
-  fontes?: ('geral' | 'classe' | 'origem')[];
+  fontes?: ('geral' | 'classe' | 'origem' | 'habilidade')[];
   /** só estas categorias de poder geral */
   categorias?: string[];
   /** só destas classes; sem o campo, as classes que o personagem não tem */
   classes?: string[];
+  /** das classes que o personagem tem, com pelo menos este nível nela (Cosmopolita, Futura Lenda) */
+  minhas?: number;
+  /** menos estas categorias de poder geral */
+  sem_categorias?: string[];
   /** só estes poderes */
   entre?: string[];
   /** nível que conta nos pré-requisitos do poder de uma classe que o personagem não tem: o de quem dá + isto */
   nivel_mais?: number;
+  /** só os poderes concedidos do deus desta escolha (Linhagem Abençoada) */
+  concedido_de?: string;
+  /** o pré-requisito não é cobrado ("sem precisar ser devoto") */
+  livre?: boolean;
 }
 
 export interface DefDePoder {
@@ -38,6 +46,8 @@ export interface PoderLido {
   /** classe dona, se for poder de classe */
   classe?: string;
   origemId?: string;
+  /** habilidade de 1º nível de uma classe (Duplo Feérico), não poder */
+  habilidade?: true;
 }
 
 export interface OpcaoDePoder {
@@ -62,6 +72,10 @@ export function lerPoderEscolhido(valor: string, cat: Catalogo): PoderLido | nul
     const def = cat.classes[b]?.poderes.find((p) => p.id === c);
     return def ? { valor, id: def.id, def, classe: b } : null;
   }
+  if (a === 'habilidade') {
+    const def = cat.classes[b]?.habilidades.find((h) => h.id === c);
+    return def ? { valor, id: def.id, def, classe: b, habilidade: true } : null;
+  }
   if (a === 'origem') {
     const o = cat.origens[b];
     const u = o?.poder_unico;
@@ -73,17 +87,22 @@ export function lerPoderEscolhido(valor: string, cat: Catalogo): PoderLido | nul
 
 const minhasClasses = (f: Ficha, cat: Catalogo) => niveisEfetivos(f, nivelTotal(f, cat.xpPorNivel)).filter((n) => cat.classes[n.classe]);
 
+const dePrimeiroNivel = (cat: Catalogo, classe: string) => cat.classes[classe]?.progressao.find((l) => l.nivel === 1)?.habilidades ?? [];
+
 /** O pedido aceita este poder? */
 export function pedidoAceita(q: PedidoDePoder, p: PoderLido, f: Ficha, cat: Catalogo): boolean {
   if (p.def.faltando || (q.entre && !q.entre.includes(p.id))) return false;
+  if (p.habilidade) return fontesDe(q).includes('habilidade') && dePrimeiroNivel(cat, p.classe!).includes(p.id) && !minhasClasses(f, cat).some((n) => classeBaseId(n.classe, cat) === classeBaseId(p.classe, cat));
   if (p.classe) {
     // o Aumento de Atributo pede o atributo, que só a vaga de poder da classe guarda
     if (!fontesDe(q).includes('classe') || p.id === 'aumento-de-atributo') return false;
+    if (q.minhas) return minhasClasses(f, cat).some((n) => n.classe === p.classe && n.nivel >= q.minhas!);
     const base = classeBaseId(p.classe, cat);
     return q.classes ? q.classes.some((id) => classeBaseId(id, cat) === base) : !minhasClasses(f, cat).some((n) => classeBaseId(n.classe, cat) === base);
   }
   if (p.origemId) return fontesDe(q).includes('origem');
-  return fontesDe(q).includes('geral') && p.def.categoria !== 'concedido' && (!q.categorias || q.categorias.includes(p.def.categoria ?? ''));
+  if (q.concedido_de) return !!cat.deuses[f.escolhasPoder?.[q.concedido_de]?.[0] ?? '']?.poderes_concedidos.includes(p.id);
+  return fontesDe(q).includes('geral') && p.def.categoria !== 'concedido' && (!q.categorias || q.categorias.includes(p.def.categoria ?? '')) && !q.sem_categorias?.includes(p.def.categoria ?? '');
 }
 
 const porRotulo = (a: OpcaoDePoder, b: OpcaoDePoder) => a.rotulo.localeCompare(b.rotulo, 'pt-BR');
@@ -99,7 +118,8 @@ export function poderesParaEscolher(q: PedidoDePoder, f: Ficha, cat: Catalogo): 
   const de = fontesDe(q);
   return [
     ...(de.includes('geral') ? listar(Object.keys(cat.poderes), (p) => p.def.nome) : []),
-    ...(de.includes('classe') ? listar(Object.values(cat.classes).filter((c) => !c.variante_de && !c.faltando).flatMap((c) => c.poderes.map((p) => `classe:${c.id}:${p.id}`)), (p) => `${p.def.nome} (${cat.classes[p.classe!].nome})`) : []),
+    ...(de.includes('classe') ? listar((q.minhas ? minhasClasses(f, cat).map((n) => cat.classes[n.classe]) : Object.values(cat.classes).filter((c) => !c.variante_de && !c.faltando)).flatMap((c) => c.poderes.map((p) => `classe:${c.id}:${p.id}`)), (p) => `${p.def.nome} (${cat.classes[p.classe!].nome})`) : []),
+    ...(de.includes('habilidade') ? listar(Object.values(cat.classes).filter((c) => !c.variante_de && !c.faltando).flatMap((c) => dePrimeiroNivel(cat, c.id).map((h) => `habilidade:${c.id}:${h}`)), (p) => `${p.def.nome} (${cat.classes[p.classe!].nome})`) : []),
     ...(de.includes('origem') ? listar(Object.values(cat.origens).filter((o) => o.poder_unico).map((o) => `origem:${o.id}`), (p) => `${p.def.nome} (origem ${cat.origens[p.origemId!].nome})`) : []),
   ];
 }
@@ -136,6 +156,9 @@ export function poderesEscolhidos(f: Ficha, cat: Catalogo, fontes: readonly Font
     for (const e of fonte.efeitos) {
       const dado = e.tipo === 'poder_dado';
       if ((!dado && e.tipo !== 'poder_escolhido') || (typeof e.desde === 'number' && fonte.nivelClasse < e.desde)) continue;
+      // só com a outra escolha feita (o agente do nobre é parceiro ou poder)
+      const se = e.se as [string, string] | undefined;
+      if (se && f.escolhasPoder?.[se[0]]?.[0] !== se[1]) continue;
       const q = dado ? undefined : (e.escolher as PedidoDePoder | undefined);
       let valor: unknown = dado ? e.poder : undefined;
       if (q) {
@@ -144,6 +167,11 @@ export function poderesEscolhidos(f: Ficha, cat: Catalogo, fontes: readonly Font
       }
       const p = typeof valor === 'string' ? lerPoderEscolhido(valor, cat) : null;
       if (!p || (dado ? !!p.def.faltando : !q || !pedidoAceita(q, p, f, cat)) || saida.some((x) => x.id === p.id)) continue;
+      // "pode usá-la como se tivesse 1 nível naquela classe"
+      if (p.habilidade) {
+        saida.push({ id: p.id, def: p.def, de: fonte.nome, nivelClasse: 1, classe: p.classe!, dado: true });
+        continue;
+      }
       const deQuem = fonte.nivelClasse || nivel;
       const minha = p.classe ? classes.find((n) => classeBaseId(n.classe, cat) === classeBaseId(p.classe, cat)) : undefined;
       saida.push({
@@ -153,7 +181,7 @@ export function poderesEscolhidos(f: Ficha, cat: Catalogo, fontes: readonly Font
         nivelClasse: minha?.nivel ?? deQuem,
         ...(minha || fonte.classe ? { classe: minha?.classe ?? fonte.classe } : {}),
         ...(p.classe ? { emprestado: { classe: p.classe, nivel: minha?.nivel ?? Math.max(1, deQuem + (q?.nivel_mais ?? 0)) } } : {}),
-        ...(dado ? { dado: true as const } : {}),
+        ...(dado || q?.livre ? { dado: true as const } : {}),
       });
     }
   }

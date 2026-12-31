@@ -6,6 +6,8 @@ import { classeBaseId, classesEmOrdem, escolheEscolas, magiaDaClasse, proibidaDe
 import { atributoMagiaDe, bonusTreino, calcular, DEUSES_CLASSE, circuloMaximo, magiasConhecidas } from './calculos';
 import { capitalizar, devotoObrigatorio, motivoDeusProibido } from './criacao';
 import { limiteDivino } from './regrasDosLivros';
+import { escolhasEmFalta, opcoesDaEscolha, textoDaFalta } from './escolhasDePoder';
+import { circulosAbencoados, classesNaConta, habilidadeVale, poderesNaConta, type Escolha } from './poderesConta';
 import { PERICIAS_DE_PODER, MAGIAS_DE_PODER } from './limites';
 import { indicesDaClasse, niveisDePoder, niveisEfetivos, nivelTotal, patamar, definirSlotClasse, slotsDePoder } from './niveis';
 import { ATRIBUTOS, NOME_ATRIBUTO, type AtributoId, type Catalogo, type Classe, type Derivados, type Deus, type Ficha, type Magia, type NivelClasse, type Poder, type RegistroNivel } from './tipos';
@@ -40,6 +42,8 @@ export interface RascunhoNivel {
   concedidos: string[];
   /** anotações das habilidades que pedem uma escolha (id da habilidade -> texto) */
   notas: Record<string, string>;
+  /** o que os poderes e habilidades deste nível pedem para escolher (listas inteiras, por chave) */
+  escolhasPoder?: Record<string, string[]>;
 }
 
 export function rascunhoNivelNovo(f: Ficha, cat: Catalogo): RascunhoNivel {
@@ -71,17 +75,18 @@ export function trocarClasseDoNivel(f: Ficha, r: RascunhoNivel, classe: string) 
   r.divindadeId = f.divindadeId;
   r.concedidos = [...f.poderesConcedidos];
   r.notas = {};
+  delete r.escolhasPoder;
 }
 
 // ---------- classes disponíveis (multiclasse) ----------
 
 /** Divindades que todas as classes aceitam (a classe com menos opções determina; ~28149). */
-export function deusesCompativeis(racaId: string, classes: string[], cat: Catalogo): Deus[] {
+export function deusesCompativeis(f: Ficha, classes: string[], cat: Catalogo): Deus[] {
   const listas = classes.filter((c) => DEUSES_CLASSE[classeBaseId(c, cat)]);
   // o que falta por livro desligado não se oferece (vale para todas as listas deste arquivo)
   const deuses = Object.values(cat.deuses).filter((d) => !d.faltando && !classes.some((id) => proibidaDevocao(cat.classes[id], d.id)));
-  if (listas.length) return deuses.filter((d) => listas.every((c) => d.status_divino ? motivoDeusProibido(d, { racaId, classeId: c }, cat) === null : DEUSES_CLASSE[classeBaseId(c, cat)].includes(d.id)));
-  return deuses.filter((d) => classes.some((c) => motivoDeusProibido(d, { racaId, classeId: c }, cat) === null));
+  if (listas.length) return deuses.filter((d) => listas.every((c) => d.status_divino ? motivoDeusProibido(d, { ...f, classeId: c }, cat) === null : DEUSES_CLASSE[classeBaseId(c, cat)].includes(d.id)));
+  return deuses.filter((d) => classes.some((c) => motivoDeusProibido(d, { ...f, classeId: c }, cat) === null));
 }
 
 export interface ClasseDisponivel {
@@ -105,7 +110,7 @@ export function classesDisponiveis(f: Ficha, cat: Catalogo): ClasseDisponivel[] 
     const semDeus = !f.divindadeId && juntas.some((id) => proibidaDevocao(cat.classes[id])) && !juntas.some((id) => devotoObrigatorio(id, cat));
     if (mesmaClasse) {
       bloqueio = 'Classe indisponível: a classe base e a variante são a mesma classe para multiclasse.';
-    } else if (n === 0 && !semDeus && !deusesCompativeis(f.racaId, juntas, cat).length) {
+    } else if (n === 0 && !semDeus && !deusesCompativeis(f, juntas, cat).length) {
       bloqueio = `Nenhuma divindade serve a todas as suas classes e ${c.nome} (a multiclasse não pode ser feita).`;
     }
     return { id: c.id, nome: c.nome, nivel: n, bloqueio, mesmaClasse };
@@ -164,6 +169,8 @@ export interface AnaliseNivel {
   /** se o poder escolhido limita as perícias (Educação Privilegiada: as de nobre), os ids permitidos; null = qualquer */
   periciasPermitidas: string[] | null;
   deus: { precisa: boolean; compativeis: Deus[]; qtd: number; motivo: string };
+  /** o que os poderes e habilidades deste nível (ou de antes, se ficou vazio) pedem para escolher */
+  escolhas: Escolha[];
 }
 
 const ehNovaClasse = (nc: number) => nc === 0;
@@ -185,14 +192,16 @@ function montarBase(f: Ficha, r: RascunhoNivel, cat: Catalogo): { g: Ficha; nive
   if (temCaminhoArcanista(cat.classes[r.classe]) && !alvo) g.caminhoArcanista = r.caminho;
   g.divindadeId = r.divindadeId;
   g.poderesConcedidos = [...r.concedidos];
+  // cópia à mão: o rascunho da tela é um objeto do Svelte, que o structuredClone recusa
+  if (r.escolhasPoder) g.escolhasPoder = { ...g.escolhasPoder, ...Object.fromEntries(Object.entries(r.escolhasPoder).map(([k, v]) => [k, [...v]])) };
   return { g, nivelAntes, niveisDepois: niveis };
 }
 
-export function habilidadesDoNivel(cl: Classe, nc: number): HabilidadeNivel[] {
+export function habilidadesDoNivel(cl: Classe, nc: number, f?: Ficha): HabilidadeNivel[] {
   const antes = new Set<string>();
   for (const l of cl.progressao) if (l.nivel < nc) l.habilidades.forEach((h) => antes.add(h));
   const linha = cl.progressao.find((l) => l.nivel === nc);
-  return (linha?.habilidades ?? []).map((id) => {
+  return (linha?.habilidades ?? []).filter((id) => !f || habilidadeVale(cl.habilidades.find((x) => x.id === id), f)).map((id) => {
     const h = cl.habilidades.find((x) => x.id === id);
     return { id, nome: h?.nome ?? id, descricao: h?.descricao ?? '', melhora: antes.has(id), pedeEscolha: !!h && /escolh/i.test(h.descricao) && !antes.has(id) };
   });
@@ -216,9 +225,10 @@ export function analisarNivel(f: Ficha, r: RascunhoNivel, cat: Catalogo): Analis
   const caminhoDepois = temCaminhoArcanista(classe) && novaClasse ? r.caminho : f.caminhoArcanista;
   const poderId = ganhaPoder ? (r.poder?.id ?? '') : '';
   // poderes que ensinam magias à escolha (Conhecimento Mágico e afins, p. 38) ou treinam perícias
-  const magiasDoPoder = ['conhecimento-magico', 'aumentar-repertorio', 'segredos-da-natureza'].includes(poderId) ? MAGIAS_DE_PODER[poderId] : 0;
+  const magiasDoPoder = ['conhecimento-magico', 'aumentar-repertorio', ...(classesNaConta(f) ? [] : ['segredos-da-natureza'])].includes(poderId) ? MAGIAS_DE_PODER[poderId] : 0;
   const magiasNovas = classe?.magias ? Math.max(0, conhecidasDe(classe, ncDepois, caminhoDepois) - conhecidasDe(classe, ncAntes, f.caminhoArcanista)) + magiasDoPoder : 0;
-  const periciasDoPoder = ['treinamento-em-pericia', 'educacao-privilegiada'].includes(poderId) ? PERICIAS_DE_PODER[poderId] : 0;
+  // com os poderes na conta, estas perícias e magias têm o campo delas (an.escolhas)
+  const periciasDoPoder = [...(poderesNaConta(f) ? [] : ['treinamento-em-pericia']), ...(classesNaConta(f) ? [] : ['educacao-privilegiada'])].includes(poderId) ? PERICIAS_DE_PODER[poderId] : 0;
   const nobre = poderId === 'educacao-privilegiada' && classeBaseId(classe) === 'nobre' ? classe : cat.classes.nobre;
   const periciasPermitidas = poderId === 'educacao-privilegiada' && nobre
     ? [...nobre.pericias.fixas.filter((x): x is string => typeof x === 'string'), ...nobre.pericias.escolha.opcoes]
@@ -244,11 +254,24 @@ export function analisarNivel(f: Ficha, r: RascunhoNivel, cat: Catalogo): Analis
   // perícias por Inteligência (~30713): cada ponto positivo novo é uma perícia treinada
   const periciasNovas = Math.max(0, calcular(g, cat).atributos.int.total) - Math.max(0, dAntes.atributos.int.total) + periciasDoPoder;
   g.periciasExtras = [...f.periciasExtras, ...r.pericias.slice(0, periciasNovas)];
+  // resposta de um poder que já não está marcado sai do rascunho aplicado
+  if (r.escolhasPoder) {
+    const pedidas = new Set(calcular(g, cat).poderes.escolhas.map((e) => e.chave));
+    for (const k of Object.keys(r.escolhasPoder)) {
+      if (pedidas.has(k)) continue;
+      if (f.escolhasPoder?.[k]) g.escolhasPoder![k] = [...f.escolhasPoder[k]];
+      else delete g.escolhasPoder![k];
+    }
+    if (!Object.keys(g.escolhasPoder ?? {}).length) delete g.escolhasPoder;
+  }
   const dDepois = calcular(g, cat);
+  const jaRespondida = new Set(dAntes.poderes.escolhas.filter((e) => e.valor).map((e) => `${e.chave}#${e.indice}`));
+  const escolhas = dDepois.poderes.escolhas.filter((e) => !jaRespondida.has(`${e.chave}#${e.indice}`));
+  const comEscolha = new Set(escolhas.map((e) => e.chave.split(':')[0]));
 
   // ----- divindade (multiclasse; ~28149) -----
   const classesDepois = niveisDepois.map((n) => n.classe);
-  const compativeis = deusesCompativeis(f.racaId, classesDepois, cat);
+  const compativeis = deusesCompativeis(f, classesDepois, cat);
   const doDeus = cat.deuses[f.divindadeId];
   const podeDois = classesDepois.some((c) => recebeConcedidosDobro(cat.classes[c]));
   const qtd = cat.deuses[r.divindadeId]?.status_divino || !podeDois ? 1 : 2;
@@ -275,7 +298,8 @@ export function analisarNivel(f: Ficha, r: RascunhoNivel, cat: Catalogo): Analis
     : '';
   const textoPm = classe ? `${classe.pm_por_nivel} por nível${classe.magias && !classe.magias.simuladas && novaClasse && atributoMagiaDe(classe, caminhoDepois) ? ' + atributo-chave de magia (nova classe conjuradora)' : ''}` : '';
   const textoTabela = classe?.progressao.find((l) => l.nivel === ncDepois)?.texto.replace(/\s*\d+\s*```.*/s, '') ?? '';
-  const habilidades = classe ? habilidadesDoNivel(classe, ncDepois) : [];
+  // a que tem campo próprio não pede anotação
+  const habilidades = (classe ? habilidadesDoNivel(classe, ncDepois, f) : []).map((h) => (comEscolha.has(h.id) ? { ...h, pedeEscolha: false } : h));
 
   const linhas: Linha[] = [
     { rotulo: 'Nível do personagem', antes: String(dAntes.nivel), depois: String(dDepois.nivel) },
@@ -296,6 +320,7 @@ export function analisarNivel(f: Ficha, r: RascunhoNivel, cat: Catalogo): Analis
     ganhoPv, ganhoPm, textoPv, textoPm, textoTabela, habilidades, linhas,
     ganhaPoder, magiasNovas, circuloMax, precisaEscolas, precisaCaminho, periciasNovas, periciasPermitidas,
     deus: { precisa: precisaDeus, compativeis, qtd, motivo: motivoDeus },
+    escolhas,
   };
 }
 
@@ -358,8 +383,9 @@ export function magiasParaAprender(an: AnaliseNivel, r: RascunhoNivel, f: Ficha,
   if (!c || !an.classe) return [];
   const escolas = escolheEscolas(an.classe) ? (an.precisaEscolas ? r.escolas : f.escolasMagia) : null;
   const conhecidas = new Set(f.magiasIds);
+  const divinas = circulosAbencoados({ ...f, escolhasPoder: { ...f.escolhasPoder, ...r.escolhasPoder }, ...(an.precisaCaminho && r.caminho ? { caminhoArcanista: r.caminho } : {}) }, an.classe, r.poder?.id);
   return Object.values(cat.magias)
-    .filter((m) => !m.faltando && magiaDaClasse(c, m) && m.circulo <= an.circuloMax && !conhecidas.has(m.id) && (!escolas || escolas.includes(capitalizar(m.escola))))
+    .filter((m) => !m.faltando && magiaDaClasse(c, m, divinas) && m.circulo <= an.circuloMax && !conhecidas.has(m.id) && (!escolas || escolas.includes(capitalizar(m.escola))))
     .sort((a, b) => a.circulo - b.circulo || a.nome.localeCompare(b.nome));
 }
 
@@ -406,6 +432,7 @@ export function validarNivel(passo: PassoNivel, an: AnaliseNivel, r: RascunhoNiv
         if (r.pericias.length !== an.periciasNovas) motivos.push(`Escolha ${an.periciasNovas} perícia(s) treinada(s) (marcadas: ${r.pericias.length}).`);
         if (r.pericias.some((id) => treinadas.has(id))) motivos.push('Escolha perícias que ainda não são treinadas.');
       }
+      motivos.push(...escolhasEmFalta(an.escolhas, an.final, an.dDepois, cat).map(textoDaFalta));
       if (an.deus.precisa) {
         const deus = cat.deuses[r.divindadeId];
         if (!deus) motivos.push('Escolha a divindade.');
@@ -444,6 +471,7 @@ export function historicoDoNivel(an: AnaliseNivel, r: RascunhoNivel, cat: Catalo
   if (an.precisaEscolas && r.escolas.length) h.push({ fonte, escolha: `escolas de magia → ${r.escolas.join(', ')}` });
   if (r.magias.length) h.push({ fonte, escolha: `magias → ${r.magias.map((id) => cat.magias[id]?.nome ?? id).join(', ')}` });
   if (r.pericias.length) h.push({ fonte, escolha: `perícias treinadas (Inteligência) → ${r.pericias.map((id) => cat.pericias.find((p) => p.id === id)?.nome ?? id).join(', ')}` });
+  for (const e of an.escolhas) if (e.valor) h.push({ fonte, escolha: `${e.fonte} → ${opcoesDaEscolha(e, an.final, an.dDepois, cat).find((o) => o.id === e.valor)?.nome ?? e.valor}` });
   if (an.deus.precisa && cat.deuses[r.divindadeId]) h.push({ fonte, escolha: `divindade ${cat.deuses[r.divindadeId].nome} → ${r.concedidos.map(nomePoder2(cat)).join(', ') || 'devoto'}` });
   for (const hab of an.habilidades) {
     const t = r.notas[hab.id]?.trim();
@@ -474,6 +502,10 @@ export function aplicarNivel(f: Ficha, rascunho: RascunhoNivel, cat: Catalogo): 
   if (an.precisaEscolas && r.escolas.length) reg.escolas = [...r.escolas];
   if (an.precisaCaminho) reg.caminhoAnterior = f.caminhoArcanista;
   if (r.divindadeId !== f.divindadeId || r.concedidos.join() !== f.poderesConcedidos.join()) reg.divindadeAnterior = { id: f.divindadeId, concedidos: [...f.poderesConcedidos] };
+  if (an.escolhas.some((e) => e.valor)) {
+    const vagasAntes = (chave: string) => an.dAntes.poderes.escolhas.filter((e) => e.chave === chave).length;
+    reg.escolhasPoder = Object.fromEntries([...new Set(an.escolhas.filter((e) => e.valor).map((e) => e.chave))].map((k) => [k, vagasAntes(k)]));
+  }
   g.registroNiveis = [...(f.registroNiveis ?? []), reg];
   g.historico = [...(f.historico ?? []), ...historicoDoNivel(an, r, cat).map((h) => ({ nivel: an.nivelDepois, fonte: h.fonte, escolha: h.escolha }))];
   return g;
@@ -512,6 +544,14 @@ export function desfazerUltimoNivel(f: Ficha, cat: Catalogo): Ficha | null {
   if (reg.magias?.length) g.magiasIds = g.magiasIds.filter((id) => !reg.magias!.includes(id));
   if (reg.pericias?.length) g.periciasExtras = g.periciasExtras.filter((id) => !reg.pericias!.includes(id));
   if (reg.escolas?.length) g.escolasMagia = [];
+  // as escolhas dos poderes: ficam só as vagas que já existiam antes do nível
+  for (const [k, n] of Object.entries(reg.escolhasPoder ?? {})) {
+    const fica = (g.escolhasPoder?.[k] ?? []).slice(0, n);
+    if (!g.escolhasPoder) break;
+    if (fica.some(Boolean)) g.escolhasPoder[k] = fica;
+    else delete g.escolhasPoder[k];
+  }
+  if (g.escolhasPoder && !Object.keys(g.escolhasPoder).length) delete g.escolhasPoder;
   if (reg.caminhoAnterior) g.caminhoArcanista = reg.caminhoAnterior;
   if (reg.divindadeAnterior) {
     g.divindadeId = reg.divindadeAnterior.id;

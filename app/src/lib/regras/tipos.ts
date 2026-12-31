@@ -38,6 +38,22 @@ export interface Habilidade extends DoLivro {
   nome: string;
   descricao: string;
   efeitos?: Efeito[];
+  /** (raça) só existe com esta opção marcada: `[chave, índice]` (heranças do moreau) */
+  se_escolha?: [string, number];
+  /** (classe) só existe com esta escolha feita: `[chave, valor]` (linhagem que veio de outro livro) */
+  se?: [string, string];
+}
+
+/** Uma opção do efeito `escolha` da raça. */
+export interface OpcaoDeRaca {
+  rotulo: string;
+  efeitos?: Efeito[];
+  /** o texto do livro para esta opção (entra na habilidade da ficha quando marcada) */
+  descricao?: string;
+  /** deus de que ela sempre deixa ser devoto (heranças planares do suraggel) */
+  deus?: string;
+  /** opções de outra escolha que esta impede: `{ chave: índices }` (golem de carne e a fonte a vapor) */
+  impede?: Record<string, number[]>;
 }
 
 export interface Raca extends DoLivro {
@@ -370,6 +386,8 @@ export interface RegistroNivel {
   caminhoAnterior?: 'bruxo' | 'mago' | 'feiticeiro';
   /** divindade e poderes concedidos antes deste nível (só se o nível os trocou) */
   divindadeAnterior?: { id: string; concedidos: string[] };
+  /** escolhas de poder feitas neste nível: chave → quantas vagas ela já tinha antes (para desfazer) */
+  escolhasPoder?: Record<string, number>;
 }
 
 export interface RegistroOrigem {
@@ -677,7 +695,9 @@ export interface PoderesNaFicha {
   deslocamentos: string[];
   custoMagia: CustoMagia[];
   curaMagica: { porDado: number; valor: number; fontes: string[] };
-  danoMagia: Parcela[];
+  danoMagia: (Parcela & { tradicao?: string; magias?: string[]; tipoDano?: string })[];
+  /** magias que contam como de outra escola (Distorção Necrótica) */
+  escolaDe?: Record<string, string>;
   cdFortitude: Parcela[];
   limiteDobro: boolean;
   aprimoramentos: { custo_pm: number; descricao: string }[];
@@ -700,10 +720,14 @@ export interface BonusMagia {
   valor: number;
   escolas?: string[];
   classe?: string;
+  /** só nas magias desta tradição (Recruta Arcano) */
+  tradicao?: string;
   /** só em magias com este teste de resistência */
   teste?: string;
   /** só em magias deste tipo de dano */
   tipoDano?: string;
+  /** só nestas magias */
+  magias?: string[];
 }
 
 export interface Derivados {
